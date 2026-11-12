@@ -153,13 +153,19 @@ export function createHud({ data, places, go }) {
     ctx.drawImage(drawn, ox, oy, drawn.width * k, drawn.height * k);
     const P = (x, z) => [(fit.ox + (x - ex0) * fit.k) * dpr, (fit.oy + (z - ez0) * fit.k) * dpr];
     ctx.textAlign = 'center';
-    for (const p of places) {
+    // The towns first, then the neighborhoods, each name only where it does not cover one already written.
+    const taken = [];
+    for (const p of [...places].sort((a, b) => (a.kind === 'town' ? 0 : 1) - (b.kind === 'town' ? 0 : 1))) {
       const [px, py] = P(p.x, p.z);
       const town = p.kind === 'town';
       ctx.font = `${town ? 600 : 500} ${(town ? 13 : 11) * dpr}px system-ui, sans-serif`;
       ctx.lineWidth = 3 * dpr; ctx.strokeStyle = 'rgba(10,12,16,0.85)'; ctx.fillStyle = town ? '#fff' : '#e8e2d2';
-      ctx.strokeText(p.name, px, py - 5 * dpr); ctx.fillText(p.name, px, py - 5 * dpr);
       ctx.beginPath(); ctx.arc(px, py, 2.2 * dpr, 0, Math.PI * 2); ctx.fill();
+      const w = ctx.measureText(p.name).width, h = (town ? 13 : 11) * dpr;
+      const box = [px - w / 2 - 2, py - 5 * dpr - h, px + w / 2 + 2, py - 5 * dpr + 3];
+      if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      taken.push(box);
+      ctx.strokeText(p.name, px, py - 5 * dpr); ctx.fillText(p.name, px, py - 5 * dpr);
     }
     const [bx, by] = P(last.x, last.z);
     ctx.fillStyle = '#ff5a4f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * dpr;

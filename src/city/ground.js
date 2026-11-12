@@ -113,7 +113,7 @@ export function lay(builder, terrain, roads) {
     const line = road.line;
     if (line.length < 2) continue;
     if (road.subtype === 'rail') {
-      ribbon(builder, terrain, 'surface:gravel', line, 4, { lift: 0.04, tile: 4, color: [0.8, 0.78, 0.74] });
+      ribbon(builder, terrain, 'ground:ballast', line, 4, { lift: 0.04, tile: 2, color: [1, 1, 1] });
       continue;
     }
     if (road.subtype === 'water') continue;

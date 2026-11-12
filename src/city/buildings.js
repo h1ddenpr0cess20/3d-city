@@ -23,8 +23,8 @@ const PLAIN = {
   corrugated: { tile: 3, tints: ['#c8ccd0', '#b0b8c0', '#d4d4cc'] },
   clapboard: { tile: 3, tints: ['#e8e0d0', '#d8d8c8', '#c8d0d8'] },
 };
-const ROOFS = ['#8a5a48', '#6e6a68', '#7a4e40', '#585c5a', '#6a4a3a'];
-const FLAT_ROOFS = ['#d4d4d8', '#c0c0c6', '#e0ded8', '#b4b6bc', '#cdb9a6'];
+const FLAT_ROOFS = [['ground:membrane-white', 3, 0.34], ['ground:membrane-grey', 3, 0.22], ['ground:gravel-roof', 2, 0.44]];
+const SHINGLES = ['ground:shingles-charcoal', 'ground:shingles-brown'];
 
 const HOMEY = new Set(['house', 'detached', 'semidetached_house', 'residential', 'cabin', 'bungalow', 'terrace', 'farm', 'static_caravan']);
 const OFFICEY = new Set(['office', 'commercial', 'hotel', 'civic', 'government', 'hospital', 'university', 'college', 'public', 'education', 'service', 'transportation', 'medical']);
@@ -139,12 +139,17 @@ export function building(builder, terrain, b, index) {
 
 function flat(builder, rings, y, seed) {
   const t = triangulate(rings);
-  const color = pick(FLAT_ROOFS, seed + 'r');
+  // Each roof is its own kind: white or grey membrane, or gravel over tar.
+  let pick = unit(seed + 'roof') * FLAT_ROOFS.reduce((a, r) => a + r[2], 0), kind = FLAT_ROOFS[0];
+  for (const r of FLAT_ROOFS) { pick -= r[2]; if (pick <= 0) { kind = r; break; } }
+  const [material, tile] = kind;
+  const v = 0.92 + unit(seed + 'tone') * 0.14;
+  const color = [v, v, v];
   const at = (i) => [t.points[i * 2], y, t.points[i * 2 + 1]];
   for (let k = 0; k < t.index.length; k += 3) {
     const a = at(t.index[k]), b = at(t.index[k + 1]), c = at(t.index[k + 2]);
-    const uv = (p) => [p[0] / 4, p[2] / 4];
-    builder.tri('surface:flatroof', a, b, c, uv(a), uv(b), uv(c), color, [0, 1, 0]);
+    const uv = (p) => [p[0] / tile, p[2] / tile];
+    builder.tri(material, a, b, c, uv(a), uv(b), uv(c), color, [0, 1, 0]);
   }
 }
 
@@ -158,13 +163,27 @@ function hip(builder, r, y, key, seed) {
   const P = (s, t, up = 0) => [r.x + r.ax * s + px * t, y + up, r.z + r.az * s + pz * t];
   const c1 = P(hw, hd), c2 = P(-hw, hd), c3 = P(-hw, -hd), c4 = P(hw, -hd);
   const r1 = P(ridge, 0, rise), r2 = P(-ridge, 0, rise);
-  const color = pick(ROOFS, seed + 'h');
-  const uv = (p) => [p[0] / 3, p[2] / 3];
+  const color = [0.9 + unit(seed + 'hc') * 0.2, 0.9 + unit(seed + 'hc') * 0.2, 0.9 + unit(seed + 'hc') * 0.2];
+  const material = SHINGLES[Math.floor(unit(seed + 'sh') * SHINGLES.length) % SHINGLES.length];
+  const tile = 1.6;
+  // Shingles run along the eave and up the slope: each face takes its own two directions.
   const face = (a, b, c, d = null) => {
-    // Wound to face up and outward whichever way round the corners come.
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-    const flip = uz * vx - ux * vz < 0;
-    const add = (p, q, s) => (flip ? builder.tri('surface:roof', p, s, q, uv(p), uv(s), uv(q), color) : builder.tri('surface:roof', p, q, s, uv(p), uv(q), uv(s), color));
+    let n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const l = Math.hypot(...n) || 1;
+    n = n.map((q) => q / l);
+    const flip = n[1] < 0;
+    if (flip) n = n.map((q) => -q);
+    // Along the eave is level and across the way the face leans; up the slope is in the face, perpendicular to that.
+    const eh = Math.hypot(n[0], n[2]) || 1;
+    const e = [-n[2] / eh, 0, n[0] / eh];
+    let up = [n[1] * e[2] - n[2] * e[1], n[2] * e[0] - n[0] * e[2], n[0] * e[1] - n[1] * e[0]];
+    if (up[1] < 0) up = up.map((q) => -q);
+    const uv = (p) => {
+      const dx = p[0] - a[0], dy = p[1] - a[1], dz = p[2] - a[2];
+      return [(dx * e[0] + dz * e[2]) / tile, (dx * up[0] + dy * up[1] + dz * up[2]) / tile];
+    };
+    const add = (p, q, s2) => (flip ? builder.tri(material, p, s2, q, uv(p), uv(s2), uv(q), color) : builder.tri(material, p, q, s2, uv(p), uv(q), uv(s2), color));
     add(a, b, c);
     if (d) add(a, c, d);
   };

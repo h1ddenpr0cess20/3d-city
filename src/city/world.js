@@ -11,12 +11,12 @@ const LAND = {
   pitch: ['ground:turf', [0.8, 1.0, 0.75]],
   recreation_ground: ['ground:turf', [0.9, 1.0, 0.85]],
   dog_park: ['ground:turf', [0.9, 1.0, 0.85]],
-  playground: ['surface:gravel', [0.9, 0.85, 0.8]],
-  pedestrian: ['surface:brick', [0.85, 0.82, 0.78]],
-  plaza: ['surface:brick', [0.85, 0.82, 0.78]],
+  playground: ['ground:path', [1, 1, 1]],
+  pedestrian: ['ground:pavers', [1, 1, 1]],
+  plaza: ['ground:pavers', [1, 1, 1]],
   construction: ['surface:dirt', [0.9, 0.9, 0.9]],
   industrial: ['road:concrete', [0.9, 0.9, 0.9]],
-  railway: ['surface:gravel', [0.75, 0.72, 0.7]],
+  railway: ['ground:ballast', [1, 1, 1]],
   school: ['ground:turf', [0.85, 0.95, 0.8]],
   university: ['ground:turf', [0.85, 0.95, 0.8]],
   hospital: ['road:concrete', [1, 1, 1]],
@@ -62,7 +62,7 @@ export function buildCity(data) {
   const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
   for (const l of layers) {
     const [material, color] = LAND[l.subtype] ?? LAND[l.class] ?? [];
-    if (material) drape(builder, terrain, material, l.rings, { lift: 0.03, tile: material === 'ground:turf' ? 1.5 : 6, color, most: 12 });
+    if (material) drape(builder, terrain, material, l.rings, { lift: 0.03, tile: material === 'ground:turf' ? 1.5 : material === 'ground:pavers' ? 1.6 : 2, color, most: 12 });
   }
   for (const p of data.infrastructure) {
     if (p.rings && p.subtype === 'transit' && p.class === 'parking') drape(builder, terrain, 'road:lot', p.rings, { lift: 0.05, tile: 2, color: [1, 1, 1], most: 12 });

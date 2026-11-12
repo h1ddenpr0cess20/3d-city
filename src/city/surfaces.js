@@ -11,6 +11,14 @@ export const SURFACES = {
   concrete: { painter: 'concrete', tile: 3, bump: 1.6, rough: 0.9, options: { finish: 'aged', slabs: 1, cracks: 0.3, stains: 0.4, seed: 3 } },
   sidewalk: { painter: 'concrete', tile: 3, bump: 1.6, rough: 0.88, small: true, options: { finish: 'broom', slabs: 2, cracks: 0.25, stains: 0.3, seed: 4 } },
   turf: { painter: 'turf', tile: 1.5, bump: 1.8, rough: 1, options: { health: 0.8, length: 0.35, clover: 0.3, seed: 1 } },
+  pavers: { painter: 'pavers', tile: 1.6, bump: 1.8, rough: 0.9, small: true, options: { kind: 'brick', wear: 0.5, seed: 1 } },
+  ballast: { painter: 'gravel', tile: 2, bump: 3, rough: 1, small: true, options: { kind: 'ballast', seed: 1 } },
+  path: { painter: 'gravel', tile: 2, bump: 2.4, rough: 1, small: true, options: { kind: 'path', seed: 2 } },
+  'gravel-roof': { painter: 'gravel', tile: 2, bump: 2.4, rough: 1, small: true, options: { kind: 'roof', seed: 3 } },
+  'shingles-charcoal': { painter: 'shingles', tile: 1.6, bump: 2, rough: 0.95, small: true, options: { color: 'charcoal', age: 0.4, seed: 1 } },
+  'shingles-brown': { painter: 'shingles', tile: 1.6, bump: 2, rough: 0.95, small: true, options: { color: 'brown', age: 0.4, seed: 2 } },
+  'membrane-white': { painter: 'membrane', tile: 3, bump: 1.4, rough: 0.7, small: true, options: { tone: 'white', age: 0.35, seed: 1 } },
+  'membrane-grey': { painter: 'membrane', tile: 3, bump: 1.4, rough: 0.75, small: true, options: { tone: 'grey', age: 0.35, seed: 2 } },
 };
 
 /** The pixel size the surfaces are painted at: `?texture=2048` for the best, 1024 to load quickly. */

@@ -1,7 +1,8 @@
 import { paintAsphalt, paintConcrete } from 'madness-engine/textures/road';
-import { paintTurf } from 'madness-engine/textures/ground';
+import { paintGravel, paintPavers, paintTurf } from 'madness-engine/textures/ground';
+import { paintMembrane, paintShingles } from 'madness-engine/textures/roofing';
 
-const PAINTERS = { asphalt: paintAsphalt, concrete: paintConcrete, turf: paintTurf };
+const PAINTERS = { asphalt: paintAsphalt, concrete: paintConcrete, turf: paintTurf, gravel: paintGravel, pavers: paintPavers, shingles: paintShingles, membrane: paintMembrane };
 
 /** Paints one surface off the main thread: the painters are plain pixel maths, so the page keeps moving while they work. */
 self.onmessage = ({ data: { name, painter, options } }) => {

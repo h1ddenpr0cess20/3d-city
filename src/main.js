@@ -19,7 +19,7 @@ import { paintSky } from 'madness-engine/textures/skies/haze';
 import { MOODS } from 'madness-engine/moods';
 import { buildCity } from './city/world.js';
 import { cityGroup, cityWorld } from './city/scene.js';
-import { paintSurfaces } from './city/surfaces.js';
+import { SURFACES, paintSurfaces } from './city/surfaces.js';
 import { SCALE } from './city/config.js';
 
 const STEP = 1 / 120;
@@ -36,7 +36,7 @@ const [elevation, water, landuse, land, infrastructure, roads, buildings] = awai
 
 // The ground's textures paint in workers while the city is built here.
 let paintedCount = 0;
-const painting = paintSurfaces(() => say(`painting the streets and lawns… ${++paintedCount}/5`));
+const painting = paintSurfaces(() => say(`painting the streets and lawns… ${++paintedCount}/${Object.keys(SURFACES).length}`));
 
 await say(`raising ${buildings.length.toLocaleString()} buildings…`);
 const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings });

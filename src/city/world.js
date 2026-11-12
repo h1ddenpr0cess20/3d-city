@@ -2,7 +2,7 @@ import { Builder } from './builder.js';
 import { building } from './buildings.js';
 import { dress, drape, groundRoads, lay, skirt } from './ground.js';
 import { Terrain } from './terrain.js';
-import { areaOf, buildingIndex, inside, sampleLine } from './geometry.js';
+import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
 import { skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
@@ -79,17 +79,26 @@ function streetward(roads) {
  * streets, the buildings. Pure maths on plain objects, so it runs in a test
  * as well as in the page.
  */
-export function buildCity(data) {
-  const builder = new Builder();
-  const terrain = new Terrain(data.elevation, data.water);
+export function buildCity(data, { tile = null, alone = true } = {}) {
+  // A tile of the greater city is drawn in bigger pieces than downtown: fewer meshes, as several are shown at once.
+  const builder = new Builder(tile ? { chunk: 1000 } : {});
+  // Downtown, or a tile of the greater city round it (`tile`: its `box`, the river's `level` and `surface`, and the
+  // `hole` downtown leaves in it). `alone`: downtown with nothing round it, walled in, its edge carried out as ground.
+  const terrain = tile
+    ? new Terrain(data.elevation, data.water, { box: tile.box, level: tile.level, surface: tile.surface, floor: tile.level })
+    : new Terrain(data.elevation, data.water);
   // Rosa Parks Circle stands on level ground.
-  terrain.level(ROSA_PARKS.centre[0], ROSA_PARKS.centre[1], 32, 14);
+  if (!tile) terrain.level(ROSA_PARKS.centre[0], ROSA_PARKS.centre[1], 32, 14);
   // Where the buildings stand thick the ground between them is paved, not lawn.
   // The aerial photo says where it is green; failing that, where buildings stand thick.
   const built = density(data.buildings, terrain);
   const green = data.green ? ((g) => (x, z) => (g.green[Math.max(0, Math.min(g.rows - 1, Math.floor((z - g.z0) / g.step)))]?.[Math.max(0, Math.min(g.cols - 1, Math.floor((x - g.x0) / g.step)))] ?? 0) / 100)(data.green) : null;
-  terrain.mesh(builder, { grass: 'ground:turf', paved: 'road:concrete', built: green ? (x, z) => green(x, z) < 0.4 : (x, z) => built(x, z) > 0.16 });
-  terrain.skirt(builder, 'ground:turf');
+  const hole = tile?.hole;
+  terrain.mesh(builder, {
+    grass: 'ground:turf', paved: 'road:concrete', built: green ? (x, z) => green(x, z) < 0.4 : (x, z) => built(x, z) > 0.16,
+    skip: hole ? (x, z) => x > hole[0] && x < hole[2] && z > hole[1] && z < hole[3] : null,
+  });
+  if (alone && !tile) terrain.skirt(builder, 'ground:turf');
 
   // Land use: parks and lawns, plazas, the big ones first so the small lie over them.
   const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
@@ -117,6 +126,19 @@ export function buildCity(data) {
   const bridges = lay(builder, terrain, data.roads, { sky });
   dress(builder, bridges, terrain, groundRoads(data.roads, bridges.decks, buildingIndex(data.buildings)));
 
+  // In a tile, the water that stands higher than the river downtown (the ocean's level): a lake on a hill, the river
+  // above a dam. Each is a plane at its own level, or, for a river, on its surface as it falls.
+  if (tile) {
+    for (const w of data.water) {
+      if (!w.own?.length || w.subtype === 'swimming_pool' || w.class === 'swimming_pool') continue;
+      const at = w.level != null ? () => w.level : terrain.surface;
+      for (const rings of w.own) {
+        const [x, z] = rings[0][0];
+        if (at(x, z) < terrain.waterLevel + 0.4) continue;
+        drape(builder, { heightAt: (px, pz) => at(px, pz) - 0.15 }, 'water', rings, { lift: 0, tile: 8, color: [1, 1, 1], most: 40 });
+      }
+    }
+  }
   // The river, as a flat plane, when the engine's ocean is not the water (`flatWater`).
   if (terrain.waterLevel !== null && data.flatWater) {
     for (const w of data.water) {
@@ -134,28 +156,74 @@ export function buildCity(data) {
   });
 
   // The places that are more than a footprint: Rosa Parks Circle, the art museum's porch, the planetarium, the Calder.
-  rosaParks(builder, terrain);
-  museumPorch(builder, terrain, data.buildings);
-  museumDomes(builder, terrain, data.buildings, data.lidar);
-  vitesse(builder, terrain);
-
-  // The lamps along the streets.
-  lamps(builder, terrain, data.roads, data.buildings);
-
-  // The trees, standing about Rosa Parks Circle and everywhere else the lidar saw a crown.
-  if (data.trees) {
-    const blocked = blockedBy(data.roads, buildingIndex(data.buildings));
-    plant(builder, terrain, data.trees, { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || blocked(x, z) });
+  if (!tile) {
+    rosaParks(builder, terrain);
+    museumPorch(builder, terrain, data.buildings);
+    museumDomes(builder, terrain, data.buildings, data.lidar);
+    vitesse(builder, terrain);
   }
 
-  // The edge of the world: a wall all the way round, so the ball stays in.
   const x0 = terrain.x0, x1 = terrain.x0 + (terrain.nx - 1) * terrain.cell, z0 = terrain.z0, z1 = terrain.z0 + (terrain.nz - 1) * terrain.cell;
-  const wall = (ax, az, bx, bz) => {
-    const lo = -20, hi = 120;
-    builder.collide([ax, lo, az], [bx, lo, bz], [bx, hi, bz]);
-    builder.collide([ax, lo, az], [bx, hi, bz], [ax, hi, az]);
-  };
-  wall(x0, z0, x1, z0); wall(x1, z0, x1, z1); wall(x1, z1, x0, z1); wall(x0, z1, x0, z0);
+
+  // The lamps along the streets.
+  lamps(builder, terrain, data.roads, data.buildings, tile ? { bounds: [x0, z0, x1, z1], core: 0 } : {});
+
+  // The trees, standing about Rosa Parks Circle and everywhere else the lidar saw a crown; in a tile, where trees
+  // would grow there: thick in the parks and the woods, along the streets and in the yards, few where it is paved.
+  const blocked = blockedBy(data.roads, buildingIndex(data.buildings));
+  if (data.trees) {
+    plant(builder, terrain, data.trees, { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || blocked(x, z) });
+  } else if (tile) {
+    plant(builder, terrain, scatterTrees(terrain, data, built, hole), { blocked });
+  }
+
+  // The edge of the world: a wall all the way round, so the ball stays in (when there is nothing round it).
+  if (alone) {
+    const wall = (ax, az, bx, bz) => {
+      const lo = -20, hi = 120;
+      builder.collide([ax, lo, az], [bx, lo, bz], [bx, hi, bz]);
+      builder.collide([ax, lo, az], [bx, hi, bz], [ax, hi, az]);
+    };
+    wall(x0, z0, x1, z0); wall(x1, z0, x1, z1); wall(x1, z1, x0, z1); wall(x0, z1, x0, z0);
+  }
 
   return { builder, terrain, bridges, bounds: { x0, x1, z0, z1 } };
+}
+
+/** How likely a tree is on a patch of each kind of land, per point of a 16 m grid. */
+const WOODED = { forest: 0.85, wood: 0.85, park: 0.32, cemetery: 0.3, golf_course: 0.12, nature_reserve: 0.7, recreation_ground: 0.1, grass: 0.12, meadow: 0.05, wetland: 0.3, scrub: 0.4 };
+
+/**
+ * Trees for ground the lidar was not flown over: on a jittered grid, more in the parks and woods (the map's land
+ * use and land cover), a fair few in the yards of the houses, few in the car parks and the fields. In the
+ * format scripts/trees.py writes: [x, z, height, crown radius, conifer?, r, g, b].
+ */
+function scatterTrees(terrain, data, built, hole) {
+  const step = 16, out = [];
+  const patches = [...data.landuse, ...data.land].filter((l) => l.rings && WOODED[l.class ?? l.subtype] !== undefined).map((l) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of l.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    return { l, p: WOODED[l.class] ?? WOODED[l.subtype], x0, x1, z0, z1 };
+  });
+  const water = data.water.filter((w) => w.rings);
+  const x1 = terrain.x0 + terrain.width, z1 = terrain.z0 + terrain.depth;
+  for (let z = terrain.z0 + step / 2; z < z1; z += step) {
+    for (let x = terrain.x0 + step / 2; x < x1; x += step) {
+      const seed = `${Math.round(x)},${Math.round(z)}`;
+      const px = x + (unit(`${seed}x`) - 0.5) * step, pz = z + (unit(`${seed}z`) - 0.5) * step;
+      if (hole && px > hole[0] && px < hole[2] && pz > hole[1] && pz < hole[3]) continue;
+      let p = null;
+      for (const q of patches) if (px >= q.x0 && px <= q.x1 && pz >= q.z0 && pz <= q.z1 && inside(q.l.rings, px, pz)) p = Math.max(p ?? 0, q.p);
+      const density = built(px, pz);
+      // The yards of a neighbourhood of houses are full of trees; downtown and the industrial parks are not.
+      if (p === null) p = density > 0.02 && density < 0.2 ? 0.22 : density >= 0.2 ? 0.04 : 0.08;
+      if (unit(`${seed}t`) > p) continue;
+      if (terrain.heightAt(px, pz) < terrain.waterLevel + 0.5 || water.some((w) => inside(w.rings, px, pz))) continue;
+      const conifer = unit(`${seed}c`) < 0.18 ? 1 : 0;
+      const h = 8 + unit(`${seed}h`) * 13, rad = conifer ? 2 + unit(`${seed}r`) * 1.5 : 2.6 + unit(`${seed}r`) * 3.2;
+      const g = 104 + unit(`${seed}g`) * 30;
+      out.push([px, pz, h, rad, conifer, 84 + unit(`${seed}rr`) * 20, g, 66 + unit(`${seed}bb`) * 14]);
+    }
+  }
+  return out;
 }

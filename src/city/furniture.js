@@ -27,13 +27,13 @@ const SPACING = { primary: 64, secondary: 64, tertiary: 80, residential: 110, un
 const bridged = (r) => Array.isArray(r.flags) && r.flags.some((f) => f.values?.some((v) => v === 'is_bridge' || v === 'is_tunnel'));
 
 /** Lamps along the streets, alternating sides, off the roadway and out of the buildings; side streets get them only within `core` metres of `centre`. */
-export function lamps(builder, terrain, roads, buildings, { centre = [-316, -163], core = 380 } = {}) {
+export function lamps(builder, terrain, roads, buildings, { centre = [-316, -163], core = 380, bounds = [-1450, -1090, 1450, 1090] } = {}) {
   const template = lampTemplate();
   const within = buildingIndex(buildings);
   let n = 0, side = 1;
   for (const road of roads) {
     const every = SPACING[road.class];
-    if (road.subtype !== 'road' || !every || bridged(road)) continue;
+    if (road.ctx || road.subtype !== 'road' || !every || bridged(road)) continue;
     const main = every <= 80;
     const pts = sampleLine(road.line, 2);
     const normals = sideways(pts);
@@ -46,7 +46,7 @@ export function lamps(builder, terrain, roads, buildings, { centre = [-316, -163
       side = -side;
       const [nx, nz] = normals[i];
       const x = pts[i][0] + nx * set * side, z = pts[i][1] + nz * side * set;
-      if (Math.abs(x) > 1450 || Math.abs(z) > 1090 || within(x, z, 1.5)) continue;
+      if (x < bounds[0] || z < bounds[1] || x > bounds[2] || z > bounds[3] || within(x, z, 1.5)) continue;
       if (!main && Math.hypot(x - centre[0], z - centre[1]) > core) continue;
       // The arm reaches back over the road.
       const yaw = Math.atan2(nz * side, -nx * side);

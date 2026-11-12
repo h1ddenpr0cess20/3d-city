@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""
+Fetches the greater Grand Rapids area round the downtown map (Walker and
+Grandville to East Grand Rapids and Cascade, Comstock Park to Kentwood) from
+Overture Maps and the SRTM, and writes it as tiles the game builds as the ball
+comes near them:
+
+    pip install pyarrow s3fs shapely
+    python3 scripts/fetch.py      # downtown first (public/data/)
+    python3 scripts/metro.py      # -> public/metro/
+
+Everything is in the downtown map's metres (x east, z south, from the same
+middle), so the tiles meet it. Downtown itself is a hole in the tiles: its
+own data (public/data/) is the detailed one. Its roads are written again here
+(public/data/roads.json) as whole segments, as the tiles' are, so a road that
+crosses the edge of downtown keeps its bridge and its level as Overture has
+them, and both sides know where it goes.
+
+- `index.json`: the tile size, the grid, downtown's rectangle, the files.
+- `elevation.json`: the SRTM heights on a 30 m grid over the whole area, lined
+  up with downtown's own grid, so the ground meets at the edge exactly.
+- `water-level.json`: the river's surface over the area, smoothed (it falls
+  some ten metres from Ada to Grandville, over the dams and the rapids).
+- `t<i>_<j>.json`: a tile's buildings (footprints outside downtown, cut at its
+  edge), roads (each segment in the tile its middle is in; `ctx` marks the
+  neighbours' segments near it, for knowing where a road goes and not drawn),
+  water, land use and walls.
+"""
+import gzip, json, math, os, sys, time, urllib.request
+import numpy as np
+import pyarrow.compute as pc
+import pyarrow.dataset as ds
+import s3fs
+import shapely
+from shapely.geometry import box
+from shapely import transform
+from shapely.strtree import STRtree
+
+RELEASE = '2026-10-21.0'
+BUCKET = 'overturemaps-us-west-2/release/' + RELEASE
+# The middle the downtown map counts from (scripts/fetch.py), and the metro round it.
+LON0, LAT0 = -85.668, 42.964
+WEST, SOUTH, EAST, NORTH = -85.80, 42.86, -85.52, 43.06
+KX = 111320 * math.cos(math.radians(LAT0))
+KZ = 110574
+HERE = os.path.dirname(__file__)
+DATA = os.path.join(HERE, '..', 'public', 'data')
+OUT = os.path.join(HERE, '..', 'public', 'metro')
+CACHE = os.path.join(HERE, '..', '.cache')
+TILE = 2000
+CONTEXT = 250  # how far round a tile the neighbours' roads are given, metres
+
+fs = s3fs.S3FileSystem(anon=True, client_kwargs={'region_name': 'us-west-2'})
+
+
+def to_m(g):
+    return transform(g, lambda c: np.round(np.column_stack([(c[:, 0] - LON0) * KX, -(c[:, 1] - LAT0) * KZ]), 1))
+
+
+def region():
+    f = pc.field
+    return (f('bbox', 'xmax') > WEST) & (f('bbox', 'xmin') < EAST) & (f('bbox', 'ymax') > SOUTH) & (f('bbox', 'ymin') < NORTH)
+
+
+def read(theme, kind, columns):
+    path = os.path.join(CACHE, 'metro', f'{theme}-{kind}.parquet')
+    import pyarrow.parquet as pq
+    if os.path.exists(path):
+        return pq.read_table(path).to_pylist()
+    t = time.time()
+    d = ds.dataset(f'{BUCKET}/theme={theme}/type={kind}/', filesystem=fs, format='parquet')
+    cols = [c for c in columns if c in d.schema.names]
+    tb = d.to_table(columns=cols + ['geometry'], filter=region())
+    print(f'{theme}/{kind}: {tb.num_rows} rows in {time.time() - t:.0f}s', file=sys.stderr, flush=True)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    pq.write_table(tb, path)
+    return tb.to_pylist()
+
+
+def name_of(n):
+    return (n or {}).get('primary')
+
+
+def rings(poly):
+    r = lambda cs: [[round(float(x), 1), round(float(z), 1)] for x, z in cs]
+    return [r(poly.exterior.coords)] + [r(h.coords) for h in poly.interiors]
+
+
+def polys(g):
+    if g.is_empty:
+        return []
+    g = shapely.make_valid(g) if not g.is_valid else g
+    if g.geom_type == 'Polygon':
+        return [g]
+    if g.geom_type in ('MultiPolygon', 'GeometryCollection'):
+        return [q for p in g.geoms for q in polys(p)]
+    return []
+
+
+def lines(g):
+    if g.geom_type == 'LineString':
+        return [g]
+    if g.geom_type in ('MultiLineString', 'GeometryCollection'):
+        return [p for p in g.geoms if p.geom_type == 'LineString']
+    return []
+
+
+def write(path, data):
+    with open(path, 'w') as f:
+        json.dump(data, f, separators=(',', ':'))
+
+
+# ---------------------------------------------------------------- the ground
+
+def srtm():
+    tiles = {}
+    for lat_i in (math.floor(SOUTH) - 0, math.floor(NORTH)):
+        for lon_i in (math.floor(WEST), math.floor(EAST)):
+            tag = f"N{lat_i:02d}W{abs(lon_i):03d}"
+            if tag in tiles:
+                continue
+            path = os.path.join(CACHE, tag + '.hgt.gz')
+            if not os.path.exists(path):
+                url = f'https://elevation-tiles-prod.s3.amazonaws.com/skadi/{tag[:3]}/{tag}.hgt.gz'
+                print('downloading', url, file=sys.stderr)
+                os.makedirs(CACHE, exist_ok=True)
+                urllib.request.urlretrieve(url, path)
+            raw = np.frombuffer(gzip.open(path).read(), dtype='>i2')
+            n = int(math.sqrt(raw.size))
+            hgt = raw.reshape(n, n).astype(np.float32)
+            hgt[hgt < -1000] = np.nan
+            tiles[tag] = (lat_i, lon_i, n, hgt)
+
+    def at(lon, lat):  # bilinear, as scripts/fetch.py does it
+        lat_i, lon_i = math.floor(lat), math.floor(lon)
+        _, _, n, hgt = tiles[f"N{lat_i:02d}W{abs(lon_i):03d}"]
+        fx = (lon - lon_i) * (n - 1)
+        fy = (lat_i + 1 - lat) * (n - 1)
+        x0, y0 = int(fx), int(fy)
+        tx, ty = fx - x0, fy - y0
+        a, b, c, d = hgt[y0, x0], hgt[y0, x0 + 1], hgt[y0 + 1, x0], hgt[y0 + 1, x0 + 1]
+        return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
+    return at
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    core = json.load(open(os.path.join(DATA, 'elevation.json')))
+    area = json.load(open(os.path.join(DATA, 'area.json')))
+    hx, hz = area['halfX'], area['halfZ']
+    core_box = box(-hx, -hz, hx, hz)
+    step = core['step']
+    # The metro in metres, and the elevation grid over it, its nodes on downtown's.
+    mx0, mx1 = (WEST - LON0) * KX, (EAST - LON0) * KX
+    mz0, mz1 = -(NORTH - LAT0) * KZ, -(SOUTH - LAT0) * KZ
+    gx0 = core['x0'] - math.ceil((core['x0'] - mx0) / step + 2) * step
+    gz0 = core['z0'] - math.ceil((core['z0'] - mz0) / step + 2) * step
+    cols = int(math.ceil((mx1 - gx0) / step)) + 3
+    rows = int(math.ceil((mz1 - gz0) / step)) + 3
+    at = srtm()
+    heights = [[round(float(at(LON0 + (gx0 + i * step) / KX, LAT0 - (gz0 + j * step) / KZ)), 1) for i in range(cols)] for j in range(rows)]
+    write(os.path.join(OUT, 'elevation.json'), {'x0': gx0, 'z0': gz0, 'step': step, 'cols': cols, 'rows': rows, 'heights': heights})
+    print(f'elevation {cols}x{rows}', file=sys.stderr, flush=True)
+
+    # The tiles, their corners on the ground's lattice (8 m cells from downtown's corner).
+    tx0 = core['x0'] - math.ceil((core['x0'] - mx0) / TILE) * TILE
+    tz0 = core['z0'] - math.ceil((core['z0'] - mz0) / TILE) * TILE
+    ni = int(math.ceil((mx1 - tx0) / TILE)); nj = int(math.ceil((mz1 - tz0) / TILE))
+    tiles = {}
+    def tile_of(x, z):
+        return (int(math.floor((x - tx0) / TILE)), int(math.floor((z - tz0) / TILE)))
+    def tile(i, j):
+        return tiles.setdefault((i, j), {'buildings': [], 'roads': [], 'water': [], 'landuse': [], 'land': [], 'infrastructure': []})
+    def tile_box(i, j, pad=0):
+        return box(tx0 + i * TILE - pad, tz0 + j * TILE - pad, tx0 + (i + 1) * TILE + pad, tz0 + (j + 1) * TILE + pad)
+
+    # Buildings: outside downtown, each in the tile its middle is in; one that crosses downtown's edge keeps the part outside.
+    nb = 0
+    for r in read('buildings', 'building', ['id', 'names', 'height', 'num_floors', 'min_height', 'class', 'subtype', 'is_underground',
+                                           'facade_color', 'facade_material', 'roof_material', 'roof_shape', 'roof_color']):
+        if r.get('is_underground'):
+            continue
+        g = to_m(shapely.from_wkb(r['geometry']))
+        if g.intersects(core_box):
+            g = g.difference(core_box)
+        for q in polys(g):
+            if q.area < 8:
+                continue
+            c = q.representative_point()
+            i, j = tile_of(c.x, c.y)
+            if not (0 <= i < ni and 0 <= j < nj):
+                continue
+            tile(i, j)['buildings'].append({
+                'rings': rings(q), 'height': r['height'] and round(r['height'], 1), 'floors': r['num_floors'], 'min': r['min_height'],
+                'class': r['class'], 'subtype': r['subtype'], 'name': name_of(r['names']),
+                'facade': r.get('facade_material'), 'color': r.get('facade_color'), 'roof': r.get('roof_shape'),
+                'roofMaterial': r.get('roof_material'), 'roofColor': r.get('roof_color'),
+            })
+            nb += 1
+    print(f'{nb} buildings', file=sys.stderr, flush=True)
+
+    # Roads: whole segments, in the tile (or downtown) their middle is in, and as context to the tiles near them.
+    segs = []
+    for r in read('transportation', 'segment', ['id', 'names', 'subtype', 'class', 'subclass', 'road_surface', 'road_flags', 'level_rules', 'width_rules']):
+        g = to_m(shapely.from_wkb(r['geometry']))
+        for l in lines(g):
+            if l.length < 1:
+                continue
+            segs.append((l, {
+                'line': [[float(x), float(z)] for x, z in l.coords], 'subtype': r['subtype'], 'class': r['class'], 'subclass': r['subclass'],
+                'surface': r['road_surface'], 'flags': r['road_flags'], 'level': r['level_rules'], 'width': r['width_rules'], 'name': name_of(r['names']),
+            }))
+    tree = STRtree([s[0] for s in segs])
+    core_roads = []
+    for l, rec in segs:
+        m = l.interpolate(0.5, normalized=True)
+        if core_box.contains(m):
+            core_roads.append(rec)
+        else:
+            i, j = tile_of(m.x, m.y)
+            if 0 <= i < ni and 0 <= j < nj:
+                tile(i, j)['roads'].append(rec)
+    for (i, j), t in list(tiles.items()):
+        own = {id(r) for r in t['roads']}
+        for k in tree.query(tile_box(i, j, CONTEXT)):
+            rec = segs[k][1]
+            if id(rec) not in own:
+                t['roads'].append({**rec, 'ctx': True})
+    core_own = {id(r) for r in core_roads}
+    for k in tree.query(core_box.buffer(CONTEXT)):
+        rec = segs[k][1]
+        if id(rec) not in core_own:
+            core_roads.append({**rec, 'ctx': True})
+    write(os.path.join(DATA, 'roads.json'), core_roads)
+    print(f'{len(segs)} road segments; downtown {len(core_roads)}', file=sys.stderr, flush=True)
+
+    # Water, land use, land and walls: cut to each tile, leaving downtown out; the water also whole (for its banks).
+    for kind, out in (('water', 'water'), ('land_use', 'landuse'), ('land', 'land'), ('infrastructure', 'infrastructure')):
+        try:
+            rows_ = read('base', kind, ['subtype', 'class', 'names'])
+        except Exception as e:
+            print(f'base/{kind}: skipped ({type(e).__name__})', file=sys.stderr)
+            continue
+        if kind == 'infrastructure':
+            rows_ = [r for r in rows_ if r.get('class') in ('retaining_wall', 'parking', 'bridge', 'pier')]
+        for r in rows_:
+            g = to_m(shapely.from_wkb(r['geometry']))
+            item = {'subtype': r.get('subtype'), 'class': r.get('class'), 'name': name_of(r.get('names'))}
+            if g.is_empty:
+                continue
+            if not g.is_valid:
+                g = shapely.make_valid(g)
+            bx0, bz0, bx1, bz1 = g.bounds
+            for i in range(max(0, int((bx0 - tx0) // TILE) - (1 if kind == 'water' else 0)), min(ni, int((bx1 - tx0) // TILE) + 1 + (1 if kind == 'water' else 0))):
+                for j in range(max(0, int((bz0 - tz0) // TILE) - (1 if kind == 'water' else 0)), min(nj, int((bz1 - tz0) // TILE) + 1 + (1 if kind == 'water' else 0))):
+                    tb = tile_box(i, j)
+                    if kind == 'water' and 'Polygon' in g.geom_type:
+                        # The whole of the water near the tile, for its banks; `own` the part to draw.
+                        near = g.intersection(tile_box(i, j, 120))
+                        for p in polys(near):
+                            if p.area >= 4:
+                                own = p.intersection(tb).difference(core_box)
+                                tile(i, j)['water'].append({**item, 'rings': rings(p), 'own': [rings(o) for o in polys(own) if o.area >= 4]})
+                        continue
+                    part = g.intersection(tb)
+                    if part.is_empty:
+                        continue
+                    if part.intersects(core_box):
+                        part = part.difference(core_box)
+                    for p in polys(part):
+                        if p.area >= 4:
+                            tile(i, j)[out].append({**item, 'rings': rings(p)})
+                    for l in lines(part):
+                        if l.length >= 2:
+                            tile(i, j)[out].append({**item, 'line': [[round(float(x), 1), round(float(z), 1)] for x, z in l.coords]})
+
+    # The river's surface: the low of the ground the satellite saw over it, in 120 m cells, spread and smoothed.
+    water_level(tiles, at, gx0, gz0, cols, rows, step)
+
+    index = {'tile': TILE, 'x0': tx0, 'z0': tz0, 'ni': ni, 'nj': nj, 'core': [-hx, -hz, hx, hz], 'release': RELEASE, 'tiles': []}
+    for (i, j), t in sorted(tiles.items()):
+        name = f't{i}_{j}.json'
+        write(os.path.join(OUT, name), t)
+        index['tiles'].append({'i': i, 'j': j, 'file': name, 'buildings': len(t['buildings']), 'roads': sum(1 for r in t['roads'] if not r.get('ctx'))})
+    write(os.path.join(OUT, 'index.json'), index)
+    print(f'{len(tiles)} tiles of {ni}x{nj}', file=sys.stderr)
+
+
+def water_level(tiles, at, gx0, gz0, cols, rows, step):
+    """A grid of the river's surface, metres above sea level: from where there is river, carried out to where there is none."""
+    cell = 120
+    nx, nz = int(cols * step / cell) + 1, int(rows * step / cell) + 1
+    lows = [[[] for _ in range(nx)] for _ in range(nz)]
+    seen = set()
+    for t in tiles.values():
+        for w in t['water']:
+            if w['subtype'] not in ('river', 'stream', 'canal') and w['class'] not in ('river', 'stream', 'canal'):
+                continue
+            for own in w.get('own', [w['rings']] if 'rings' in w else []):
+                p = shapely.Polygon(own[0], own[1:])
+                x0, z0, x1, z1 = p.bounds
+                for x in np.arange(x0, x1, 15):
+                    for z in np.arange(z0, z1, 15):
+                        key = (round(x), round(z))
+                        if key in seen or not p.contains(shapely.Point(x, z)):
+                            continue
+                        seen.add(key)
+                        i, j = int((x - gx0) / cell), int((z - gz0) / cell)
+                        if 0 <= i < nx and 0 <= j < nz:
+                            lows[j][i].append(float(at(LON0 + x / KX, LAT0 - z / KZ)))
+    # Downtown's own river, from its data.
+    core_w = json.load(open(os.path.join(DATA, 'water.json')))
+    for w in core_w:
+        if not w.get('rings') or w['subtype'] not in ('river', 'stream'):
+            continue
+        p = shapely.Polygon(w['rings'][0], w['rings'][1:])
+        x0, z0, x1, z1 = p.bounds
+        for x in np.arange(x0, x1, 15):
+            for z in np.arange(z0, z1, 15):
+                if p.contains(shapely.Point(x, z)):
+                    i, j = int((x - gx0) / cell), int((z - gz0) / cell)
+                    lows[j][i].append(float(at(LON0 + x / KX, LAT0 - z / KZ)))
+    level = np.full((nz, nx), np.nan)
+    for j in range(nz):
+        for i in range(nx):
+            v = [h for h in lows[j][i] if not math.isnan(h)]
+            if len(v) >= 3:
+                level[j, i] = np.percentile(v, 25)
+    # Smooth along what there is, then fill outward from it, so every point has the level of the nearest river.
+    have = ~np.isnan(level)
+    pts = np.argwhere(have)
+    vals = level[have]
+    out = np.zeros_like(level)
+    for j in range(nz):
+        for i in range(nx):
+            d2 = (pts[:, 0] - j) ** 2 + (pts[:, 1] - i) ** 2
+            w = np.exp(-d2 / (2 * 4.0 ** 2)) + 1e-12 * (d2 == d2.min())
+            out[j, i] = float((w * vals).sum() / w.sum())
+    write(os.path.join(OUT, 'water-level.json'), {'x0': gx0, 'z0': gz0, 'step': cell, 'cols': nx, 'rows': nz, 'heights': [[round(float(v), 2) for v in row] for row in out]})
+    print(f'water level {np.nanmin(vals):.1f}..{np.nanmax(vals):.1f} m', file=sys.stderr)
+
+
+def far():
+    """
+    The whole metro seen from afar (`far.json`): every building of some size as the rectangle round it and its
+    height, and the main roads, simplified, by tile; drawn where a tile is not built yet, so the horizon is a city.
+    """
+    index = json.load(open(os.path.join(OUT, 'index.json')))
+    tx0, tz0, T = index['x0'], index['z0'], index['tile']
+    hx0, hz0, hx1, hz1 = index['core']
+    out = {}
+    def cell(x, z):
+        return f"{int(math.floor((x - tx0) / T))},{int(math.floor((z - tz0) / T))}"
+    for r in read('buildings', 'building', []):
+        if r.get('is_underground'):
+            continue
+        g = to_m(shapely.from_wkb(r['geometry']))
+        # Sheds and garages are not seen from afar.
+        if g.area < 110:
+            continue
+        c = g.centroid
+        if hx0 < c.x < hx1 and hz0 < c.y < hz1:
+            continue
+        rect = g.minimum_rotated_rectangle
+        if rect.geom_type != 'Polygon':
+            continue
+        (ax, az), (bx, bz), (cx, cz) = list(rect.exterior.coords)[:3]
+        w, d = math.hypot(bx - ax, bz - az), math.hypot(cx - bx, cz - bz)
+        h = r.get('height') or (r.get('num_floors') or 0) * 3.4 or (7 if g.area < 300 else 9)
+        cls = {'house': 0, 'detached': 0, 'residential': 0, 'garage': 0, 'apartments': 1, 'commercial': 2, 'retail': 2,
+               'industrial': 3, 'warehouse': 3, 'office': 4}.get(r.get('class'), 1 if g.area < 300 else 2)
+        out.setdefault(cell(c.x, c.y), {'b': [], 'r': []})['b'].extend(
+            [round(c.x), round(c.y), round(w, 1), round(d, 1), round(math.atan2(bz - az, bx - ax), 2), round(h, 1), cls])
+    for r in read('transportation', 'segment', []):
+        if r.get('subtype') != 'road' or r.get('class') not in ('motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified'):
+            continue
+        g = to_m(shapely.from_wkb(r['geometry']))
+        for l in lines(g):
+            m = l.interpolate(0.5, normalized=True)
+            if hx0 < m.x < hx1 and hz0 < m.y < hz1:
+                continue
+            l = l.simplify(4)
+            out.setdefault(cell(m.x, m.y), {'b': [], 'r': []})['r'].append(
+                [{'motorway': 0, 'trunk': 0, 'primary': 1, 'secondary': 1, 'tertiary': 2}.get(r['class'], 3)] + [round(v) for xy in l.coords for v in xy])
+    write(os.path.join(OUT, 'far.json'), out)
+    print(f'far: {sum(len(v["b"]) // 7 for v in out.values())} buildings, {sum(len(v["r"]) for v in out.values())} roads', file=sys.stderr)
+
+
+if __name__ == '__main__':
+    far() if sys.argv[1:] == ['far'] else (main(), far())

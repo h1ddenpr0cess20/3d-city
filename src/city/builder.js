@@ -2,7 +2,7 @@ import { SURFACES } from 'madness-engine/textures/town/surfaces';
 import { CHUNK } from './config.js';
 
 /** Things drawn at a few levels of detail, or only when near, gather in smaller cells so the choice can follow the camera. */
-export const CELL = 160;
+export const CELL = 320;
 
 /** A growing list of floats kept packed (32 bits each), not as boxed numbers: a city is tens of millions of them. */
 class Floats {
@@ -27,7 +27,9 @@ class Floats {
  * Positions are in metres (x east, y up, z south); colours are linear.
  */
 export class Builder {
-  constructor() {
+  /** `chunk`: the side of the patch of ground one mesh covers, metres (CHUNK): larger for what is seen from afar, so it is fewer meshes to draw. */
+  constructor({ chunk = CHUNK } = {}) {
+    this.chunk = chunk;
     this.parts = new Map();
     /** The triangles the ball rolls on and bumps into, in metres: [ax, ay, az, bx, by, bz, cx, cy, cz, ...]. */
     this.solid = [];
@@ -37,7 +39,7 @@ export class Builder {
 
   /** The part for `material` where (x, z) is; with a `lod` ('hi', 'lo' or 'near') it is one of the small cells that scene.js shows or hides by distance. */
   part(material, x, z, lod = null) {
-    const size = lod ? CELL : CHUNK, i = Math.floor(x / size), j = Math.floor(z / size);
+    const size = lod ? CELL : this.chunk, i = Math.floor(x / size), j = Math.floor(z / size);
     const key = `${material}|${i}|${j}|${lod ?? ''}`;
     let p = this.parts.get(key);
     if (!p) { p = { material, lod, x: (i + 0.5) * size, z: (j + 0.5) * size, pos: new Floats(), nor: new Floats(), uv: new Floats(), col: new Floats() }; this.parts.set(key, p); }

@@ -24,6 +24,9 @@ export function materialFor(GFX, name, cache, painted) {
     // The builder lays textures in repeats; the painters' are drawn once.
     for (const t of [m.map, m.bumpMap]) if (t) t.wrapS = t.wrapT = GFX.RepeatWrapping;
   }
+  // The ground, the streets, the roofs and the plain walls are tiled over whole blocks: they hide the repeat (a
+  // facade's windows are meant to line up, so it keeps its grid).
+  if (/^(road|ground|surface):/.test(name) || /^wall:(stucco|block|corrugated|clapboard)$/.test(name)) m.antiTile = true;
   cache.set(name, m);
   return m;
 }
@@ -44,6 +47,8 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
     geometry.setAttribute('uv', new GFX.BufferAttribute(p.uv, 2));
     geometry.setAttribute('color', new GFX.BufferAttribute(p.col, 3));
     geometry.computeBoundingSphere();
+    // A city is millions of triangles that never change: once on the card, the page lets go of its own copy.
+    for (const a of Object.values(geometry.attributes)) a.freeAfterUpload = true;
     const mesh = new GFX.Mesh(geometry, materialFor(GFX, p.material, cache, painted));
     if (p.lod) {
       // The cell's centre in tiles, and how far its corner is from it, for choosing by distance.
@@ -89,9 +94,20 @@ export function chooseLods(group, x, z) {
 }
 
 /** The physics world for the city: its solid triangles in tiles, counted from the north-west corner. */
-export function cityWorld(World, solid, bounds, trunks = []) {
-  const cols = Math.ceil((bounds.x1 - bounds.x0) / SCALE), rows = Math.ceil((bounds.z1 - bounds.z0) / SCALE);
-  const world = new World({ cols, rows });
+export function cityWorld(World, solid, bounds, trunks = [], reach = null) {
+  // The patch the world covers, in tiles from the corner: the map, or as far as its solid things reach (`reach`,
+  // [x0, z0, x1, z1] metres: a road whose middle is in it runs on past its edge).
+  if (reach === true) {
+    reach = [bounds.x0, bounds.z0, bounds.x1, bounds.z1];
+    for (let i = 0; i < solid.length; i += 3) {
+      reach[0] = Math.min(reach[0], solid[i]); reach[2] = Math.max(reach[2], solid[i]);
+      reach[1] = Math.min(reach[1], solid[i + 2]); reach[3] = Math.max(reach[3], solid[i + 2]);
+    }
+  }
+  const [rx0, rz0, rx1, rz1] = reach ?? [bounds.x0, bounds.z0, bounds.x1, bounds.z1];
+  const x0 = Math.floor((rx0 - bounds.x0) / SCALE) - 1, z0 = Math.floor((rz0 - bounds.z0) / SCALE) - 1;
+  const cols = Math.ceil((rx1 - bounds.x0) / SCALE) + 1 - x0, rows = Math.ceil((rz1 - bounds.z0) / SCALE) + 1 - z0;
+  const world = new World({ cols, rows, x0, z0 });
   const k = 1 / SCALE;
   for (let i = 0; i < solid.length; i += 9) {
     world.addTriangle(

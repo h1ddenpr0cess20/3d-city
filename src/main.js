@@ -11,7 +11,7 @@ import * as GFX from 'madness-engine/gfx';
 import { createAudio } from 'madness-engine/audio';
 import { createInput, PRESSES } from 'madness-engine/input';
 import { createStage } from 'madness-engine/stage';
-import { createBall, placeBall, rollSpin, stepBall, turn, World } from 'madness-engine/physics';
+import { createBall, placeBall, rollSpin, stepBall, turn, World, Worlds } from 'madness-engine/physics';
 import { defineView, toGround } from 'madness-engine/view';
 import { createMarble, RADIUS } from 'madness-engine/heroes/marble';
 import { createOcean } from 'madness-engine/ocean';
@@ -20,6 +20,7 @@ import { MOODS } from 'madness-engine/moods';
 import { buildCity } from './city/world.js';
 import { fullTrees } from './city/trees.js';
 import { cityGroup, cityWorld, chooseLods } from './city/scene.js';
+import { createMetro } from './city/stream.js';
 import { SURFACES, paintSurfaces } from './city/surfaces.js';
 import { SCALE } from './city/config.js';
 
@@ -39,9 +40,15 @@ const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar,
 let paintedCount = 0;
 const painting = paintSurfaces(() => say(`painting the streets and lawns… ${++paintedCount}/${Object.keys(SURFACES).length}`));
 
+// The greater city round downtown (public/metro, from scripts/metro.py), if it has been fetched: `?metro=0` leaves it out.
+const metroBase = new URL(`${import.meta.env.BASE_URL}metro/`, location.href).href;
+const hasMetro = params.get('metro') !== '0' && await fetch(`${metroBase}index.json`, { method: 'HEAD' }).then((r) => r.ok && /json/.test(r.headers.get('content-type') ?? '')).catch(() => false);
+
 await say(`raising ${buildings.length.toLocaleString()} buildings…`);
-const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green });
-const parts = city.builder.finish();
+const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green }, { alone: !hasMetro });
+let parts = city.builder.finish();
+// The builder's own lists are done with once they are typed arrays.
+city.builder.parts.clear();
 
 const { createView, HOME } = defineView({ home: { pitch: 0.82, zoom: 0.9 }, limits: { zoom: [0.3, 40], pitch: [0.18, 1.5] } });
 const host = document.getElementById('game');
@@ -49,6 +56,9 @@ await say('lighting the sky…');
 const stage = await createStage(host, {
   view: createView(), shadowSize: 2048,
   ui: [document.getElementById('hud'), document.getElementById('where')], label: 'grand-rapids',
+  // A city seen from high up: the near plane goes out with the camera, or the streets, kerbs and lawns, laid
+  // centimetres apart, flicker through each other; the far plane past the horizon of the map.
+  depth: { ratio: 0.04, most: Infinity, far: 3300, reach: 3 },
 });
 const mood = MOODS[params.get('mood')];
 if (mood) stage.setMood(mood);
@@ -57,7 +67,7 @@ const { scene } = stage;
 // The sky and the river: the engine's ocean, with a river's waves and a current, at the river's level.
 // `?sky=dawn|dusk|storm|night` for another time of day.
 const river = riverOf(0.32);
-const ocean = createOcean(GFX, { sea: { ...river.sea }, sky: params.get('sky') ?? 'noon', reach: 700 });
+const ocean = createOcean(GFX, { sea: { ...river.sea }, sky: params.get('sky') ?? 'noon', reach: hasMetro ? 2500 : 700 });
 scene.add(ocean.group);
 ocean.dress(stage);
 ocean.group.position.y = (city.terrain.waterLevel ?? -1) / SCALE - 0.02;
@@ -68,8 +78,22 @@ ocean.sea.current = [0, -0.55];
 await say('laying the streets…');
 const painted = await painting;
 const group = cityGroup(GFX, parts, city.bounds, painted, { cells: city.builder.fullTrees, make: fullTrees });
+parts = null;
 scene.add(group);
-const world = cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks);
+// The physics: downtown's piece, and the tiles' as they are built round it.
+const world = new Worlds();
+world.add(cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks, true));
+city.builder.solid = [];
+const t = city.terrain;
+const metro = hasMetro ? await createMetro({
+  GFX, scene, World, worlds: world, bounds: city.bounds, painted, coreLevel: t.waterLevel, base: metroBase,
+  hole: [t.x0, t.z0, t.x0 + (t.nx - 1) * t.cell, t.z0 + (t.nz - 1) * t.cell],
+}) : null;
+/** The ground's height at (x, z) metres: downtown's, a built tile's, or the far ground's. */
+const groundAt = (x, z) => {
+  const inCore = x >= city.bounds.x0 && x <= city.bounds.x1 && z >= city.bounds.z0 && z <= city.bounds.z1;
+  return (inCore ? null : metro?.heightAt(x, z)) ?? t.heightAt(x, z);
+};
 
 // Where we start: on a main street near the middle of town.
 const toTiles = (x, z) => [(x - city.bounds.x0) / SCALE, (z - city.bounds.z0) / SCALE];
@@ -112,11 +136,12 @@ const input = createInput(host, {
 });
 
 const where = document.getElementById('where');
-const streetsNear = roads.filter((r) => r.name && r.subtype === 'road');
+const streetsNear = roads.filter((r) => r.name && r.subtype === 'road' && !r.ctx);
 let lastLook = 0;
 function nameNear(x, z) {
   let best = null;
-  for (const r of streetsNear) for (const [px, pz] of r.line) {
+  const all = metro ? [...streetsNear, ...metro.streets()] : streetsNear;
+  for (const r of all) for (const [px, pz] of r.line) {
     const d = (px - x) ** 2 + (pz - z) ** 2;
     if (!best || d < best.d) best = { d, name: r.name };
   }
@@ -129,12 +154,27 @@ let pinned = null;
 stage.target.set(...start);
 stage.view.step(1, true);
 chooseLods(group, stage.target.x, stage.target.z);
+if (metro) {
+  // A tile built under a ball that was waiting for it: the ball is put back on its ground.
+  metro.onTile = () => {
+    const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;
+    if (!metro.built(bx, bz)) return;
+    const y = groundAt(bx, bz) / SCALE + RADIUS + 0.3;
+    if (ball.y < y) { ball.y = y; ball.vy = 0; }
+  };
+  metro.update(spot.x, spot.z);
+}
 document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
 
 stage.run((dt) => {
   ocean.update(dt);
   chooseLods(group, stage.target.x, stage.target.z);
+  if (metro) {
+    // The tiles round where the camera looks (the ball, or where `look` points it), asked for as it goes.
+    metro.update(stage.target.x * SCALE + city.bounds.x0, stage.target.z * SCALE + city.bounds.z0);
+    metro.chooseLods(stage.target.x, stage.target.z);
+  }
   for (const p of input.take()) {
     if (p === 'mute') audio.toggleMute();
     if (p === 'home') stage.view.reset();
@@ -147,6 +187,10 @@ stage.run((dt) => {
 
   const [ax, az] = toGround(input.stick(), stage.view.yaw);
   accumulator = Math.min(accumulator + dt, STEP * 12);
+  // Where the ground under the ball is not built yet, the ball waits for it.
+  const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;
+  if (metro && !metro.built(bx, bz)) accumulator = 0;
+  world.settle();
   while (accumulator >= STEP) {
     accumulator -= STEP;
     const hit = stepBall(ball, world, ax, az, STEP, { topSpeed: 12 });
@@ -156,6 +200,12 @@ stage.run((dt) => {
     }
   }
   if (ball.y < -8) placeBall(ball, ...start);
+  // The edge of everything: the ball is turned back at it.
+  if (metro) {
+    const [ex0, ez0, ex1, ez1] = metro.edge.map((v, i) => (v - (i % 2 ? city.bounds.z0 : city.bounds.x0)) / SCALE);
+    if (ball.x < ex0 + 2 || ball.x > ex1 - 2) { ball.x = Math.max(ex0 + 2, Math.min(ex1 - 2, ball.x)); ball.vx = -ball.vx * 0.3; }
+    if (ball.z < ez0 + 2 || ball.z > ez1 - 2) { ball.z = Math.max(ez0 + 2, Math.min(ez1 - 2, ball.z)); ball.vz = -ball.vz * 0.3; }
+  }
 
   marble.position.set(ball.x, ball.y, ball.z);
   if (ball.grounded) rollSpin(ball, spinRate);
@@ -179,7 +229,7 @@ stage.run((dt) => {
 /** Puts the ball at (x, z) metres from the middle of the map. */
 function teleport(x, z) {
   const [tx, tz] = toTiles(x, z);
-  placeBall(ball, tx, city.terrain.heightAt(x, z) / SCALE + RADIUS + 0.5, tz);
+  placeBall(ball, tx, groundAt(x, z) / SCALE + RADIUS + 0.5, tz);
   stage.target.set(ball.x, ball.y, ball.z);
 }
 
@@ -191,11 +241,12 @@ function look({ x, z, y = null, yaw = stage.view.yaw, pitch = stage.view.pitch, 
   if (x === undefined) { pinned = null; return; }
   const [tx, tz] = toTiles(x, z);
   pinned = { x: tx, z: tz };
-  stage.target.set(tx, (y ?? city.terrain.heightAt(x, z)) / SCALE, tz);
+  stage.target.set(tx, (y ?? groundAt(x, z)) / SCALE, tz);
   Object.assign(stage.view.aim, { yaw, pitch, zoom });
   Object.assign(stage.view, { yaw, pitch, zoom });
   stage.view.step(1, true);
   chooseLods(group, tx, tz);
+  metro?.update(x, z);
 }
 
-globalThis.city = { group, teleport, look, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };
+globalThis.city = { group, metro, teleport, look, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };

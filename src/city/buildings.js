@@ -104,6 +104,8 @@ export function building(builder, terrain, b, index) {
   for (const [x, z] of outer) { const y = terrain.heightAt(x, z); low = Math.min(low, y); high = Math.max(high, y); }
   const foot = low - Math.min(0.5, (high - low) * 0.5) - (high - low > 0.6 ? 0.4 : 0);
   const bottom = b.min ? foot + b.min : foot;
+  // A roof on posts (a filling station's canopy, a carport, a drive-through): open beneath, so the road under it goes on.
+  if (!named && (b.class === 'roof' || b.class === 'carport') && !b.measured?.parts) { canopy(builder, b.rings, foot, Math.max(4.4, Math.min(h, 7)), seed); return; }
   // Heritage Hill's houses are built in the district's own styles.
   if (!named && isHeritageHouse(b, h, area)) { heritageHouse(builder, b, h, foot, b.front, seed); return; }
   let style = styleOf(b, h, area);
@@ -347,4 +349,59 @@ function hip(builder, r, y, key, seed, photo = null) {
   face(c4, c3, r2, r1); // the -p side
   face(c1, c4, r1); // the +a end
   face(c2, c3, r2); // the -a end
+}
+
+/**
+ * A canopy: a flat roof `h` metres up on slim steel posts, its fascia round the edge and its underside lit pale, with
+ * nothing to bump into under it but the posts.
+ */
+function canopy(builder, rings, foot, h, seed) {
+  const ring = open(rings[0]);
+  const top = foot + h, deep = 0.7;
+  const fascia = [0.92, 0.92, 0.9], under = [0.82, 0.82, 0.8], steel = [0.55, 0.57, 0.6];
+  const n = ring.length;
+  // The fascia: faces out all round (the ring may run either way), and is solid from the outside.
+  let a2 = 0;
+  for (let i = 0; i < n; i++) { const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % n]; a2 += x0 * z1 - x1 * z0; }
+  const sign = a2 > 0 ? -1 : 1;
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % n];
+    const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1;
+    const nrm = [sign * -dz / l, 0, sign * dx / l];
+    const A = [x0, top, z0], B = [x1, top, z1], C = [x1, top - deep, z1], D = [x0, top - deep, z0];
+    const [p, q, r, t] = sign > 0 ? [A, B, C, D] : [B, A, D, C];
+    builder.quad('surface:concrete', p, t, r, q, [0, 0], [0, 1], [l / 3, 1], [l / 3, 0], fascia, nrm);
+    builder.quad('surface:concrete', q, r, t, p, [l / 3, 0], [l / 3, 1], [0, 1], [0, 0], fascia, nrm.map((v) => -v));
+  }
+  // The roof on top (rolled on), and the soffit under it.
+  const t = triangulate(rings);
+  const at = (i, y) => [t.points[i * 2], y, t.points[i * 2 + 1]];
+  for (let k = 0; k < t.index.length; k += 3) {
+    const a = at(t.index[k], top), b = at(t.index[k + 1], top), c = at(t.index[k + 2], top);
+    builder.tri('ground:membrane-grey', a, b, c, [a[0] / 3, a[2] / 3], [b[0] / 3, b[2] / 3], [c[0] / 3, c[2] / 3], [0.9, 0.9, 0.9], [0, 1, 0]);
+    builder.collide(a, b, c);
+    const d = at(t.index[k], top - deep), e = at(t.index[k + 1], top - deep), f = at(t.index[k + 2], top - deep);
+    builder.tri('surface:concrete', d, f, e, [0, 0], [1, 1], [1, 0], under, [0, -1, 0]);
+  }
+  // The posts: inset from the corners, one every twelve metres or so along the longer runs.
+  const posts = [];
+  const cx = ring.reduce((s, p) => s + p[0], 0) / n, cz = ring.reduce((s, p) => s + p[1], 0) / n;
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % n], l = Math.hypot(x1 - x0, z1 - z0);
+    const k = Math.max(1, Math.round(l / 12));
+    for (let j = 0; j < k; j++) {
+      const f = j / k, x = x0 + (x1 - x0) * f, z = z0 + (z1 - z0) * f;
+      const dx = cx - x, dz = cz - z, dl = Math.hypot(dx, dz) || 1, inset = Math.min(1.2, dl * 0.3);
+      if (posts.every(([px, pz]) => Math.hypot(px - x, pz - z) > 4)) posts.push([x + dx / dl * inset, z + dz / dl * inset]);
+    }
+  }
+  for (const [x, z] of posts.slice(0, 16)) {
+    const r = 0.18;
+    for (let k = 0; k < 6; k++) {
+      const a0 = (k / 6) * Math.PI * 2, a1 = ((k + 1) / 6) * Math.PI * 2;
+      const p0 = [x + Math.cos(a0) * r, z + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, z + Math.sin(a1) * r];
+      builder.quad('prop:steel', [p0[0], foot, p0[1]], [p0[0], top - deep, p0[1]], [p1[0], top - deep, p1[1]], [p1[0], foot, p1[1]], [0, 0], [0, 1], [1, 1], [1, 0], steel, [Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)]);
+    }
+    builder.trunks.push([x, z, r, foot, top - deep]);
+  }
 }

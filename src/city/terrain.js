@@ -11,12 +11,20 @@ const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 *
  * as it is drawn.
  */
 export class Terrain {
-  constructor(elevation, water = [], { cell = 8, bank = 18 } = {}) {
+  /**
+   * `box` ([x0, z0, x1, z1] metres): the patch of `elevation` this ground covers, for a tile of a bigger map (all of
+   * it, by default). `level`: the height of the water the engine's ocean is drawn at, if it is known already (the
+   * river's, worked out from what the satellite saw over it, by default). `surface(x, z)`: the river's own surface
+   * there, where it runs higher than that (above a dam, upstream); `floor`: no dry ground lower than this, so the
+   * ocean does not come up through a field that lies below the river downtown.
+   */
+  constructor(elevation, water = [], { cell = 8, bank = 18, box = null, level = undefined, surface = null, floor = null } = {}) {
     this.elevation = elevation;
     this.cell = cell;
-    const { x0, z0, step, cols, rows } = elevation;
+    const { step, cols, rows } = elevation;
+    const [x0, z0] = box ?? [elevation.x0, elevation.z0];
     this.x0 = x0; this.z0 = z0;
-    this.width = (cols - 1) * step; this.depth = (rows - 1) * step;
+    this.width = box ? box[2] - box[0] : (cols - 1) * step; this.depth = box ? box[3] - box[1] : (rows - 1) * step;
     this.nx = Math.floor(this.width / cell) + 1;
     this.nz = Math.floor(this.depth / cell) + 1;
     this.raw = new Float32Array(this.nx * this.nz);
@@ -24,6 +32,22 @@ export class Terrain {
     this.h = Float32Array.from(this.raw);
 
     const rivers = water.filter((w) => w.rings && (w.subtype === 'river' || w.subtype === 'stream' || w.class === 'river' || w.class === 'stream' || w.class === 'canal'));
+    if (level !== undefined) {
+      this.waterLevel = level;
+      this.surface = surface ?? (() => level);
+      // Lakes and ponds: each at the lowest the satellite saw round its shore, if that is above the river.
+      const lakes = water.filter((w) => w.rings && !rivers.includes(w) && w.subtype !== 'swimming_pool' && w.class !== 'swimming_pool' && w.class !== 'fountain');
+      for (const w of lakes) {
+        let low = Infinity;
+        for (const [x, z] of w.rings[0]) low = Math.min(low, this.coarse(x, z));
+        w.level = Math.max(level, low - 0.4);
+      }
+      for (const w of rivers) w.level = null;
+      this.lakes = lakes;
+      this.carve([...rivers, ...lakes], bank);
+      if (floor !== null) this.raise(floor, [...rivers, ...lakes]);
+      return;
+    }
     // The water's level: low in what the satellite saw over it.
     const seen = [];
     for (const w of rivers) {
@@ -48,7 +72,7 @@ export class Terrain {
   }
 
   carve(rivers, bank) {
-    const level = this.waterLevel;
+    const surface = this.surface ?? (() => this.waterLevel);
     for (const w of rivers) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (const [x, z] of w.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
@@ -61,6 +85,7 @@ export class Terrain {
           const inWater = inside(w.rings, x, z);
           const k = j * this.nx + i;
           const here = this.h[k];
+          const level = w.level ?? surface(x, z);
           if (inWater) {
             this.h[k] = Math.min(here, level - 0.6 - 2.4 * smooth(d / 14));
           } else if (d < bank) {
@@ -69,6 +94,22 @@ export class Terrain {
           }
         }
       }
+    }
+  }
+
+  /** No dry ground below `floor` (+ 30 cm): the low fields beside the river come up to it. */
+  raise(floor, water) {
+    const boxes = water.map((w) => {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of w.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      return { w, x0, x1, z0, z1 };
+    });
+    const wet = (x, z) => boxes.some((b) => x >= b.x0 - 20 && x <= b.x1 + 20 && z >= b.z0 - 20 && z <= b.z1 + 20 && (inside(b.w.rings, x, z) || edgeDistance(b.w.rings, x, z) < 20));
+    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
+      const k = j * this.nx + i;
+      if (this.h[k] >= floor + 0.3) continue;
+      const x = this.x0 + i * this.cell, z = this.z0 + j * this.cell;
+      if (!wet(x, z)) this.h[k] = floor + 0.3;
     }
   }
 
@@ -104,9 +145,9 @@ export class Terrain {
    * A point `lift` metres over the ground at (x, z), lifted a little more where the ground is steep: a strip
    * is flat between its points and the ground is not, so on a slope it would sink through between them.
    */
-  over(x, z, lift) {
+  over(x, z, lift, most = 0.45) {
     const slope = Math.max(Math.abs(this.heightAt(x + 4, z) - this.heightAt(x - 4, z)), Math.abs(this.heightAt(x, z + 4) - this.heightAt(x, z - 4))) / 8;
-    return this.heightAt(x, z) + lift + Math.min(0.45, 0.6 * slope);
+    return this.heightAt(x, z) + lift + Math.min(most, (most / 0.75) * slope);
   }
   rawAt(x, z) { return this.sample(this.raw, x, z); }
 
@@ -130,12 +171,14 @@ export class Terrain {
   }
 
   /** The ground as triangles into `builder`: textured as `material`, drawn and rolled on. */
-  mesh(builder, { grass: grassMaterial = 'surface:grass', paved: pavedMaterial = 'road:concrete', built = null } = {}, tile = 1.5) {
+  mesh(builder, { grass: grassMaterial = 'surface:grass', paved: pavedMaterial = 'road:concrete', built = null, skip = null } = {}, tile = 1.5) {
     const { nx, nz, cell } = this;
     const green = [[1, 1, 1], [1.08, 1.06, 1], [0.92, 0.96, 0.92], [1.04, 1.1, 0.96]];
     const grey = [[1, 1, 1], [1.05, 1.04, 1.02], [0.94, 0.94, 0.94], [0.98, 0.97, 1.0]];
     for (let j = 0; j < nz - 1; j++) {
       for (let i = 0; i < nx - 1; i++) {
+        // A cell some other ground covers (downtown's, in a tile round it) is left to it.
+        if (skip && skip(this.x0 + (i + 0.5) * cell, this.z0 + (j + 0.5) * cell)) continue;
         const p = (a, b) => [this.x0 + a * cell, this.h[b * nx + a], this.z0 + b * cell];
         const a = p(i, j), b = p(i, j + 1), c = p(i + 1, j + 1), d = p(i + 1, j);
         const uv = (q) => [q[0] / tile, q[2] / tile];

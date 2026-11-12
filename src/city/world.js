@@ -1,0 +1,103 @@
+import { Builder } from './builder.js';
+import { building } from './buildings.js';
+import { dress, drape, lay, skirt } from './ground.js';
+import { Terrain } from './terrain.js';
+import { areaOf } from './geometry.js';
+
+/** What a patch of land-use is laid as: the engine's floor surface and a tint. */
+const LAND = {
+  park: ['ground:turf', [0.95, 1.0, 0.9]],
+  grass: ['ground:turf', [0.9, 0.98, 0.85]],
+  pitch: ['ground:turf', [0.8, 1.0, 0.75]],
+  recreation_ground: ['ground:turf', [0.9, 1.0, 0.85]],
+  dog_park: ['ground:turf', [0.9, 1.0, 0.85]],
+  playground: ['surface:gravel', [0.9, 0.85, 0.8]],
+  pedestrian: ['surface:brick', [0.85, 0.82, 0.78]],
+  plaza: ['surface:brick', [0.85, 0.82, 0.78]],
+  construction: ['surface:dirt', [0.9, 0.9, 0.9]],
+  industrial: ['road:concrete', [0.9, 0.9, 0.9]],
+  railway: ['surface:gravel', [0.75, 0.72, 0.7]],
+  school: ['ground:turf', [0.85, 0.95, 0.8]],
+  university: ['ground:turf', [0.85, 0.95, 0.8]],
+  hospital: ['road:concrete', [1, 1, 1]],
+};
+
+/** How much of the ground round a point is under buildings, from a coarse count of their footprints. */
+function density(buildings, terrain, cell = 24, radius = 2) {
+  const nx = Math.ceil(terrain.width / cell) + 1, nz = Math.ceil(terrain.depth / cell) + 1;
+  const sum = new Float32Array(nx * nz);
+  for (const b of buildings) {
+    const [x, z] = b.rings[0][0];
+    const i = Math.floor((x - terrain.x0) / cell), j = Math.floor((z - terrain.z0) / cell);
+    if (i >= 0 && j >= 0 && i < nx && j < nz) sum[j * nx + i] += areaOf(b.rings[0]);
+  }
+  const blurred = new Float32Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    let s = 0, n = 0;
+    for (let dj = -radius; dj <= radius; dj++) for (let di = -radius; di <= radius; di++) {
+      const a = i + di, c = j + dj;
+      if (a >= 0 && c >= 0 && a < nx && c < nz) { s += sum[c * nx + a]; n++; }
+    }
+    blurred[j * nx + i] = s / (n * cell * cell);
+  }
+  return (x, z) => {
+    const i = Math.max(0, Math.min(nx - 1, Math.floor((x - terrain.x0) / cell))), j = Math.max(0, Math.min(nz - 1, Math.floor((z - terrain.z0) / cell)));
+    return blurred[j * nx + i];
+  };
+}
+
+/**
+ * Everything the data says, built into triangles: the ground, the water, the
+ * streets, the buildings. Pure maths on plain objects, so it runs in a test
+ * as well as in the page.
+ */
+export function buildCity(data) {
+  const builder = new Builder();
+  const terrain = new Terrain(data.elevation, data.water);
+  // Where the buildings stand thick the ground between them is paved, not lawn.
+  const built = density(data.buildings, terrain);
+  terrain.mesh(builder, { grass: 'ground:turf', paved: 'road:concrete', built: (x, z) => built(x, z) > 0.16 });
+
+  // Land use: parks and lawns, plazas, the big ones first so the small lie over them.
+  const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
+  for (const l of layers) {
+    const [material, color] = LAND[l.subtype] ?? LAND[l.class] ?? [];
+    if (material) drape(builder, terrain, material, l.rings, { lift: 0.03, tile: material === 'ground:turf' ? 1.5 : 6, color, most: 12 });
+  }
+  for (const p of data.infrastructure) {
+    if (p.rings && p.subtype === 'transit' && p.class === 'parking') drape(builder, terrain, 'road:lot', p.rings, { lift: 0.05, tile: 2, color: [1, 1, 1], most: 12 });
+  }
+  // Walls that hold the ground up.
+  for (const w of data.infrastructure) {
+    if (!w.line || w.class !== 'retaining_wall') continue;
+    const edge = w.line.map(([x, z]) => [x, terrain.heightAt(x, z) + 1.0, z]);
+    skirt(builder, 'road:concrete', edge, 1.2, { tile: 3, color: [0.8, 0.78, 0.74], collide: true });
+    skirt(builder, 'road:concrete', edge, 1.2, { tile: 3, color: [0.8, 0.78, 0.74], flip: true, collide: true });
+  }
+
+  // The streets.
+  const bridges = lay(builder, terrain, data.roads);
+  dress(builder, bridges);
+
+  // The river.
+  if (terrain.waterLevel !== null) {
+    for (const w of data.water) {
+      if (!w.rings || w.subtype === 'swimming_pool') continue;
+      drape(builder, { heightAt: () => terrain.waterLevel }, 'water', w.rings, { lift: -0.1, tile: 8, color: [1, 1, 1], most: 40 });
+    }
+  }
+
+  // The buildings.
+  data.buildings.forEach((b, i) => building(builder, terrain, b, i));
+
+  // The edge of the world: a wall all the way round, so the ball stays in.
+  const x0 = terrain.x0, x1 = terrain.x0 + (terrain.nx - 1) * terrain.cell, z0 = terrain.z0, z1 = terrain.z0 + (terrain.nz - 1) * terrain.cell;
+  const wall = (ax, az, bx, bz) => {
+    const lo = -20, hi = 120;
+    builder.collide([ax, lo, az], [bx, lo, bz], [bx, hi, bz]);
+    builder.collide([ax, lo, az], [bx, hi, bz], [ax, hi, az]);
+  };
+  wall(x0, z0, x1, z0); wall(x1, z0, x1, z1); wall(x1, z1, x0, z1); wall(x0, z1, x0, z0);
+
+  return { builder, terrain, bounds: { x0, x1, z0, z1 } };
+}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Grand Rapids</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0e14; color: #f4f1ea; font: 15px/1.4 system-ui, sans-serif; overflow: hidden; }
+      #game { position: fixed; inset: 0; touch-action: none; }
+      #hud { position: fixed; left: 16px; top: 12px; pointer-events: none; text-shadow: 0 1px 3px #000; }
+      #hud b { font-size: 20px; letter-spacing: 0.02em; }
+      #hud small { display: block; opacity: 0.75; margin-top: 2px; }
+      #where { position: fixed; left: 16px; bottom: 14px; pointer-events: none; text-shadow: 0 1px 3px #000; font-size: 17px; }
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #0b0e14; transition: opacity .6s; text-align: center; }
+      #loading.done { opacity: 0; pointer-events: none; }
+      #loading span { display: block; opacity: .6; font-size: 13px; margin-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="hud"><b>Grand Rapids, Michigan</b><small>arrows / WASD / hold to roll · Q E turn · scroll to zoom · M mute · R back to start</small></div>
+    <div id="where"></div>
+    <div id="loading"><div><b>Building Grand Rapids</b><span id="progress">reading the map…</span></div></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

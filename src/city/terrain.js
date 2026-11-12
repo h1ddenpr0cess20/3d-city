@@ -1,0 +1,105 @@
+import { BASE } from './config.js';
+import { edgeDistance, inside } from './geometry.js';
+import { linear } from './builder.js';
+
+const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+
+/**
+ * The ground: the SRTM heights resampled to a finer grid, with the river's
+ * bed cut into it. Heights are metres above BASE. `rawAt` is the ground as
+ * the satellite saw it (a bridge's ends stand on that), `heightAt` the ground
+ * as it is drawn.
+ */
+export class Terrain {
+  constructor(elevation, water = [], { cell = 8, bank = 18 } = {}) {
+    this.elevation = elevation;
+    this.cell = cell;
+    const { x0, z0, step, cols, rows } = elevation;
+    this.x0 = x0; this.z0 = z0;
+    this.width = (cols - 1) * step; this.depth = (rows - 1) * step;
+    this.nx = Math.floor(this.width / cell) + 1;
+    this.nz = Math.floor(this.depth / cell) + 1;
+    this.raw = new Float32Array(this.nx * this.nz);
+    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) this.raw[j * this.nx + i] = this.coarse(x0 + i * cell, z0 + j * cell);
+    this.h = Float32Array.from(this.raw);
+
+    const rivers = water.filter((w) => w.rings && (w.subtype === 'river' || w.subtype === 'stream' || w.class === 'river' || w.class === 'stream' || w.class === 'canal'));
+    // The water's level: low in what the satellite saw over it.
+    const seen = [];
+    for (const w of rivers) {
+      const xs = w.rings[0].map((p) => p[0]), zs = w.rings[0].map((p) => p[1]);
+      for (let k = 0; k < 400; k++) {
+        const x = Math.min(...xs) + Math.random() * (Math.max(...xs) - Math.min(...xs));
+        const z = Math.min(...zs) + Math.random() * (Math.max(...zs) - Math.min(...zs));
+        if (inside(w.rings, x, z)) seen.push(this.rawAt(x, z));
+      }
+    }
+    seen.sort((a, b) => a - b);
+    this.waterLevel = seen.length ? seen[Math.floor(seen.length * 0.25)] : null;
+    if (this.waterLevel !== null) this.carve(rivers, bank);
+  }
+
+  coarse(x, z) {
+    const { x0, z0, step, cols, rows, heights } = this.elevation;
+    const fx = Math.max(0, Math.min(cols - 1.001, (x - x0) / step)), fz = Math.max(0, Math.min(rows - 1.001, (z - z0) / step));
+    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    const h = (a, b) => heights[b][a] - BASE;
+    return (h(i, j) * (1 - tx) + h(i + 1, j) * tx) * (1 - tz) + (h(i, j + 1) * (1 - tx) + h(i + 1, j + 1) * tx) * tz;
+  }
+
+  carve(rivers, bank) {
+    const level = this.waterLevel;
+    for (const w of rivers) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of w.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      const i0 = Math.max(0, Math.floor((x0 - bank - this.x0) / this.cell)), i1 = Math.min(this.nx - 1, Math.ceil((x1 + bank - this.x0) / this.cell));
+      const j0 = Math.max(0, Math.floor((z0 - bank - this.z0) / this.cell)), j1 = Math.min(this.nz - 1, Math.ceil((z1 + bank - this.z0) / this.cell));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const x = this.x0 + i * this.cell, z = this.z0 + j * this.cell;
+          const d = edgeDistance(w.rings, x, z);
+          const inWater = inside(w.rings, x, z);
+          const k = j * this.nx + i;
+          const here = this.h[k];
+          if (inWater) {
+            this.h[k] = Math.min(here, level - 0.6 - 2.4 * smooth(d / 14));
+          } else if (d < bank) {
+            const t = smooth(d / bank);
+            this.h[k] = Math.min(here, (level - 0.6) * (1 - t) + Math.max(here, level + 0.3) * t);
+          }
+        }
+      }
+    }
+  }
+
+  sample(grid, x, z) {
+    const fx = Math.max(0, Math.min(this.nx - 1.001, (x - this.x0) / this.cell)), fz = Math.max(0, Math.min(this.nz - 1.001, (z - this.z0) / this.cell));
+    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    const n = this.nx, a = grid[j * n + i], b = grid[j * n + i + 1], c = grid[(j + 1) * n + i], d = grid[(j + 1) * n + i + 1];
+    return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  }
+
+  heightAt(x, z) { return this.sample(this.h, x, z); }
+  rawAt(x, z) { return this.sample(this.raw, x, z); }
+
+  /** The ground as triangles into `builder`: textured as `material`, drawn and rolled on. */
+  mesh(builder, { grass: grassMaterial = 'surface:grass', paved: pavedMaterial = 'road:concrete', built = null } = {}, tile = 1.5) {
+    const { nx, nz, cell } = this;
+    const green = [[1, 1, 1], [1.08, 1.06, 1], [0.92, 0.96, 0.92], [1.04, 1.1, 0.96]];
+    const grey = [[1, 1, 1], [1.05, 1.04, 1.02], [0.94, 0.94, 0.94], [0.98, 0.97, 1.0]];
+    for (let j = 0; j < nz - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const p = (a, b) => [this.x0 + a * cell, this.h[b * nx + a], this.z0 + b * cell];
+        const a = p(i, j), b = p(i, j + 1), c = p(i + 1, j + 1), d = p(i + 1, j);
+        const uv = (q) => [q[0] / tile, q[2] / tile];
+        const urbanTile = 3;
+        const k = (i * 7 + j * 13) % 4;
+        const urban = built ? built(this.x0 + (i + 0.5) * cell, this.z0 + (j + 0.5) * cell) : false;
+        const at = urban ? (q) => [q[0] / urbanTile, q[2] / urbanTile] : uv;
+        builder.quad(urban ? pavedMaterial : grassMaterial, a, b, c, d, at(a), at(b), at(c), at(d), urban ? grey[k] : green[k]);
+        builder.collide(a, b, c);
+        builder.collide(a, c, d);
+      }
+    }
+  }
+}

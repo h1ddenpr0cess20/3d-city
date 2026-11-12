@@ -1,0 +1,19 @@
+{
+  "name": "3d-city",
+  "version": "0.1.0",
+  "description": "A real city, rolled through: Grand Rapids from open map data, on the Madness engine",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test \"test/**/*.test.js\"",
+    "fetch": "python3 scripts/fetch.py"
+  },
+  "dependencies": {
+    "earcut": "^3.2.4",
+    "madness-engine": "github:h1ddenpr0cess20/madness-engine#claude/gracious-albattani-42nvl1",
+    "vite": "^7.3.8"
+  }
+}

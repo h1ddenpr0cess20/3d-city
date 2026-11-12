@@ -2,3 +2,4 @@ node_modules
 dist
 .cache
 __pycache__
+public/data/dtm.json

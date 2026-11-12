@@ -17,9 +17,12 @@ Arrows / WASD (or hold the mouse or a finger) roll the ball; Q and E turn the vi
 | What | Source | Licence |
 |---|---|---|
 | Buildings (footprints, heights), streets, pavements, crossings, water, parks, car parks, bridges | [Overture Maps](https://overturemaps.org) (built from OpenStreetMap, Microsoft and Google footprints) | ODbL / CDLA |
+| Building heights and roof levels | USGS 3DEP airborne lidar (Kent County, 2016), read from AWS (`usgs-lidar-public`) | public domain |
 | Ground heights | SRTM 30 m, from the AWS Terrain Tiles | public domain |
 
-`python3 scripts/fetch.py` reads both straight from S3 (anonymously) and writes `public/data/*.json` in local metres
+`python3 scripts/lidar.py` then measures every building from the lidar: Overture's heights come from OpenStreetMap tags and downtown's towers mostly have none, so the roof is taken as the 90th percentile of the surface points inside each footprint against the ground round it (it agrees with the Amway Grand's tagged 97 m to within two metres, and finds the towers OSM never tagged). Buildings whose roofs step (a tower on a podium) are split into their levels and each is extruded separately. `pip install "laspy[lazrs]" numpy shapely pyproj`.
+
+`python3 scripts/fetch.py` reads the map and the SRTM straight from S3 (anonymously) and writes `public/data/*.json` in local metres
 (x east, z south, the middle of the map at 0, 0). `pip install pyarrow s3fs shapely numpy` first. It is set to downtown Grand
 Rapids; change `WEST/SOUTH/EAST/NORTH` for another stretch of any city Overture covers.
 

@@ -101,7 +101,7 @@ def main():
                 if q.area < 8:
                     continue
                 buildings.append({
-                    'rings': rings(q), 'height': r['height'], 'floors': r['num_floors'], 'min': r['min_height'],
+                    'id': r['id'], 'rings': rings(q), 'height': r['height'], 'floors': r['num_floors'], 'min': r['min_height'],
                     'class': r['class'], 'subtype': r['subtype'], 'name': name_of(r['names']),
                     'facade': r.get('facade_material'), 'color': r.get('facade_color'), 'roof': r.get('roof_shape'),
                     'roofMaterial': r.get('roof_material'), 'roofColor': r.get('roof_color'),

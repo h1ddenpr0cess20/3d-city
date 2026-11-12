@@ -88,7 +88,7 @@ export function buildCity(data) {
   }
 
   // The buildings.
-  data.buildings.forEach((b, i) => building(builder, terrain, b, i));
+  data.buildings.forEach((b, i) => building(builder, terrain, { ...b, measured: data.lidar?.[b.id] }, i));
 
   // The edge of the world: a wall all the way round, so the ball stays in.
   const x0 = terrain.x0, x1 = terrain.x0 + (terrain.nx - 1) * terrain.cell, z0 = terrain.z0, z1 = terrain.z0 + (terrain.nz - 1) * terrain.cell;

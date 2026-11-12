@@ -32,6 +32,8 @@ const DECKS = new Set(['parking', 'garage', 'garages', 'carport']);
 
 /** The height of a building, in metres, from what is known about it. */
 export function heightOf(b) {
+  // What the lidar measured, where it saw enough of the roof.
+  if (b.measured && b.measured.cover >= 0.25 && b.measured.height >= 2.5) return b.measured.height;
   if (b.height) return b.height;
   if (b.floors) return b.floors * 3.6;
   const area = areaOf(b.rings[0]);
@@ -75,11 +77,37 @@ export function building(builder, terrain, b, index) {
   for (const [x, z] of outer) { const y = terrain.heightAt(x, z); low = Math.min(low, y); high = Math.max(high, y); }
   const foot = low - Math.min(0.5, (high - low) * 0.5) - (high - low > 0.6 ? 0.4 : 0);
   const bottom = b.min ? foot + b.min : foot;
-  const top = foot + h + (high - low) * 0.0;
   const style = styleOf(b, h, area);
 
+  // Measured from the air, a roof's height is to its top: the walls stop where a hip roof begins.
+  let hipRect = null, top = bottom + h;
+  if (style.roof === 'hip') {
+    const rect = boundingRectangle(b.rings[0]);
+    if (rect && rect.d >= 3 && area / rect.area > 0.8 && b.rings.length === 1) {
+      hipRect = rect;
+      if (b.measured) top = bottom + Math.max(2.4, h - (rect.d / 2 + 0.35) * 0.62);
+    }
+  }
+
+  // A tower on a podium, a stepped roof: the lidar's levels, each its own piece, from the level below to its own.
+  const parts = b.measured?.parts;
+  if (parts) {
+    for (const [from, to, pieces] of parts) {
+      for (const piece of pieces) raise(builder, piece, { bottom: bottom + from, top: bottom + to, base: from === 0, style, seed: `${seed}${from}`, h: to - from });
+    }
+    return;
+  }
+  raise(builder, b.rings, { bottom, top, base: true, style, seed, h: top - bottom, hipRect });
+}
+
+/**
+ * The walls of one solid (a footprint, its holes, and the height it stands between) and its roof.
+ * `base`: whether it reaches the ground, so a shop front goes on it.
+ */
+function raise(builder, polygon, { bottom, top, base, style, seed, h, hipRect = null }) {
+  const area = areaOf(polygon[0]);
   // Every ring run so that a wall's outward side is (-dz, dx): tested on its longest edge, which is not fooled by a sliver.
-  const rings = b.rings.map((r) => {
+  const rings = polygon.map((r) => {
     const pts = open(r);
     let best = 0, longest = 0;
     for (let i = 0; i < pts.length; i++) {
@@ -88,17 +116,18 @@ export function building(builder, terrain, b, index) {
     }
     const p = pts[best], q = pts[(best + 1) % pts.length];
     const dx = q[0] - p[0], dz = q[1] - p[1], l = longest || 1;
-    return inside(b.rings, (p[0] + q[0]) / 2 - (dz / l) * 0.05, (p[1] + q[1]) / 2 + (dx / l) * 0.05) ? pts.slice().reverse() : pts;
+    return inside(polygon, (p[0] + q[0]) / 2 - (dz / l) * 0.05, (p[1] + q[1]) / 2 + (dx / l) * 0.05) ? pts.slice().reverse() : pts;
   });
 
   const wallBands = [];
-  if (style.base === 'shop') {
+  if (style.base === 'shop' && base) {
     const shop = FACADE.shop;
     const ground = Math.min(shop.storey, h);
     wallBands.push({ kind: 'shop', from: bottom, to: bottom + ground, tint: pick(shop.tints, seed + 's') });
     if (style.wall && h - ground > 2) wallBands.push({ kind: style.wall, from: bottom + ground, to: top, tint: pick(FACADE[style.wall].tints, seed) });
     else if (h - ground > 2) wallBands.push({ kind: 'stucco', plain: true, from: bottom + ground, to: top, tint: pick(PLAIN.stucco.tints, seed) });
   } else if (style.wall) wallBands.push({ kind: style.wall, from: bottom, to: top, tint: pick(FACADE[style.wall].tints, seed) });
+  else if (style.base === 'shop') wallBands.push({ kind: 'stucco', plain: true, from: bottom, to: top, tint: pick(PLAIN.stucco.tints, seed) });
   else wallBands.push({ kind: style.plain, plain: true, from: bottom, to: top, tint: pick(PLAIN[style.plain].tints, seed) });
 
   for (const ring of rings) {
@@ -124,17 +153,13 @@ export function building(builder, terrain, b, index) {
         // Seen from outside, along a to b, the wall is to the right of the way round.
         builder.quad(material, a, bb, c, d, [0, 0], [u1, 0], [u1, v1], [0, v1], band.tint, n);
       }
-      if (h > 2.5) { builder.collide([A[0], bottom, A[1]], [B[0], bottom, B[1]], [B[0], top, B[1]]); builder.collide([A[0], bottom, A[1]], [B[0], top, B[1]], [A[0], top, A[1]]); }
+      if (top - bottom > 2.5) { builder.collide([A[0], bottom, A[1]], [B[0], bottom, B[1]], [B[0], top, B[1]]); builder.collide([A[0], bottom, A[1]], [B[0], top, B[1]], [A[0], top, A[1]]); }
     }
   }
 
   // The roof.
-  const rect = style.roof === 'hip' ? boundingRectangle(b.rings[0]) : null;
-  if (rect && rect.d >= 3 && area / rect.area > 0.8 && b.rings.length === 1) {
-    hip(builder, rect, top, `roof${seed}`, seed);
-  } else {
-    flat(builder, b.rings, top, seed);
-  }
+  if (hipRect) hip(builder, hipRect, top, `roof${seed}`, seed);
+  else flat(builder, polygon, top, seed);
 }
 
 function flat(builder, rings, y, seed) {

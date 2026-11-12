@@ -75,3 +75,13 @@ One engine tile is 4 m.
 ## Needs the engine's `claude/gracious-albattani-42nvl1` branch
 
 `textures/road` and `textures/ground` are on that branch of madness-engine until it merges; `package.json` points at it.
+
+## The greater city, and what is newer than the map
+
+- **Greater Grand Rapids** (Walker and Grandville to Cascade, Comstock Park to Kentwood) comes from
+  `scripts/metro.py` as 2 km tiles in `public/metro/`. The game builds each tile in a worker as the ball nears it
+  and lets it go behind. A far ground and a far city (boxes and main roads) fill the horizon until a tile is built.
+  `?metro=0` leaves it out.
+- **Amway Stadium** and the **Acrisure Amphitheater** (`src/city/venues.js`) are newer than the map's data. They
+  are built from what has been published about them and placed from the aerial photograph of their sites. What the
+  map had there (parking lots, the city yard) is cleared.

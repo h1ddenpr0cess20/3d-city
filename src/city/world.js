@@ -8,6 +8,7 @@ import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
 import { inHeritageHill } from './heritage.js';
 import { ROSA_PARKS, STAGE_ID, VITESSE, inRosaParks, museumDomes, museumPorch, rosaParks, vitesse } from './landmarks.js';
+import { SITES, acrisureAmphitheater, amwayStadium, inVenue, levelVenues, onVenue } from './venues.js';
 
 /** What a patch of land-use is laid as: the engine's floor surface and a tint. */
 const LAND = {
@@ -87,8 +88,25 @@ export function buildCity(data, { tile = null, alone = true } = {}) {
   const terrain = tile
     ? new Terrain(data.elevation, data.water, { box: tile.box, level: tile.level, surface: tile.surface, floor: tile.level })
     : new Terrain(data.elevation, data.water);
-  // Rosa Parks Circle stands on level ground.
-  if (!tile) terrain.level(ROSA_PARKS.centre[0], ROSA_PARKS.centre[1], 32, 14);
+  // Rosa Parks Circle stands on level ground, and so do the stadium and the amphitheater.
+  if (!tile) {
+    terrain.level(ROSA_PARKS.centre[0], ROSA_PARKS.centre[1], 32, 14);
+    levelVenues(terrain);
+    // What the map had where they now stand (car parks, the city's yard and its sheds, the yard's lanes) is gone.
+    const gone = (r) => r.rings && onVenue(r.rings);
+    data = {
+      ...data,
+      buildings: data.buildings.filter((b) => !onVenue(b.rings)),
+      landuse: data.landuse.filter((l) => !gone(l) && l.name !== 'Amway Stadium'),
+      infrastructure: data.infrastructure.filter((i) => !gone(i)),
+      roads: data.roads.filter((r) => {
+        if (!['service', 'unknown', 'footway', 'path', 'steps'].includes(r.class)) return true;
+        const [x, z] = r.line[Math.floor(r.line.length / 2)];
+        return !inVenue(x, z);
+      }),
+      trees: data.trees?.filter(([x, z]) => !inVenue(x, z)),
+    };
+  }
   // Where the buildings stand thick the ground between them is paved, not lawn.
   // The aerial photo says where it is green; failing that, where buildings stand thick.
   const built = density(data.buildings, terrain);
@@ -106,6 +124,8 @@ export function buildCity(data, { tile = null, alone = true } = {}) {
     const [material, color] = LAND[l.subtype] ?? LAND[l.class] ?? [];
     if (material) drape(builder, terrain, material, l.rings, { lift: 0.08, tile: material === 'ground:turf' ? 1.5 : material === 'ground:pavers' ? 1.6 : 2, color, most: 12 });
   }
+  // The riverfront round the amphitheater, where the city's yard was: lawn (the Green Ribbon along the river).
+  if (!tile) drape(builder, terrain, 'ground:turf', [SITES[1]], { lift: 0.1, tile: 1.5, color: [0.92, 1.02, 0.86], most: 12 });
   for (const p of data.infrastructure) {
     if (!p.rings || p.subtype !== 'transit' || p.class !== 'parking') continue;
     // Calder Plaza is a garage's roof, and the map calls it parking; on top it is a plaza of pale concrete.
@@ -161,6 +181,8 @@ export function buildCity(data, { tile = null, alone = true } = {}) {
     museumPorch(builder, terrain, data.buildings);
     museumDomes(builder, terrain, data.buildings, data.lidar);
     vitesse(builder, terrain);
+    amwayStadium(builder, terrain);
+    acrisureAmphitheater(builder, terrain);
   }
 
   const x0 = terrain.x0, x1 = terrain.x0 + (terrain.nx - 1) * terrain.cell, z0 = terrain.z0, z1 = terrain.z0 + (terrain.nz - 1) * terrain.cell;

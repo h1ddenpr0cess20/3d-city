@@ -58,6 +58,7 @@ export function buildCity(data) {
   // Where the buildings stand thick the ground between them is paved, not lawn.
   const built = density(data.buildings, terrain);
   terrain.mesh(builder, { grass: 'ground:turf', paved: 'road:concrete', built: (x, z) => built(x, z) > 0.16 });
+  terrain.skirt(builder, 'ground:turf');
 
   // Land use: parks and lawns, plazas, the big ones first so the small lie over them.
   const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
@@ -80,8 +81,8 @@ export function buildCity(data) {
   const bridges = lay(builder, terrain, data.roads);
   dress(builder, bridges);
 
-  // The river.
-  if (terrain.waterLevel !== null) {
+  // The river, as a flat plane, when the engine's ocean is not the water (`flatWater`).
+  if (terrain.waterLevel !== null && data.flatWater) {
     for (const w of data.water) {
       if (!w.rings || w.subtype === 'swimming_pool') continue;
       drape(builder, { heightAt: () => terrain.waterLevel }, 'water', w.rings, { lift: -0.1, tile: 8, color: [1, 1, 1], most: 40 });
@@ -89,7 +90,7 @@ export function buildCity(data) {
   }
 
   // The buildings.
-  data.buildings.forEach((b, i) => building(builder, terrain, { ...b, measured: data.lidar?.[b.id] }, i));
+  data.buildings.forEach((b, i) => building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor: data.roofs?.[b.id] }, i));
 
   // The trees, standing about Rosa Parks Circle and everywhere else the lidar saw a crown.
   if (data.trees) plant(builder, terrain, data.trees, { near: [-316, -163] });

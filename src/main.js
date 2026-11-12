@@ -14,8 +14,8 @@ import { createStage } from 'madness-engine/stage';
 import { createBall, placeBall, rollSpin, stepBall, turn, World } from 'madness-engine/physics';
 import { defineView, toGround } from 'madness-engine/view';
 import { createMarble, RADIUS } from 'madness-engine/heroes/marble';
-import { paintRoom } from 'madness-engine/textures/rooms/town';
-import { paintSky } from 'madness-engine/textures/skies/haze';
+import { createOcean } from 'madness-engine/ocean';
+import { riverOf } from 'madness-engine/river';
 import { MOODS } from 'madness-engine/moods';
 import { buildCity } from './city/world.js';
 import { cityGroup, cityWorld } from './city/scene.js';
@@ -30,8 +30,8 @@ const say = (text) => { progress.textContent = text; return new Promise((r) => s
 const get = (name) => fetch(`${import.meta.env.BASE_URL}data/${name}.json`).then((r) => r.json());
 
 await say('reading the map…');
-const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees] = await Promise.all(
-  ['elevation', 'water', 'landuse', 'land', 'infrastructure', 'roads', 'buildings', 'lidar', 'trees'].map(get),
+const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs] = await Promise.all(
+  ['elevation', 'water', 'landuse', 'land', 'infrastructure', 'roads', 'buildings', 'lidar', 'trees', 'roofs'].map(get),
 );
 
 // The ground's textures paint in workers while the city is built here.
@@ -39,19 +39,30 @@ let paintedCount = 0;
 const painting = paintSurfaces(() => say(`painting the streets and lawns… ${++paintedCount}/${Object.keys(SURFACES).length}`));
 
 await say(`raising ${buildings.length.toLocaleString()} buildings…`);
-const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees });
+const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs });
 const parts = city.builder.finish();
 
 const { createView, HOME } = defineView({ home: { pitch: 0.82, zoom: 0.9 }, limits: { zoom: [0.3, 40], pitch: [0.18, 1.5] } });
 const host = document.getElementById('game');
 await say('lighting the sky…');
 const stage = await createStage(host, {
-  sky: paintSky(), room: paintRoom(), view: createView(), shadowSize: 2048,
+  view: createView(), shadowSize: 2048,
   ui: [document.getElementById('hud'), document.getElementById('where')], label: 'grand-rapids',
 });
 const mood = MOODS[params.get('mood')];
 if (mood) stage.setMood(mood);
 const { scene } = stage;
+
+// The sky and the river: the engine's ocean, with a river's waves and a current, at the river's level.
+// `?sky=dawn|dusk|storm|night` for another time of day.
+const river = riverOf(0.32);
+const ocean = createOcean(GFX, { sea: { ...river.sea }, sky: params.get('sky') ?? 'noon', reach: 700 });
+scene.add(ocean.group);
+ocean.dress(stage);
+ocean.group.position.y = (city.terrain.waterLevel ?? -1) / SCALE - 0.02;
+ocean.sea.run = river.run;
+// The Grand River runs north through the city: up the map, which is -z.
+ocean.sea.current = [0, -0.55];
 
 await say('laying the streets…');
 const painted = await painting;
@@ -118,6 +129,7 @@ document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
 
 stage.run((dt) => {
+  ocean.update(dt);
   for (const p of input.take()) {
     if (p === 'mute') audio.toggleMute();
     if (p === 'home') stage.view.reset();
@@ -166,4 +178,4 @@ function teleport(x, z) {
   stage.target.set(ball.x, ball.y, ball.z);
 }
 
-globalThis.city = { teleport, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };
+globalThis.city = { teleport, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };

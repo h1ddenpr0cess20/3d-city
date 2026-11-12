@@ -82,6 +82,25 @@ export class Terrain {
   heightAt(x, z) { return this.sample(this.h, x, z); }
   rawAt(x, z) { return this.sample(this.raw, x, z); }
 
+  /**
+   * Ground beyond the edge of the map, so the world does not stop at it: the edge's heights carried
+   * outward (the river's channel too), in coarse cells, drawn and not rolled on.
+   */
+  skirt(builder, material, { reach = 700, cell = 24, tile = 6 } = {}) {
+    const x0 = this.x0, x1 = this.x0 + (this.nx - 1) * this.cell, z0 = this.z0, z1 = this.z0 + (this.nz - 1) * this.cell;
+    const color = [0.95, 0.98, 0.9];
+    const uv = (q) => [q[0] / tile, q[2] / tile];
+    const p = (x, z) => [x, this.heightAt(x, z), z];
+    for (let z = z0 - reach; z < z1 + reach; z += cell) {
+      for (let x = x0 - reach; x < x1 + reach; x += cell) {
+        // Skip what the map itself already covers.
+        if (x >= x0 && x + cell <= x1 && z >= z0 && z + cell <= z1) continue;
+        const a = p(x, z), b = p(x, z + cell), c = p(x + cell, z + cell), d = p(x + cell, z);
+        builder.quad(material, a, b, c, d, uv(a), uv(b), uv(c), uv(d), color);
+      }
+    }
+  }
+
   /** The ground as triangles into `builder`: textured as `material`, drawn and rolled on. */
   mesh(builder, { grass: grassMaterial = 'surface:grass', paved: pavedMaterial = 'road:concrete', built = null } = {}, tile = 1.5) {
     const { nx, nz, cell } = this;

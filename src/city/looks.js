@@ -18,7 +18,8 @@ export const LOOKS = {
   'Secchia Center': { wall: 'precast', tint: '#f6f0e4' },
   'Van Andel Arena': { wall: 'curtain', tint: '#f4f8ff' },
   'Grand Rapids Art Museum': { wall: 'curtain', tint: '#f0f6fc' },
-  'Amway Grand Plaza': { wall: 'sandstone', tint: '#dfd4c0' },
+  // The old Pantlind hotel, from the Rosa Parks photographs: dark red-brown brick over a pale limestone base.
+  'Amway Grand Plaza': { wall: 'brick', tint: '#a6705c' },
   'The CWD Building': { wall: 'precast', tint: '#efe6d6' },
   'Calder Plaza Building': { wall: 'precast', tint: '#e8e2d6' },
 };

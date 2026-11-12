@@ -30,6 +30,14 @@ const PLAIN = {
 };
 const FLAT_ROOFS = [['ground:membrane-white', 3, 0.34], ['ground:membrane-grey', 3, 0.22], ['ground:gravel-roof', 2, 0.44]];
 const SHINGLES = ['ground:shingles-charcoal', 'ground:shingles-brown'];
+/** The mean colour of each roof texture, to tint it toward the photograph's colour of the real roof. */
+const ROOF_REF = {
+  'ground:membrane-white': [205, 205, 200], 'ground:membrane-grey': [150, 152, 154], 'ground:gravel-roof': [125, 122, 118],
+  'ground:shingles-charcoal': [60, 60, 64], 'ground:shingles-brown': [96, 68, 52], 'ground:turf': [60, 88, 36],
+};
+const clampTint = (v) => Math.max(0.55, Math.min(1.3, v));
+/** A roof's tint toward the colour the aerial photograph shows (hazy and bright, so eased halfway). */
+const tintToward = (material, rgb) => ROOF_REF[material].map((ref, i) => clampTint(1 + (rgb[i] / ref - 1) * 0.6));
 
 const HOMEY = new Set(['house', 'detached', 'semidetached_house', 'residential', 'cabin', 'bungalow', 'terrace', 'farm', 'static_caravan']);
 const OFFICEY = new Set(['office', 'commercial', 'hotel', 'civic', 'government', 'hospital', 'university', 'college', 'public', 'education', 'service', 'transportation', 'medical']);
@@ -103,18 +111,18 @@ export function building(builder, terrain, b, index) {
   const parts = b.measured?.parts;
   if (parts) {
     for (const [from, to, pieces] of parts) {
-      for (const piece of pieces) raise(builder, piece, { bottom: bottom + from, top: bottom + to, base: from === 0, style, seed: `${seed}${from}`, h: to - from });
+      for (const piece of pieces) raise(builder, piece, { bottom: bottom + from, top: bottom + to, base: from === 0, style, seed: `${seed}${from}`, h: to - from, roofColor: b.roofColor });
     }
     return;
   }
-  raise(builder, b.rings, { bottom, top, base: true, style, seed, h: top - bottom, hipRect });
+  raise(builder, b.rings, { bottom, top, base: true, style, seed, h: top - bottom, hipRect, roofColor: b.roofColor });
 }
 
 /**
  * The walls of one solid (a footprint, its holes, and the height it stands between) and its roof.
  * `base`: whether it reaches the ground, so a shop front goes on it.
  */
-function raise(builder, polygon, { bottom, top, base, style, seed, h, hipRect = null }) {
+function raise(builder, polygon, { bottom, top, base, style, seed, h, hipRect = null, roofColor = null }) {
   const area = areaOf(polygon[0]);
   // Every ring run so that a wall's outward side is (-dz, dx): tested on its longest edge, which is not fooled by a sliver.
   const rings = polygon.map((r) => {
@@ -168,18 +176,28 @@ function raise(builder, polygon, { bottom, top, base, style, seed, h, hipRect = 
   }
 
   // The roof.
-  if (hipRect) hip(builder, hipRect, top, `roof${seed}`, seed);
-  else flat(builder, polygon, top, seed);
+  if (hipRect) hip(builder, hipRect, top, `roof${seed}`, seed, roofColor);
+  else flat(builder, polygon, top, seed, roofColor);
 }
 
-function flat(builder, rings, y, seed) {
+function flat(builder, rings, y, seed, photo = null) {
   const t = triangulate(rings);
-  // Each roof is its own kind: white or grey membrane, or gravel over tar.
-  let pick = unit(seed + 'roof') * FLAT_ROOFS.reduce((a, r) => a + r[2], 0), kind = FLAT_ROOFS[0];
-  for (const r of FLAT_ROOFS) { pick -= r[2]; if (pick <= 0) { kind = r; break; } }
-  const [material, tile] = kind;
-  const v = 0.92 + unit(seed + 'tone') * 0.14;
-  const color = [v, v, v];
+  let material, tile, color;
+  if (photo) {
+    // What the photograph shows: a bright roof is white membrane, a mid grey one grey membrane or gravel, a dark one gravel, a green one planted.
+    const [r, g, b, green] = photo;
+    const lum = (r + g + b) / 3;
+    material = green > 0.085 ? 'ground:turf' : lum >= 168 ? 'ground:membrane-white' : lum >= 138 && unit(`${seed}m`) < 0.55 ? 'ground:membrane-grey' : 'ground:gravel-roof';
+    tile = material === 'ground:turf' ? 1.5 : material === 'ground:gravel-roof' ? 2 : 3;
+    color = tintToward(material, [r, g, b]);
+  } else {
+    // Each roof is its own kind: white or grey membrane, or gravel over tar.
+    let pick = unit(seed + 'roof') * FLAT_ROOFS.reduce((a, r) => a + r[2], 0), kind = FLAT_ROOFS[0];
+    for (const r of FLAT_ROOFS) { pick -= r[2]; if (pick <= 0) { kind = r; break; } }
+    [material, tile] = kind;
+    const v = 0.92 + unit(seed + 'tone') * 0.14;
+    color = [v, v, v];
+  }
   const at = (i) => [t.points[i * 2], y, t.points[i * 2 + 1]];
   for (let k = 0; k < t.index.length; k += 3) {
     const a = at(t.index[k]), b = at(t.index[k + 1]), c = at(t.index[k + 2]);
@@ -189,7 +207,7 @@ function flat(builder, rings, y, seed) {
 }
 
 /** A hip roof over a rectangle: four planes meeting in a ridge along the long side. */
-function hip(builder, r, y, key, seed) {
+function hip(builder, r, y, key, seed, photo = null) {
   const over = 0.35;
   const hw = r.w / 2 + over, hd = r.d / 2 + over;
   const ridge = Math.max(0, (r.w - r.d) / 2);
@@ -198,8 +216,10 @@ function hip(builder, r, y, key, seed) {
   const P = (s, t, up = 0) => [r.x + r.ax * s + px * t, y + up, r.z + r.az * s + pz * t];
   const c1 = P(hw, hd), c2 = P(-hw, hd), c3 = P(-hw, -hd), c4 = P(hw, -hd);
   const r1 = P(ridge, 0, rise), r2 = P(-ridge, 0, rise);
-  const color = [0.9 + unit(seed + 'hc') * 0.2, 0.9 + unit(seed + 'hc') * 0.2, 0.9 + unit(seed + 'hc') * 0.2];
-  const material = SHINGLES[Math.floor(unit(seed + 'sh') * SHINGLES.length) % SHINGLES.length];
+  let material = SHINGLES[Math.floor(unit(seed + 'sh') * SHINGLES.length) % SHINGLES.length];
+  if (photo) material = photo[0] - photo[2] > 14 ? SHINGLES[1] : SHINGLES[0];
+  const v = 0.9 + unit(seed + 'hc') * 0.2;
+  const color = photo ? tintToward(material, photo).map((c) => c * v) : [v, v, v];
   const tile = 1.6;
   // Shingles run along the eave and up the slope: each face takes its own two directions.
   const face = (a, b, c, d = null) => {

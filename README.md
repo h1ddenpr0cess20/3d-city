@@ -10,7 +10,7 @@ npm test           # the geometry, and the whole city builds
 ```
 
 Arrows / WASD (or hold the mouse or a finger) roll the ball; Q and E turn the view; the wheel zooms; R goes back to the start.
-`?texture=2048` paints the ground at full resolution (default 1536; 1024 loads fastest); `?mood=noir` shoots it in any of the engine's moods.
+`?texture=2048` paints the ground at full resolution (default 1536; 1024 loads fastest); `?mood=noir` shoots it in any of the engine's moods; `?sky=dawn|dusk|storm|night` changes the time of day.
 
 ## Where it comes from
 
@@ -37,6 +37,11 @@ Other tall buildings are given a mix of the same.
 
 `scripts/aerial.py` fetches the USGS NAIP aerial photograph of the area (public domain) onto the lidar's grid: the groundwork for placing trees
 (the lidar's canopy, told from roofs by the photo's green) and for colouring roofs and ground from the real thing. It is not used by the city yet.
+
+## Sky, water, trees, roofs
+
+- The sky and the Grand River are the engine's `ocean`: a procedural daytime sky with sun and clouds that also lights the city, and water with a river's ripples and a current running north, at the river's level. The terrain carries on 700 m past the edge of the map (the river's channel too), so the water only shows in the river.
+- `scripts/trees.py` finds the trees from the lidar's canopy and the aerial photo's green (about 6,900 of them), and reads each building's roof colour from the photo; the city plants the engine's own oaks, birches and pines and roofs each building in white or grey membrane, gravel, a planted roof or shingles to match.
 
 ## How it is built
 

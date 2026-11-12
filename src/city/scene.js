@@ -7,9 +7,9 @@ export function materialFor(GFX, name, cache, painted) {
   if (cache.has(name)) return cache.get(name);
   let m;
   if (name === 'water') {
-    m = new GFX.MeshPhysicalMaterial({ name: 'water', color: new GFX.Color('#2f6b82'), roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, vertexColors: true });
-  } else if (name.startsWith('road:') || name.startsWith('ground:')) {
-    const kind = name.slice(name.indexOf(':') + 1);
+    m = new GFX.MeshPhysicalMaterial({ name: 'water', color: new GFX.Color('#3a4f52'), roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, vertexColors: true });
+  } else if (name.startsWith('road:') || name.startsWith('ground:') || name.startsWith('wall:facade:') && painted[`facade-${name.slice(12)}`]) {
+    const kind = name.startsWith('wall:facade:') ? `facade-${name.slice(12)}` : name.slice(name.indexOf(':') + 1);
     const def = SURFACES[kind];
     const { map, bump } = texturesOf(GFX, painted[kind]);
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, map, bumpMap: bump, bumpScale: def.bump, roughness: def.rough, metalness: 0 });

@@ -26,6 +26,18 @@ Arrows / WASD (or hold the mouse or a finger) roll the ball; Q and E turn the vi
 (x east, z south, the middle of the map at 0, 0). `pip install pyarrow s3fs shapely numpy` first. It is set to downtown Grand
 Rapids; change `WEST/SOUTH/EAST/NORTH` for another stretch of any city Overture covers.
 
+## Matching how the landmarks look
+
+`scripts/landmarks.py` finds free photographs of the important buildings on Wikimedia Commons (CC0, public domain, CC BY, CC BY-SA only) and
+writes who took each and under what licence to `public/data/landmark-credits.json`; CC BY and CC BY-SA ask to be credited, so anything that shows
+the photos or something traced from them should carry that. The photos were looked at to see what each building is made of, and
+`src/city/looks.js` says how each is clad: the engine's `textures/facades` has a glass curtain wall (the JW Marriott and Amway Grand towers), cream
+precast (Plaza Towers, the Secchia Center), terracotta rain-screen (the Kent County Courthouse) and rough-faced red sandstone (the Trust Building).
+Other tall buildings are given a mix of the same.
+
+`scripts/aerial.py` fetches the USGS NAIP aerial photograph of the area (public domain) onto the lidar's grid: the groundwork for placing trees
+(the lidar's canopy, told from roofs by the photo's green) and for colouring roofs and ground from the real thing. It is not used by the city yet.
+
 ## How it is built
 
 Everything is built in the page from those JSON files (`src/city/`), in about a second:

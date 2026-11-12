@@ -1,5 +1,6 @@
 import { areaOf, boundingRectangle, inside, open, triangulate, unit } from './geometry.js';
 import { linear } from './builder.js';
+import { LOOKS } from './looks.js';
 
 /**
  * Buildings out of footprints: walls that run up from the ground in whole
@@ -14,6 +15,10 @@ const FACADE = {
   office: { storey: 3.6, ratio: 0.9, tints: ['#a9bdd0', '#8fa6bc', '#c4ccd2', '#9fb0a8', '#b4bcc8', '#7f98b0'] },
   brick: { storey: 3.9, ratio: 1.2, tints: ['#e0b090', '#cf9474', '#e6c8a6', '#bf8a70', '#dcc9b0', '#b09484', '#d4a080'] },
   house: { storey: 4.2, ratio: 1.6, tints: ['#f0e4cc', '#cfdcc4', '#e0d0be', '#bccbdc', '#ecd6c4', '#f6f0e2', '#d8d0c0'] },
+  curtain: { storey: 3.6, ratio: 1, tints: ['#ffffff', '#f0f6ff', '#e6f0f8', '#f6faff', '#e0ecf6'] },
+  precast: { storey: 3.6, ratio: 1, tints: ['#ffffff', '#f4ecde', '#ece4d4', '#f8f0e0', '#efe8dc'] },
+  terracotta: { storey: 3.6, ratio: 1, tints: ['#ffffff', '#f4e8e0', '#e8d8cc'] },
+  sandstone: { storey: 3.6, ratio: 1, tints: ['#ffffff', '#f0e4dc', '#e0d0c4', '#d4c8bc'] },
   garage: { storey: 3.0, ratio: 1.0, tints: ['#d0ccc0', '#c0bcb2', '#d8d4c8'] },
   shop: { storey: 4.4, ratio: 2.4, tints: ['#ffffff', '#f0e6d8', '#e0e8ee', '#f2dcd0', '#e4ecdc'] },
 };
@@ -49,15 +54,17 @@ export function heightOf(b) {
 export function styleOf(b, h, area) {
   const cls = b.class || b.subtype;
   if (DECKS.has(cls) && h >= 6) return { wall: 'garage', roof: 'flat' };
-  if (h >= 38) return { wall: 'office', roof: 'flat' };
+  const r = unit(`${b.id ?? b.name ?? area}style`);
+  if (h >= 38) return { wall: r < 0.6 ? 'curtain' : 'precast', roof: 'flat' };
   if (HOMEY.has(cls) && h <= 11 && area < 330) return { wall: 'house', roof: 'hip' };
   if (HOMEY.has(cls) && h <= 11) return { wall: 'brick', roof: 'flat' };
-  if (OFFICEY.has(cls) && h >= 13) return { wall: 'office', roof: 'flat' };
+  if (OFFICEY.has(cls) && h >= 13) return { wall: r < 0.4 ? 'precast' : r < 0.65 ? 'curtain' : r < 0.75 ? 'terracotta' : 'office', roof: 'flat' };
   if ((cls === 'retail' || cls === 'commercial' || cls === 'service') && h >= 5.5) return { base: 'shop', wall: h >= 9 ? 'brick' : null, roof: 'flat' };
   if (cls === 'industrial' || cls === 'warehouse' || cls === 'factory') return { plain: 'corrugated', roof: 'flat' };
   if (cls === 'garage' || cls === 'garages' || cls === 'shed' || cls === 'outbuilding' || cls === 'roof' || h < 4.6) return { plain: area > 200 ? 'block' : 'stucco', roof: area < 140 ? 'hip' : 'flat' };
   if (!cls && h <= 10.5 && area < 260 && area > 45) return { wall: 'house', roof: 'hip' };
-  if (h >= 15 && area > 500) return { wall: 'office', roof: 'flat' };
+  if (h >= 15 && area > 500) return { wall: r < 0.45 ? 'precast' : r < 0.6 ? 'curtain' : 'office', roof: 'flat' };
+  if (h >= 10 && area < 1300 && r < 0.18) return { wall: 'sandstone', roof: 'flat' };
   if (h >= 7) return { wall: 'brick', roof: 'flat' };
   return { plain: 'stucco', roof: area < 200 ? 'hip' : 'flat' };
 }
@@ -77,7 +84,10 @@ export function building(builder, terrain, b, index) {
   for (const [x, z] of outer) { const y = terrain.heightAt(x, z); low = Math.min(low, y); high = Math.max(high, y); }
   const foot = low - Math.min(0.5, (high - low) * 0.5) - (high - low > 0.6 ? 0.4 : 0);
   const bottom = b.min ? foot + b.min : foot;
-  const style = styleOf(b, h, area);
+  let style = styleOf(b, h, area);
+  // The important buildings look as their photographs say.
+  const look = LOOKS[b.name];
+  if (look) style = { ...style, wall: look.wall, base: undefined, plain: undefined, tint: look.tint };
 
   // Measured from the air, a roof's height is to its top: the walls stop where a hip roof begins.
   let hipRect = null, top = bottom + h;
@@ -124,9 +134,9 @@ function raise(builder, polygon, { bottom, top, base, style, seed, h, hipRect = 
     const shop = FACADE.shop;
     const ground = Math.min(shop.storey, h);
     wallBands.push({ kind: 'shop', from: bottom, to: bottom + ground, tint: pick(shop.tints, seed + 's') });
-    if (style.wall && h - ground > 2) wallBands.push({ kind: style.wall, from: bottom + ground, to: top, tint: pick(FACADE[style.wall].tints, seed) });
+    if (style.wall && h - ground > 2) wallBands.push({ kind: style.wall, from: bottom + ground, to: top, tint: style.tint ? linear(style.tint) : pick(FACADE[style.wall].tints, seed) });
     else if (h - ground > 2) wallBands.push({ kind: 'stucco', plain: true, from: bottom + ground, to: top, tint: pick(PLAIN.stucco.tints, seed) });
-  } else if (style.wall) wallBands.push({ kind: style.wall, from: bottom, to: top, tint: pick(FACADE[style.wall].tints, seed) });
+  } else if (style.wall) wallBands.push({ kind: style.wall, from: bottom, to: top, tint: style.tint ? linear(style.tint) : pick(FACADE[style.wall].tints, seed) });
   else if (style.base === 'shop') wallBands.push({ kind: 'stucco', plain: true, from: bottom, to: top, tint: pick(PLAIN.stucco.tints, seed) });
   else wallBands.push({ kind: style.plain, plain: true, from: bottom, to: top, tint: pick(PLAIN[style.plain].tints, seed) });
 

@@ -193,6 +193,8 @@ def main():
     print(f'read in {time.time() - t:.0f}s; classes {dict(classes)}', file=sys.stderr)
     ground = np.where(ground_n > 0, ground_sum / np.maximum(ground_n, 1), np.nan).astype(np.float32)
     top[np.isinf(top)] = np.nan
+    # Kept for the scripts that look at the same rasters (trees, aerial colours).
+    np.savez_compressed(os.path.join(HERE, '..', '.cache', 'rasters.npz'), top=top, ground=ground)
 
     # The bare earth, at 4 m: the ground points' mean in each cell, gaps filled from their neighbours.
     step = 4

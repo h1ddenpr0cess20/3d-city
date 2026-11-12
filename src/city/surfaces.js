@@ -18,6 +18,10 @@ export const SURFACES = {
   'shingles-charcoal': { painter: 'shingles', tile: 1.6, bump: 2, rough: 0.95, small: true, options: { color: 'charcoal', age: 0.4, seed: 1 } },
   'shingles-brown': { painter: 'shingles', tile: 1.6, bump: 2, rough: 0.95, small: true, options: { color: 'brown', age: 0.4, seed: 2 } },
   'membrane-white': { painter: 'membrane', tile: 3, bump: 1.4, rough: 0.7, small: true, options: { tone: 'white', age: 0.35, seed: 1 } },
+  'facade-curtain': { painter: 'facade', tile: 3.6, bump: 1.2, rough: 0.2, small: true, options: { kind: 'curtain', seed: 1 } },
+  'facade-precast': { painter: 'facade', tile: 3.6, bump: 2.2, rough: 0.85, small: true, options: { kind: 'precast', seed: 1 } },
+  'facade-terracotta': { painter: 'facade', tile: 3.6, bump: 1.8, rough: 0.6, small: true, options: { kind: 'terracotta', seed: 1 } },
+  'facade-sandstone': { painter: 'facade', tile: 3.6, bump: 2.6, rough: 0.92, small: true, options: { kind: 'sandstone', seed: 1 } },
   'membrane-grey': { painter: 'membrane', tile: 3, bump: 1.4, rough: 0.75, small: true, options: { tone: 'grey', age: 0.35, seed: 2 } },
 };
 

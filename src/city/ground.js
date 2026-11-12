@@ -1,6 +1,6 @@
 import { linear, scale } from './builder.js';
 import { sampleLine, subdivide, triangulate } from './geometry.js';
-import { profiles, tunnelled } from './bridges.js';
+import { WALKS, profiles, tunnelled } from './bridges.js';
 import { BLUE_BRIDGE } from './config.js';
 
 export { sampleLine };
@@ -191,7 +191,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
         const wide = 1.6;
         const a = [px + nx * wide, 0, pz + nz * wide], b = [px - nx * wide, 0, pz - nz * wide];
         const tx = nz * 0.22, tz = -nx * 0.22;
-        const corners = [[a[0] - tx, a[2] - tz], [a[0] + tx, a[2] + tz], [b[0] + tx, b[2] + tz], [b[0] - tx, b[2] - tz]].map(([x, z]) => [x, terrain.over(x, z, 0.27), z]);
+        const corners = [[a[0] - tx, a[2] - tz], [a[0] + tx, a[2] + tz], [b[0] + tx, b[2] + tz], [b[0] - tx, b[2] - tz]].map(([x, z]) => [x, terrain.over(x, z, 0.32), z]);
         builder.quad(stone, corners[0], corners[1], corners[2], corners[3], uvAt(corners[0], 3), uvAt(corners[1], 3), uvAt(corners[2], 3), uvAt(corners[3], 3), [1.5, 1.5, 1.45], [0, 1, 0]);
       }
       continue;
@@ -205,9 +205,13 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     const tone = road.class === 'service' || road.class === 'unknown' ? [0.85, 0.85, 0.88] : road.class === 'motorway' || road.class === 'trunk' ? [0.78, 0.78, 0.8] : [1, 1, 1];
     // Monroe Center is paved in red brick, as it was laid when it was a pedestrian mall.
     const brick = /^Monroe Center/.test(road.name ?? '');
+    // Where streets cross, the more important is laid over the lesser (6 cm, which the depth buffer can tell apart), so a
+    // junction is one surface and not two that flicker through each other.
+    const minor = brick || road.class === 'service' || road.class === 'unknown';
+    const lift = minor ? 0.2 : 0.26;
     const edges = brick
-      ? ribbon(builder, terrain, 'ground:pavers', line, width, { lift: 0.2, tile: 1.6, color: [0.86, 0.66, 0.6], deck, collide: true })
-      : ribbon(builder, terrain, asphalt, line, width, { lift: 0.2, tile: 2, color: tone, deck, collide: true });
+      ? ribbon(builder, terrain, 'ground:pavers', line, width, { lift, tile: 1.6, color: [0.86, 0.66, 0.6], deck, collide: true })
+      : ribbon(builder, terrain, asphalt, line, width, { lift, tile: 2, color: tone, deck, collide: true });
     if (deck && edges?.raised.some(Boolean)) bridges.push({ ...edges, deck, width, road });
     if (!edges) continue;
     // The paint: a highway's lanes (solid edge lines, dashed lines between the lanes), and the yellow centre line on the
@@ -222,6 +226,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
       stripe(builder, edges, 0.5, { width: 0.16, color: [1.6, 1.25, 0.15], trim: 9 });
     }
   }
+  junctions(builder, terrain, roads, decks, sky);
   // Of the footbridges over the river, one is the Blue Bridge: the one nearest where it stands.
   let blue = null;
   for (const b of bridges) {
@@ -235,6 +240,44 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   if (blue) { blue.bridge.blue = blue.run; }
   bridges.decks = decks;
   return bridges;
+}
+
+/**
+ * The middle of each junction, filled: where streets meet, their strips end square and leave the corners between
+ * them bare; a disc of the main street's asphalt, as wide as the widest of them, covers it. Not on a bridge's deck.
+ */
+function junctions(builder, terrain, roads, decks, sky) {
+  const key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
+  const nodes = new Map();
+  for (const r of roads) {
+    if (r.subtype !== 'road' || r.line.length < 2 || WALKS.has(r.class) || sky.has(r) || tunnelled(r)) continue;
+    const deck = decks.get(r);
+    for (const end of [0, 1]) {
+      const [x, z] = r.line[end ? r.line.length - 1 : 0];
+      if (deck) { const k = end ? deck.y.length - 1 : 0; if (deck.y[k] - deck.ground[k] > 0.25) continue; }
+      const k = key(x, z);
+      if (!nodes.has(k)) nodes.set(k, { x, z, roads: [] });
+      nodes.get(k).roads.push(r);
+    }
+  }
+  for (const { x, z, roads: here } of nodes.values()) {
+    if (here.length < 2) continue;
+    const major = here.find((r) => !(r.class === 'service' || r.class === 'unknown' || /^Monroe Center/.test(r.name ?? '')));
+    const top = major ?? here[0];
+    const brick = !major && here.every((r) => /^Monroe Center/.test(r.name ?? ''));
+    const radius = Math.max(...here.map(widthOf)) / 2 * 1.04;
+    const lift = major ? 0.26 : 0.2, seg = 18;
+    const tone = top.class === 'service' || top.class === 'unknown' ? [0.85, 0.85, 0.88] : top.class === 'motorway' || top.class === 'trunk' ? [0.78, 0.78, 0.8] : [1, 1, 1];
+    const material = brick ? 'ground:pavers' : 'road:asphalt', tile = brick ? 1.6 : 2, color = brick ? [0.86, 0.66, 0.6] : tone;
+    const c = [x, terrain.over(x, z, lift), z];
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+      const p0 = [x + Math.cos(a1) * radius, 0, z + Math.sin(a1) * radius], p1 = [x + Math.cos(a0) * radius, 0, z + Math.sin(a0) * radius];
+      p0[1] = terrain.over(p0[0], p0[2], lift); p1[1] = terrain.over(p1[0], p1[2], lift);
+      builder.tri(material, c, p0, p1, uvAt(c, tile), uvAt(p0, tile), uvAt(p1, tile), color, [0, 1, 0]);
+      builder.collide(c, p0, p1);
+    }
+  }
 }
 
 /** The longest stretch of points of a bridge that are raised, as [first, last] indices. */

@@ -1,6 +1,7 @@
 import { areaOf, boundingRectangle, inside, open, triangulate, unit } from './geometry.js';
 import { linear } from './builder.js';
 import { CORE, LOOKS, coreLook } from './looks.js';
+import { heritageHouse, isHeritageHouse } from './heritage.js';
 
 /**
  * Buildings out of footprints: walls that run up from the ground in whole
@@ -103,6 +104,8 @@ export function building(builder, terrain, b, index) {
   for (const [x, z] of outer) { const y = terrain.heightAt(x, z); low = Math.min(low, y); high = Math.max(high, y); }
   const foot = low - Math.min(0.5, (high - low) * 0.5) - (high - low > 0.6 ? 0.4 : 0);
   const bottom = b.min ? foot + b.min : foot;
+  // Heritage Hill's houses are built in the district's own styles.
+  if (!named && isHeritageHouse(b, h, area)) { heritageHouse(builder, b, h, foot, b.front, seed); return; }
   let style = styleOf(b, h, area);
   // The important buildings look as their photographs say; the rest of downtown as its kind of building does there.
   const [cx, cz] = outer[0];

@@ -47,6 +47,19 @@ Other tall buildings are given a mix of the same.
 - Bridges are worked out from the map's `is_bridge` stretches and levels (`src/city/bridges.js`): each deck rides between its banks and, wherever it passes over another street, rail or path, is raised to clear it and comes down again at road grade, so the street underneath stays open for the ball. Walls go down to the ground only where the deck carries on over land with nothing under it. The skywalks (walkways between buildings, such as the Van Andel Arena–DeVos Place Skywalk) are enclosed tubes seven metres up that the ball cannot touch.
 - Whether the ground between buildings is lawn or pavement is read from the aerial photo's green (`public/data/green.json`, 8 m cells), not guessed.
 
+## Downtown as it is, and the rest as a city like it
+
+The core of downtown (some 700 m round Rosa Parks Circle, `CORE` in `src/city/looks.js`) is dressed as its photographs and the USGS aerial photograph show it; the rest is a generic city in the same materials, for building on.
+
+- **Buildings** (`looks.js`, `buildings.js`): each landmark has a look: what it is clad in, its base storeys (a stone base, shop fronts, a glass lobby), the side of it that is glass, its cornice. McKay Tower in cream limestone with its colonnade and heavy cornice; the old Pantlind (Amway Grand Plaza) in dark red-brown brick over stone; the Amway Grand's tower and Campau Square Plaza in bronze glass; the old National City bank in blue glass; the JW Marriott in teal glass; Monroe Center's Victorian rows in red, cream and buff brick with shop fronts and cornices; the Art Museum's board-formed concrete; Van Andel Arena's brick base, grey panels and glass entrance; DeVos Place, the Ford Museum and the Public Museum with their glass to the river. The core's unnamed buildings take the downtown's own mix: brick blocks with shop fronts below 30 m, stone, precast and glass above. Heights for those newer than the lidar come from [the list of the city's tallest buildings](https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_Grand_Rapids). Flat roofs carry a penthouse and air-handling units.
+- **Facades of the city's own** (`facades.js`): tinted glass curtain walls (bronze, blue, teal, dark), limestone ashlar, historic brick (square or arched windows, stone lintels and sills), board-formed concrete; painted in workers like the engine's.
+- **Rosa Parks Circle** (`landmarks.js`): Maya Lin's plaza as the aerial photograph places it: a disc of pale concrete 35 m across set with fibre-optic stars, four rings of granite curb and stone dust stepping up round it, the stage's flat round canopy on its concrete core, tall light masts and cafe tables, birches about it. Monroe Center is paved in brick. The Art Museum's porch canopy faces it.
+- **Other landmarks**: La Grande Vitesse on Calder Plaza, the Public Museum's planetarium domes.
+- **Heritage Hill** (`heritage.js`): its houses are built in the district's styles (Queen Anne with cross gables, a tower and a deep porch; Italianate with low hipped roofs on bracketed eaves; Colonial Revival with dormers; Foursquare), in painted clapboard or brick on stone foundations, each facing its street.
+- **Highways** (`bridges.js`, `ground.js`): US-131's S-curve and the I-196 ramps are viaducts held at their clearance on piers, open beneath, with their underside, parapets and lane paint, coming down at road grade only where they meet the streets. Junctions are filled; the more important street lies over the lesser.
+
+`city.look({ x, z, yaw, pitch, zoom })` in the console pins the camera anywhere (metres from the middle of the map); `city.look()` lets it follow the ball again.
+
 ## How it is built
 
 Everything is built in the page from those JSON files (`src/city/`), in about a second:

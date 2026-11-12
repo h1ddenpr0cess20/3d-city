@@ -2,11 +2,12 @@ import { Builder } from './builder.js';
 import { building } from './buildings.js';
 import { dress, drape, groundRoads, lay, skirt } from './ground.js';
 import { Terrain } from './terrain.js';
-import { areaOf, buildingIndex } from './geometry.js';
+import { areaOf, buildingIndex, inside, sampleLine } from './geometry.js';
 import { skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
-import { ROSA_PARKS, STAGE_ID, inRosaParks, museumDomes, museumPorch, rosaParks, vitesse } from './landmarks.js';
+import { inHeritageHill } from './heritage.js';
+import { ROSA_PARKS, STAGE_ID, VITESSE, inRosaParks, museumDomes, museumPorch, rosaParks, vitesse } from './landmarks.js';
 
 /** What a patch of land-use is laid as: the engine's floor surface and a tint. */
 const LAND = {
@@ -50,6 +51,29 @@ function density(buildings, terrain, cell = 24, radius = 2) {
   };
 }
 
+/** For a footprint, the way to the street nearest its middle, as a unit [dx, dz]: the way a house faces. */
+function streetward(roads) {
+  const CELLSIZE = 40, grid = new Map();
+  for (const r of roads) {
+    if (r.subtype !== 'road' || ['footway', 'path', 'steps', 'cycleway', 'service'].includes(r.class)) continue;
+    for (const [x, z] of sampleLine(r.line, 4)) {
+      const k = `${Math.floor(x / CELLSIZE)},${Math.floor(z / CELLSIZE)}`;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push([x, z]);
+    }
+  }
+  return (ring) => {
+    let cx = 0, cz = 0;
+    for (const [x, z] of ring) { cx += x / ring.length; cz += z / ring.length; }
+    let best = null;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (const [x, z] of grid.get(`${Math.floor(cx / CELLSIZE) + dx},${Math.floor(cz / CELLSIZE) + dz}`) ?? []) {
+      const d = Math.hypot(x - cx, z - cz);
+      if (!best || d < best.d) best = { d, x, z };
+    }
+    return best ? [(best.x - cx) / (best.d || 1), (best.z - cz) / (best.d || 1)] : null;
+  };
+}
+
 /**
  * Everything the data says, built into triangles: the ground, the water, the
  * streets, the buildings. Pure maths on plain objects, so it runs in a test
@@ -74,7 +98,10 @@ export function buildCity(data) {
     if (material) drape(builder, terrain, material, l.rings, { lift: 0.08, tile: material === 'ground:turf' ? 1.5 : material === 'ground:pavers' ? 1.6 : 2, color, most: 12 });
   }
   for (const p of data.infrastructure) {
-    if (p.rings && p.subtype === 'transit' && p.class === 'parking') drape(builder, terrain, 'road:lot', p.rings, { lift: 0.14, tile: 2, color: [1, 1, 1], most: 12 });
+    if (!p.rings || p.subtype !== 'transit' || p.class !== 'parking') continue;
+    // Calder Plaza is a garage's roof, and the map calls it parking; on top it is a plaza of pale concrete.
+    if (inside(p.rings, VITESSE[0], VITESSE[1])) drape(builder, terrain, 'road:sidewalk', p.rings, { lift: 0.14, tile: 3, color: [1.04, 1.02, 0.98], most: 12 });
+    else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.14, tile: 2, color: [1, 1, 1], most: 12 });
   }
   // Walls that hold the ground up.
   for (const w of data.infrastructure) {
@@ -99,7 +126,12 @@ export function buildCity(data) {
   }
 
   // The buildings.
-  data.buildings.forEach((b, i) => { if (b.id !== STAGE_ID) building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor: data.roofs?.[b.id] }, i); });
+  const front = streetward(data.roads);
+  data.buildings.forEach((b, i) => {
+    if (b.id === STAGE_ID) return;
+    const [x, z] = b.rings[0][0];
+    building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor: data.roofs?.[b.id], front: inHeritageHill(x, z) ? front(b.rings[0]) : null }, i);
+  });
 
   // The places that are more than a footprint: Rosa Parks Circle, the art museum's porch, the planetarium, the Calder.
   rosaParks(builder, terrain);

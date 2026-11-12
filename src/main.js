@@ -30,8 +30,8 @@ const say = (text) => { progress.textContent = text; return new Promise((r) => s
 const get = (name) => fetch(`${import.meta.env.BASE_URL}data/${name}.json`).then((r) => r.json());
 
 await say('reading the map…');
-const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar] = await Promise.all(
-  ['elevation', 'water', 'landuse', 'land', 'infrastructure', 'roads', 'buildings', 'lidar'].map(get),
+const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees] = await Promise.all(
+  ['elevation', 'water', 'landuse', 'land', 'infrastructure', 'roads', 'buildings', 'lidar', 'trees'].map(get),
 );
 
 // The ground's textures paint in workers while the city is built here.
@@ -39,7 +39,7 @@ let paintedCount = 0;
 const painting = paintSurfaces(() => say(`painting the streets and lawns… ${++paintedCount}/${Object.keys(SURFACES).length}`));
 
 await say(`raising ${buildings.length.toLocaleString()} buildings…`);
-const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar });
+const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees });
 const parts = city.builder.finish();
 
 const { createView, HOME } = defineView({ home: { pitch: 0.82, zoom: 0.9 }, limits: { zoom: [0.3, 40], pitch: [0.18, 1.5] } });
@@ -57,7 +57,7 @@ await say('laying the streets…');
 const painted = await painting;
 const group = cityGroup(GFX, parts, city.bounds, painted);
 scene.add(group);
-const world = cityWorld(World, city.builder.solid, city.bounds);
+const world = cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks);
 
 // Where we start: on a main street near the middle of town.
 const toTiles = (x, z) => [(x - city.bounds.x0) / SCALE, (z - city.bounds.z0) / SCALE];

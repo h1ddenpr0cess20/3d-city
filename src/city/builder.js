@@ -12,6 +12,8 @@ export class Builder {
     this.parts = new Map();
     /** The triangles the ball rolls on and bumps into, in metres: [ax, ay, az, bx, by, bz, cx, cy, cz, ...]. */
     this.solid = [];
+    /** Upright cylinders to bump into (a trunk): [x, z, radius, y0, y1], metres. */
+    this.trunks = [];
   }
 
   part(material, x, z) {
@@ -42,6 +44,20 @@ export class Builder {
   quad(material, a, b, c, d, ua, ub, uc, ud, color, n = null) {
     this.tri(material, a, b, c, ua, ub, uc, color, n);
     this.tri(material, a, c, d, ua, uc, ud, color, n);
+  }
+
+  /** A copy of a template's `part` (triangles, y up) stood at (x, y, z), turned by `yaw` and stretched `sx` across and `sy` up, its colours multiplied by `tint`. */
+  stamp(material, part, x, y, z, yaw, sx, sy, tint = null) {
+    const p = this.part(material, x, z);
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (let i = 0; i < part.count; i++) {
+      const px = part.pos[i * 3] * sx, py = part.pos[i * 3 + 1] * sy, pz = part.pos[i * 3 + 2] * sx;
+      p.pos.push(px * c + pz * s + x, py + y, -px * s + pz * c + z);
+      const nx = part.nor[i * 3], nz = part.nor[i * 3 + 2];
+      p.nor.push(nx * c + nz * s, part.nor[i * 3 + 1], -nx * s + nz * c);
+      p.uv.push(part.uv[i * 2], part.uv[i * 2 + 1]);
+      p.col.push(part.col[i * 3] * (tint ? tint[0] : 1), part.col[i * 3 + 1] * (tint ? tint[1] : 1), part.col[i * 3 + 2] * (tint ? tint[2] : 1));
+    }
   }
 
   /** Solid triangles (for the physics) in the same order as a drawn one. */

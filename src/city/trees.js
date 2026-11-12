@@ -1,0 +1,64 @@
+import { Mesher } from 'madness-engine/mesher';
+import { birch, oak, pine } from 'madness-engine/flora';
+import { unit } from './geometry.js';
+
+/**
+ * The trees the lidar and the aerial photograph found (scripts/trees.py), planted as the engine's own
+ * trees (flora): an oak or a birch for a broadleaf, a pine for a conifer, each scaled to the height and
+ * crown it was measured with and tinted the green the photograph shows. Near Rosa Parks Circle, where the
+ * photographs show birches and maples, the narrow ones are birches.
+ */
+
+/** What each model is, as it is drawn: its crown's radius and its height, in its own tiles. */
+const MODEL = {
+  oak: { make: oak, R: 0.5, H: 1.4, variants: 6 },
+  birch: { make: birch, R: 0.3, H: 1.5, variants: 3 },
+  pine: { make: pine, R: 0.5, H: 1.6, variants: 3 },
+};
+
+const templates = new Map();
+function template(kind, hi, variant) {
+  const key = `${kind}:${hi}:${variant}`;
+  let t = templates.get(key);
+  if (!t) {
+    const m = new Mesher();
+    MODEL[kind].make(m, { hi, seed: variant });
+    t = m.finish();
+    templates.set(key, t);
+  }
+  return t;
+}
+
+const srgbToLinear = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+
+/** The material a model's part is drawn with: bark, leaves or needles. */
+const materialOf = (name) => (name === 'needle' ? 'tree:needle' : name.startsWith('leaf') ? 'tree:leaf' : 'tree:bark');
+
+/** Plants every tree into `builder`, standing on `terrain`; the trunks go in `builder.trunks` for the ball to bump into. */
+export function plant(builder, terrain, trees, { near = null } = {}) {
+  let planted = 0;
+  for (const [x, z, h, rad, kind, r, g, b] of trees) {
+    const seed = `${x},${z}`;
+    const close = near ? Math.hypot(x - near[0], z - near[1]) : Infinity;
+    // Tall and narrow, or in the park the photographs show birches in: a birch.
+    let model = kind === 1 ? 'pine' : (h / (2 * rad) > 1.9 || (close < 90 && unit(`${seed}b`) < 0.55)) ? 'birch' : 'oak';
+    const hi = close < 240 || rad > 6.5;
+    const variant = Math.floor(unit(seed) * MODEL[model].variants);
+    const m = MODEL[model];
+    const sxz = Math.max(rad, 1.3) / m.R, sy = Math.min(h, 30) / m.H;
+    const y = terrain.heightAt(x, z) - 0.15;
+    const yaw = unit(`${seed}y`) * Math.PI * 2;
+    // The photograph's colour is hazy (a crown comes out grey-green and bright): keep its hue, deepen it to the albedo of a leaf, and let each tree be a shade of its own.
+    const lum = (r + g + b) / 3, boost = (c) => Math.max(0, lum + (c - lum) * 3.2);
+    const k = (kind === 1 ? 0.62 : 0.8) * (0.82 + 0.36 * unit(`${seed}k`));
+    const tint = [boost(r), boost(g), boost(b)].map((c) => Math.min(1.5, srgbToLinear(Math.min(255, c * k)) / 0.8));
+    for (const [name, part] of Object.entries(template(model, hi, variant))) {
+      const mat = materialOf(name);
+      builder.stamp(mat, part, x, y, z, yaw, sxz, sy, mat === 'tree:bark' ? null : tint);
+    }
+    // A trunk the ball can bump into, where the tree is big enough to be in the way.
+    if (rad >= 2.2) builder.trunks.push([x, z, 0.16 + 0.02 * h, y, y + 3.2]);
+    planted++;
+  }
+  return planted;
+}

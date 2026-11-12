@@ -148,5 +148,127 @@
    "license": "CC BY 2.0",
    "author": "TheAHL"
   }
+ ],
+ "devos-place": [
+  {
+   "file": "devos-place-0.jpg",
+   "title": "File:DeVos Place.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:DeVos_Place.jpg",
+   "license": "CC0",
+   "author": "WMrapids"
+  },
+  {
+   "file": "devos-place-1.jpg",
+   "title": "File:Wilshire Grand Center under construction.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Wilshire_Grand_Center_under_construction.jpg",
+   "license": "CC BY-SA 3.0",
+   "author": "Downtowngal"
+  },
+  {
+   "file": "devos-place-2.jpg",
+   "title": "File:Tree at Wilshire Grand Center - February 2024 - Sarah Stierch.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Tree_at_Wilshire_Grand_Center_-_February_2024_-_Sarah_Stierch.jpg",
+   "license": "CC BY 4.0",
+   "author": "Missvain"
+  },
+  {
+   "file": "devos-place-3.jpg",
+   "title": "File:Wilshire Grand Center, Los Angeles (D. Jones) - Flickr.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Wilshire_Grand_Center,_Los_Angeles_(D._Jones)_-_Flickr.jpg",
+   "license": "CC BY 2.0",
+   "author": "David Jones from Isle of Wight, United Kingdom"
+  }
+ ],
+ "trust-building": [
+  {
+   "file": "trust-building-0.jpg",
+   "title": "File:MichiganTrustCompanyBuildingGrandRapidsMI.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:MichiganTrustCompanyBuildingGrandRapidsMI.jpg",
+   "license": "CC BY-SA 3.0",
+   "author": "Andrew Jameson"
+  },
+  {
+   "file": "trust-building-1.jpg",
+   "title": "File:Fire-Grand-Rapids-factory.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Fire-Grand-Rapids-factory.jpg",
+   "license": "CC BY 2.0",
+   "author": "Brad Gillette (Brad Gillette)"
+  }
+ ],
+ "secchia-center": [
+  {
+   "file": "secchia-center-0.jpg",
+   "title": "File:Secchia Center, 2018-09-09.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Secchia_Center,_2018-09-09.jpg",
+   "license": "CC BY 2.0",
+   "author": "Scottb211"
+  },
+  {
+   "file": "secchia-center-1.jpg",
+   "title": "File:Ford B2072 NLGRF photo contact sheet (1976-11-01)(Gerald Ford Library).jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Ford_B2072_NLGRF_photo_contact_sheet_(1976-11-01)(Gerald_Ford_Library).jpg",
+   "license": "Public domain",
+   "author": "David Hume Kennerly"
+  },
+  {
+   "file": "secchia-center-2.jpg",
+   "title": "File:Medical Mile Michigan Street.jpeg",
+   "page": "https://commons.wikimedia.org/wiki/File:Medical_Mile_Michigan_Street.jpeg",
+   "license": "CC BY-SA 4.0",
+   "author": "WMrapids"
+  },
+  {
+   "file": "secchia-center-3.jpg",
+   "title": "File:Secchia Center, February 14, 2010.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Secchia_Center,_February_14,_2010.jpg",
+   "license": "CC BY 2.0",
+   "author": "John Eisenschenk from Grand Rapids, Michigan"
+  }
+ ],
+ "van-andel-institute": [
+  {
+   "file": "van-andel-institute-0.jpg",
+   "title": "File:Van Andel Institute.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Van_Andel_Institute.jpg",
+   "license": "CC BY 2.0",
+   "author": "John Eisenschenk"
+  },
+  {
+   "file": "van-andel-institute-1.jpg",
+   "title": "File:MSU Secchia Center.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:MSU_Secchia_Center.jpg",
+   "license": "Public domain",
+   "author": "Driveonparkways"
+  }
+ ],
+ "public-library": [
+  {
+   "file": "public-library-0.jpg",
+   "title": "File:Ryerson Building, Grand Rapids Public Library.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Ryerson_Building,_Grand_Rapids_Public_Library.jpg",
+   "license": "CC0",
+   "author": "DEERTHELOUIS"
+  },
+  {
+   "file": "public-library-1.jpg",
+   "title": "File:Grand Rapids, Michigan streetcar on the Cherry Street line, 1927.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Grand_Rapids,_Michigan_streetcar_on_the_Cherry_Street_line,_1927.jpg",
+   "license": "Public domain",
+   "author": "Murch S. Morris"
+  },
+  {
+   "file": "public-library-2.jpg",
+   "title": "File:St. Andrew's Cathedral, Grand Rapids, Michigan, 1931.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:St._Andrew%27s_Cathedral,_Grand_Rapids,_Michigan,_1931.jpg",
+   "license": "Public domain",
+   "author": "Murch S. Morris"
+  },
+  {
+   "file": "public-library-3.jpg",
+   "title": "File:Campau Square, Grand Rapids, Michigan, 1930.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Campau_Square,_Grand_Rapids,_Michigan,_1930.jpg",
+   "license": "Public domain",
+   "author": "Murch S. Morris"
+  }
  ]
 }

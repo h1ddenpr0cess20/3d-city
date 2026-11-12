@@ -6,7 +6,9 @@ import { SCALE } from './config.js';
 export function materialFor(GFX, name, cache, painted) {
   if (cache.has(name)) return cache.get(name);
   let m;
-  if (name === 'water') {
+  if (name.startsWith('tree:')) {
+    m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: name === 'tree:bark' ? 0.95 : 0.82, metalness: 0 });
+  } else if (name === 'water') {
     m = new GFX.MeshPhysicalMaterial({ name: 'water', color: new GFX.Color('#3a4f52'), roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, vertexColors: true });
   } else if (name.startsWith('road:') || name.startsWith('ground:') || name.startsWith('wall:facade:') && painted[`facade-${name.slice(12)}`]) {
     const kind = name.startsWith('wall:facade:') ? `facade-${name.slice(12)}` : name.slice(name.indexOf(':') + 1);
@@ -38,7 +40,7 @@ export function cityGroup(GFX, parts, bounds, painted) {
     geometry.setAttribute('color', new GFX.BufferAttribute(p.col, 3));
     geometry.computeBoundingSphere();
     const mesh = new GFX.Mesh(geometry, materialFor(GFX, p.material, cache, painted));
-    const solid = p.material.startsWith('wall:') || p.material === 'surface:roof' || p.material === 'surface:flatroof';
+    const solid = p.material.startsWith('wall:') || p.material.startsWith('tree:') || p.material.includes('roof') || p.material.includes('shingles') || p.material.includes('membrane');
     mesh.castShadow = solid;
     mesh.receiveShadow = p.material !== 'water';
     group.add(mesh);
@@ -49,7 +51,7 @@ export function cityGroup(GFX, parts, bounds, painted) {
 }
 
 /** The physics world for the city: its solid triangles in tiles, counted from the north-west corner. */
-export function cityWorld(World, solid, bounds) {
+export function cityWorld(World, solid, bounds, trunks = []) {
   const cols = Math.ceil((bounds.x1 - bounds.x0) / SCALE), rows = Math.ceil((bounds.z1 - bounds.z0) / SCALE);
   const world = new World({ cols, rows });
   const k = 1 / SCALE;
@@ -60,6 +62,7 @@ export function cityWorld(World, solid, bounds) {
       (solid[i + 6] - bounds.x0) * k, solid[i + 7] * k, (solid[i + 8] - bounds.z0) * k,
     );
   }
+  for (const [x, z, r, y0, y1] of trunks) world.addCylinder({ x: (x - bounds.x0) * k, z: (z - bounds.z0) * k, r: r * k, y0: y0 * k, y1: y1 * k });
   world.finish();
   return world;
 }

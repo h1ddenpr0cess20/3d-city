@@ -5,7 +5,7 @@ import { buildCity } from '../src/city/world.js';
 import { boundingRectangle, subdivide, triangulate } from '../src/city/geometry.js';
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../public/data/${name}.json`, import.meta.url)));
-const load = () => ({ elevation: read('elevation'), water: read('water'), landuse: read('landuse'), land: read('land'), infrastructure: read('infrastructure'), roads: read('roads'), buildings: read('buildings'), lidar: read('lidar'), trees: read('trees'), roofs: read('roofs') });
+const load = () => ({ elevation: read('elevation'), water: read('water'), landuse: read('landuse'), land: read('land'), infrastructure: read('infrastructure'), roads: read('roads'), buildings: read('buildings'), lidar: read('lidar'), trees: read('trees'), roofs: read('roofs'), green: read('green') });
 
 test('triangulation of a square with a hole covers the right area and faces up', () => {
   const t = triangulate([[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], [[3, 3], [3, 7], [7, 7], [7, 3], [3, 3]]]);

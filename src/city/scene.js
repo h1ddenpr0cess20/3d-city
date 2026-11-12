@@ -6,7 +6,10 @@ import { SCALE } from './config.js';
 export function materialFor(GFX, name, cache, painted) {
   if (cache.has(name)) return cache.get(name);
   let m;
-  if (name.startsWith('tree:')) {
+  if (name.startsWith('prop:')) {
+    const glow = name === 'prop:glow';
+    m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: glow ? 0.4 : 0.5, metalness: glow ? 0 : name === 'prop:steel' ? 0.55 : 0.6, ...(glow ? { emissive: new GFX.Color('#ffd890'), emissiveIntensity: 0.9 } : {}) });
+  } else if (name.startsWith('tree:')) {
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: name === 'tree:bark' ? 0.95 : 0.82, metalness: 0 });
   } else if (name === 'water') {
     m = new GFX.MeshPhysicalMaterial({ name: 'water', color: new GFX.Color('#3a4f52'), roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, vertexColors: true });

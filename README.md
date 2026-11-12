@@ -43,6 +43,9 @@ Other tall buildings are given a mix of the same.
 - The sky and the Grand River are the engine's `ocean`: a procedural daytime sky with sun and clouds that also lights the city, and water with a river's ripples and a current running north, at the river's level. The terrain carries on 700 m past the edge of the map (the river's channel too), so the water only shows in the river.
 - `scripts/trees.py` finds the trees from the lidar's canopy and the aerial photo's green (about 6,900 of them), and reads each building's roof colour from the photo; the city plants the engine's own oaks, birches and pines and roofs each building in white or grey membrane, gravel, a planted roof or shingles to match.
 
+- The lamps are black cast-iron ornamental posts (as the Rosa Parks photographs show) every 44 m along the streets, off the roadway and out of the buildings; the footbridge across the river is the Blue Bridge, a blue steel through truss with stone piers, and every footbridge has an unseen rail so the ball stays on it.
+- Whether the ground between buildings is lawn or pavement is read from the aerial photo's green (`public/data/green.json`, 8 m cells), not guessed.
+
 ## How it is built
 
 Everything is built in the page from those JSON files (`src/city/`), in about a second:

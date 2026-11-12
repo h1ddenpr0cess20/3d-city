@@ -76,7 +76,7 @@ export function ribbon(builder, terrain, material, line, width, { lift = 0.08, t
 }
 
 /** A vertical wall along a run of points [[x, y, z]], from each point down (or up, for a negative `drop`) by `drop` metres, facing away from the strip it borders. */
-export function skirt(builder, material, edge, drop, { tile = 3, color = [1, 1, 1], flip = false, collide = false } = {}) {
+export function skirt(builder, material, edge, drop, { tile = 3, color = [1, 1, 1], flip = false, collide = false, draw = true } = {}) {
   let run = 0;
   for (let i = 0; i < edge.length - 1; i++) {
     let a = edge[i], b = edge[i + 1];
@@ -87,14 +87,18 @@ export function skirt(builder, material, edge, drop, { tile = 3, color = [1, 1, 
     const a2 = [a[0], a[1] - drop, a[2]], b2 = [b[0], b[1] - drop, b[2]];
     const u0 = run / tile, u1 = (run + l) / tile, v = Math.abs(drop) / tile;
     // Either way round it is wound to face `n`, the left of a to b seen from above.
-    if (drop > 0) builder.quad(material, b, a, a2, b2, [u1, v], [u0, v], [u0, 0], [u1, 0], color, n);
-    else builder.quad(material, a, b, b2, a2, [u0, 0], [u1, 0], [u1, v], [u0, v], color, n);
+    if (draw) {
+      if (drop > 0) builder.quad(material, b, a, a2, b2, [u1, v], [u0, v], [u0, 0], [u1, 0], color, n);
+      else builder.quad(material, a, b, b2, a2, [u0, 0], [u1, 0], [u1, v], [u0, v], color, n);
+    }
     if (collide) {
       if (drop > 0) { builder.collide(b, a, a2); builder.collide(b, a2, b2); } else { builder.collide(a, b, b2); builder.collide(a, b2, a2); }
     }
     run += l;
   }
 }
+
+const lineLength = (line) => line.reduce((t, p, i) => t + (i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0), 0);
 
 /** The widths of a road, in metres, by its class. */
 const WIDTH = { motorway: 11, trunk: 10, primary: 10, secondary: 9, tertiary: 8, residential: 7, living_street: 5.5, unclassified: 7, service: 4.5, pedestrian: 5, track: 3, unknown: 6, bridleway: 2, cycleway: 2, path: 1.6, steps: 1.8, footway: 1.7 };
@@ -143,12 +147,12 @@ export function lay(builder, terrain, roads) {
     }
     if (walk) {
       const edges = ribbon(builder, terrain, pavement, line, width, { lift: deck ? 0.1 : 0.16, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: Boolean(deck) });
-      if (deck && edges) bridges.push({ ...edges, width, walk: true });
+      if (deck && edges) bridges.push({ ...edges, width, walk: true, length: lineLength(line) });
       continue;
     }
     const tone = road.class === 'service' || road.class === 'unknown' ? [0.85, 0.85, 0.88] : road.class === 'motorway' || road.class === 'trunk' ? [0.78, 0.78, 0.8] : [1, 1, 1];
     const edges = ribbon(builder, terrain, asphalt, line, width, { lift: deck ? 0 : 0.08, tile: 2, color: tone, deck, collide: Boolean(deck) });
-    if (deck && edges) bridges.push({ ...edges, width });
+    if (deck && edges) bridges.push({ ...edges, width, length: lineLength(line) });
     // The centre line, on the streets that carry both ways.
     if (['primary', 'secondary', 'tertiary'].includes(road.class) && !deck && !road.name?.includes('One Way')) {
       ribbon(builder, terrain, stone, line, 0.16, { lift: 0.1, tile: 3, color: [1.6, 1.25, 0.15] });
@@ -157,15 +161,82 @@ export function lay(builder, terrain, roads) {
   return bridges;
 }
 
+/** A square steel member from a to b, `t` metres across: four faces. */
+function member(builder, material, a, b, t, color) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const l = Math.hypot(...d) || 1;
+  const u = d.map((c) => c / l);
+  // Any direction not along the member, to build the square round it.
+  const ref = Math.abs(u[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  let s = cross(u, ref); const sl = Math.hypot(...s) || 1; s = s.map((c) => (c * t) / (2 * sl));
+  let w = cross(u, s); const wl = Math.hypot(...w) || 1; w = w.map((c) => (c * t) / (2 * wl));
+  const corner = (p, ks, kw) => [p[0] + s[0] * ks + w[0] * kw, p[1] + s[1] * ks + w[1] * kw, p[2] + s[2] * ks + w[2] * kw];
+  const ring = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+  for (let i = 0; i < 4; i++) {
+    const [k0s, k0w] = ring[i], [k1s, k1w] = ring[(i + 1) % 4];
+    builder.quad(material, corner(a, k0s, k0w), corner(a, k1s, k1w), corner(b, k1s, k1w), corner(b, k0s, k0w), [0, 0], [1, 0], [1, 1], [0, 1], color);
+  }
+}
+
+/**
+ * The Blue Bridge: a through truss of blue steel along each side of a footbridge, with its top chord, verticals,
+ * diagonals and cross-bracing, as in the photographs; and stone piers standing in the river.
+ */
+function truss(builder, terrain, { left, right }, { rise = 5.4, bay = 2 } = {}) {
+  const blue = [0.045, 0.19, 0.5];
+  const stone = [0.7, 0.68, 0.64];
+  const up = (p, h) => [p[0], p[1] + h, p[2]];
+  const sides = [left, right];
+  const n = left.length;
+  for (const edge of sides) {
+    for (let i = 0; i + bay < n; i += bay) {
+      const a = edge[i], b = edge[Math.min(n - 1, i + bay)];
+      // The panel's height tapers to nothing at the ends: a rise of a few metres at the middle, none at the abutments.
+      const ra = rise * Math.sin(Math.PI * i / (n - 1)) ** 0.5, rb = rise * Math.sin(Math.PI * Math.min(n - 1, i + bay) / (n - 1)) ** 0.5;
+      member(builder, 'prop:steel', up(a, ra), up(b, rb), 0.34, blue); // top chord
+      member(builder, 'prop:steel', up(a, 0.95), up(b, 0.95), 0.2, blue); // handrail
+      member(builder, 'prop:steel', up(a, 0), up(a, ra), 0.22, blue); // vertical
+      member(builder, 'prop:steel', up(a, 0.2), up(b, rb), 0.2, blue); // diagonal
+    }
+  }
+  // Cross-bracing between the two sides at every other panel, across the top.
+  for (let i = bay; i + bay < n; i += bay * 2) {
+    const r = rise * Math.sin(Math.PI * i / (n - 1)) ** 0.5;
+    member(builder, 'prop:steel', up(left[i], r), up(right[i], r), 0.16, blue);
+  }
+  // Piers: a stone pier every third of the span where the water is deep.
+  for (const f of [0.33, 0.66]) {
+    const i = Math.round((n - 1) * f);
+    const c = [(left[i][0] + right[i][0]) / 2, (left[i][1] + right[i][1]) / 2, (left[i][2] + right[i][2]) / 2];
+    const bed = terrain.heightAt(c[0], c[2]) - 1;
+    if (c[1] - bed < 2.5) continue;
+    const half = Math.hypot(left[i][0] - right[i][0], left[i][2] - right[i][2]) / 2 + 0.6;
+    const ux = (left[i][0] - right[i][0]) / (2 * half - 1.2 || 1), uz = (left[i][2] - right[i][2]) / (2 * half - 1.2 || 1);
+    const a = [c[0] - ux * half, bed, c[2] - uz * half], b = [c[0] + ux * half, bed, c[2] + uz * half];
+    member(builder, 'road:concrete', up(a, 0), up(a, c[1] - bed - 0.3), 1.5, stone);
+    member(builder, 'road:concrete', up(b, 0), up(b, c[1] - bed - 0.3), 1.5, stone);
+    member(builder, 'road:concrete', up([c[0], bed, c[2]], 0), up([c[0], bed, c[2]], c[1] - bed - 0.3), 1.8, stone);
+  }
+}
+
 /** Under a bridge's deck and along its sides: a deep girder face, and a parapet the ball can't roll off. */
-export function dress(builder, bridges) {
-  for (const { left, right, walk } of bridges) {
-    if (walk) continue;
-    skirt(builder, 'road:concrete', left, 1.4, { tile: 3, color: [0.8, 0.78, 0.74] });
-    skirt(builder, 'road:concrete', right, 1.4, { tile: 3, color: [0.8, 0.78, 0.74], flip: true });
+export function dress(builder, bridges, terrain = null) {
+  for (const bridge of bridges) {
+    const { left, right, walk } = bridge;
+    if (walk) {
+      // A footbridge has no wall drawn; the ball still must not roll off it: an unseen rail.
+      for (const [edge, flip] of [[left, false], [right, true]]) skirt(builder, 'road:concrete', edge, -1.1, { flip, collide: true, draw: false });
+      // A long one across the river is the Blue Bridge: a steel truss.
+      const mid = left[Math.floor(left.length / 2)];
+      if (terrain && bridge.length > 120 && bridge.length < 330 && terrain.waterLevel !== null && terrain.heightAt(mid[0], mid[2]) < terrain.waterLevel + 0.6) truss(builder, terrain, bridge);
+      continue;
+    }
+    skirt(builder, 'surface:concrete', left, 1.4, { tile: 3, color: [0.8, 0.78, 0.74] });
+    skirt(builder, 'surface:concrete', right, 1.4, { tile: 3, color: [0.8, 0.78, 0.74], flip: true });
     for (const [edge, flip] of [[left, false], [right, true]]) {
-      skirt(builder, 'road:concrete', edge, -1.0, { tile: 3, color: [0.85, 0.83, 0.8], flip, collide: true });
-      skirt(builder, 'road:concrete', edge, -1.0, { tile: 3, color: [0.85, 0.83, 0.8], flip: !flip, collide: true });
+      skirt(builder, 'surface:concrete', edge, -1.0, { tile: 3, color: [0.85, 0.83, 0.8], flip, collide: true });
+      skirt(builder, 'surface:concrete', edge, -1.0, { tile: 3, color: [0.85, 0.83, 0.8], flip: !flip, collide: true });
     }
   }
 }

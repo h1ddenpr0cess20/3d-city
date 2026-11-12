@@ -115,6 +115,19 @@ def main():
     with open(os.path.join(DATA, 'trees.json'), 'w') as f:
         json.dump(trees, f, separators=(',', ':'))
 
+    # How green the ground is, in 8 m cells (the terrain's): the share of each cell the photo shows as grass or leaf,
+    # outside the buildings. The city lays turf where it is mostly green and pavement where it is not.
+    step = 8
+    gx, gz = nx // step, nz // step
+    veg = ((exg > 0.035) & ~blocked).astype(np.float32)
+    free = (~blocked).astype(np.float32)
+    cells = veg[:gz * step, :gx * step].reshape(gz, step, gx, step).sum(axis=(1, 3))
+    room = free[:gz * step, :gx * step].reshape(gz, step, gx, step).sum(axis=(1, 3))
+    share = np.where(room > 8, cells / np.maximum(room, 1), 0.0)
+    with open(os.path.join(DATA, 'green.json'), 'w') as f:
+        json.dump({'step': step, 'x0': -hx, 'z0': -hz, 'cols': gx, 'rows': gz, 'green': [[int(round(v * 100)) for v in row] for row in share]}, f, separators=(',', ':'))
+    print(f'green grid {gx}x{gz}: {100 * float((share > 0.5).mean()):.0f}% of cells mostly green', file=sys.stderr)
+
     # Roof colours: the photo's mean over each footprint.
     roofs = {}
     for bl in buildings:

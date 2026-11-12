@@ -4,6 +4,7 @@ import { dress, drape, lay, skirt } from './ground.js';
 import { Terrain } from './terrain.js';
 import { areaOf } from './geometry.js';
 import { plant } from './trees.js';
+import { lamps } from './furniture.js';
 
 /** What a patch of land-use is laid as: the engine's floor surface and a tint. */
 const LAND = {
@@ -56,8 +57,10 @@ export function buildCity(data) {
   const builder = new Builder();
   const terrain = new Terrain(data.elevation, data.water);
   // Where the buildings stand thick the ground between them is paved, not lawn.
+  // The aerial photo says where it is green; failing that, where buildings stand thick.
   const built = density(data.buildings, terrain);
-  terrain.mesh(builder, { grass: 'ground:turf', paved: 'road:concrete', built: (x, z) => built(x, z) > 0.16 });
+  const green = data.green ? ((g) => (x, z) => (g.green[Math.max(0, Math.min(g.rows - 1, Math.floor((z - g.z0) / g.step)))]?.[Math.max(0, Math.min(g.cols - 1, Math.floor((x - g.x0) / g.step)))] ?? 0) / 100)(data.green) : null;
+  terrain.mesh(builder, { grass: 'ground:turf', paved: 'road:concrete', built: green ? (x, z) => green(x, z) < 0.4 : (x, z) => built(x, z) > 0.16 });
   terrain.skirt(builder, 'ground:turf');
 
   // Land use: parks and lawns, plazas, the big ones first so the small lie over them.
@@ -79,7 +82,7 @@ export function buildCity(data) {
 
   // The streets.
   const bridges = lay(builder, terrain, data.roads);
-  dress(builder, bridges);
+  dress(builder, bridges, terrain);
 
   // The river, as a flat plane, when the engine's ocean is not the water (`flatWater`).
   if (terrain.waterLevel !== null && data.flatWater) {
@@ -91,6 +94,9 @@ export function buildCity(data) {
 
   // The buildings.
   data.buildings.forEach((b, i) => building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor: data.roofs?.[b.id] }, i));
+
+  // The lamps along the streets.
+  lamps(builder, terrain, data.roads, data.buildings);
 
   // The trees, standing about Rosa Parks Circle and everywhere else the lidar saw a crown.
   if (data.trees) plant(builder, terrain, data.trees, { near: [-316, -163] });

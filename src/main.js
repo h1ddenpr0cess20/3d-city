@@ -30,8 +30,8 @@ const say = (text) => { progress.textContent = text; return new Promise((r) => s
 const get = (name) => fetch(`${import.meta.env.BASE_URL}data/${name}.json`).then((r) => r.json());
 
 await say('reading the map…');
-const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs] = await Promise.all(
-  ['elevation', 'water', 'landuse', 'land', 'infrastructure', 'roads', 'buildings', 'lidar', 'trees', 'roofs'].map(get),
+const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green] = await Promise.all(
+  ['elevation', 'water', 'landuse', 'land', 'infrastructure', 'roads', 'buildings', 'lidar', 'trees', 'roofs', 'green'].map(get),
 );
 
 // The ground's textures paint in workers while the city is built here.
@@ -39,7 +39,7 @@ let paintedCount = 0;
 const painting = paintSurfaces(() => say(`painting the streets and lawns… ${++paintedCount}/${Object.keys(SURFACES).length}`));
 
 await say(`raising ${buildings.length.toLocaleString()} buildings…`);
-const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs });
+const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green });
 const parts = city.builder.finish();
 
 const { createView, HOME } = defineView({ home: { pitch: 0.82, zoom: 0.9 }, limits: { zoom: [0.3, 40], pitch: [0.18, 1.5] } });

@@ -191,6 +191,9 @@ function curb(builder, terrain, { left, right, raised }, material, color, tile =
  */
 const STONE = new Set(['paving_stones', 'sett', 'brick', 'bricks', 'cobblestone', 'unhewn_cobblestone']);
 const BRICK = [{ name: /^Monroe Center/ }, { name: /^Wealthy Street Southeast/, x: [1520, 3513] }];
+/** A brick street that carries traffic through its junctions (not a mall, a lane or a car park's way). */
+const through = (road) => paved(road) && !/^Monroe Center/.test(road.name ?? '') && !['service', 'unknown', 'pedestrian', 'living_street'].includes(road.class);
+
 export const paved = (road) => {
   const laid = Array.isArray(road.surface) ? road.surface.reduce((sum, s) => sum + (STONE.has(s.value) ? (s.between ? s.between[1] - s.between[0] : 1) : 0), 0) : 0;
   if (laid >= 0.5) return true;
@@ -263,8 +266,10 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     const brick = paved(road);
     // Where streets cross, the more important is laid over the lesser (6 cm, which the depth buffer can tell apart), so a
     // junction is one surface and not two that flicker through each other.
-    const minor = brick || road.class === 'service' || road.class === 'unknown';
-    const lift = minor ? 0.2 : 0.26;
+    // A brick street that carries traffic (Wealthy, Cherry) runs on through its junctions, over the streets that meet
+    // it; Monroe Center, once a pedestrian mall, lies under the streets that cross it.
+    const minor = (brick && !through(road)) || road.class === 'service' || road.class === 'unknown';
+    const lift = brick && through(road) ? 0.31 : minor ? 0.2 : 0.26;
     const edges = brick
       ? ribbon(builder, terrain, 'ground:pavers', line, width, { lift, tile: 1.6, color: [0.86, 0.66, 0.6], deck, collide: true })
       : ribbon(builder, terrain, asphalt, line, width, { lift, tile: 2, color: tone, deck, collide: true, step: 4, snug: 0.2 });
@@ -434,10 +439,12 @@ function junctions(builder, terrain, roads, decks, sky) {
   for (const { x, z, roads: here, up } of nodes.values()) {
     if (here.length < 2 || here.every((r) => r.ctx)) continue;
     const major = here.find((r) => !(r.class === 'service' || r.class === 'unknown' || paved(r)));
-    const top = major ?? here[0];
-    const brick = !major && here.every(paved);
-    const radius = Math.max(...here.map(widthOf)) / 2 * 1.04;
-    const lift = major ? 0.26 : 0.2, seg = 18;
+    // Where a brick street runs through, the junction is its brick, as wide as it is, over the streets that meet it.
+    const bricked = here.filter(through);
+    const top = bricked[0] ?? major ?? here[0];
+    const brick = bricked.length > 0 || (!major && here.every(paved));
+    const radius = Math.max(...(bricked.length ? bricked : here).map(widthOf)) / 2 * 1.04;
+    const lift = bricked.length ? 0.31 : major ? 0.26 : 0.2, seg = 18;
     const tone = top.class === 'service' || top.class === 'unknown' ? [0.85, 0.85, 0.88] : top.class === 'motorway' || top.class === 'trunk' ? [0.78, 0.78, 0.8] : [1, 1, 1];
     const material = brick ? 'ground:pavers' : 'road:asphalt', tile = brick ? 1.6 : 2, color = brick ? [0.86, 0.66, 0.6] : tone;
     const at = (px, pz) => (up !== null ? up : terrain.over(px, pz, lift));

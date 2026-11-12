@@ -4,7 +4,7 @@ import { dress, drape, lay, skirt } from './ground.js';
 import { Terrain } from './terrain.js';
 import { areaOf, buildingIndex } from './geometry.js';
 import { skywalks } from './bridges.js';
-import { plant } from './trees.js';
+import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
 
 /** What a patch of land-use is laid as: the engine's floor surface and a tint. */
@@ -102,7 +102,7 @@ export function buildCity(data) {
   lamps(builder, terrain, data.roads, data.buildings);
 
   // The trees, standing about Rosa Parks Circle and everywhere else the lidar saw a crown.
-  if (data.trees) plant(builder, terrain, data.trees, { near: [-316, -163] });
+  if (data.trees) plant(builder, terrain, data.trees, { near: [-316, -163], blocked: blockedBy(data.roads, buildingIndex(data.buildings)) });
 
   // The edge of the world: a wall all the way round, so the ball stays in.
   const x0 = terrain.x0, x1 = terrain.x0 + (terrain.nx - 1) * terrain.cell, z0 = terrain.z0, z1 = terrain.z0 + (terrain.nz - 1) * terrain.cell;

@@ -1,5 +1,7 @@
 import { Mesher } from 'madness-engine/mesher';
 import { Builder, CELL } from './builder.js';
+import { WALKS } from './bridges.js';
+import { widthOf } from './ground.js';
 import { birch, oak, pine } from 'madness-engine/flora';
 import { unit } from './geometry.js';
 
@@ -49,11 +51,40 @@ export function fullTrees(trees) {
   return b.finish();
 }
 
+/**
+ * Whether (x, z) is somewhere a tree cannot stand: in a roadway or on a railway (the lidar sees a lorry, a bridge's
+ * girder or a pole as a crown), or inside a building. Footpaths and pavements do not count: street trees grow beside them.
+ */
+export function blockedBy(roads, within) {
+  const CELLSIZE = 32, grid = new Map();
+  for (const r of roads) {
+    if (r.subtype === 'water' || WALKS.has(r.class)) continue;
+    const half = r.subtype === 'rail' ? 2.4 : widthOf(r) / 2 + 0.6;
+    for (let k = 0; k + 1 < r.line.length; k++) {
+      const [ax, az] = r.line[k], [bx, bz] = r.line[k + 1], seg = { ax, az, bx, bz, half };
+      for (let gz = Math.floor((Math.min(az, bz) - half) / CELLSIZE); gz <= Math.floor((Math.max(az, bz) + half) / CELLSIZE); gz++) for (let gx = Math.floor((Math.min(ax, bx) - half) / CELLSIZE); gx <= Math.floor((Math.max(ax, bx) + half) / CELLSIZE); gx++) {
+        const key = `${gx},${gz}`;
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(seg);
+      }
+    }
+  }
+  return (x, z) => {
+    for (const { ax, az, bx, bz, half } of grid.get(`${Math.floor(x / CELLSIZE)},${Math.floor(z / CELLSIZE)}`) ?? []) {
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+      if (Math.hypot(x - (ax + dx * t), z - (az + dz * t)) < half) return true;
+    }
+    return within ? within(x, z, 0) : false;
+  };
+}
+
 /** Plants every tree into `builder`, standing on `terrain`; the trunks go in `builder.trunks` for the ball to bump into. */
-export function plant(builder, terrain, trees, { near = null } = {}) {
+export function plant(builder, terrain, trees, { near = null, blocked = null } = {}) {
   builder.fullTrees ??= new Map();
   let planted = 0;
   for (const [x, z, h, rad, kind, r, g, b] of trees) {
+    if (blocked?.(x, z)) continue;
     const seed = `${x},${z}`;
     const close = near ? Math.hypot(x - near[0], z - near[1]) : Infinity;
     // Tall and narrow, or in the park the photographs show birches in: a birch.

@@ -104,3 +104,17 @@ test('a ball can roll under every overpass', async () => {
   assert.ok(tried > 30, `${tried} tried`);
   assert.ok(stuck / tried < 0.05, `${stuck} of ${tried} stuck under a bridge`);
 });
+
+test('no tree stands in a roadway, on a railway or in a building', async () => {
+  const { blockedBy, plant } = await import('../src/city/trees.js');
+  const data = load();
+  const { terrain } = buildCity(data);
+  const blocked = blockedBy(data.roads, buildingIndex(data.buildings));
+  const { Builder } = await import('../src/city/builder.js');
+  const b = new Builder();
+  const planted = plant(b, terrain, data.trees, { blocked });
+  assert.ok(planted > 5000 && planted < data.trees.length, `${planted} of ${data.trees.length} planted`);
+  for (const [x, z, , , , , , , ] of data.trees) if (blocked(x, z)) continue;
+  const kept = data.trees.filter(([x, z]) => !blocked(x, z)).length;
+  assert.equal(planted, kept);
+});

@@ -141,8 +141,9 @@ export function signs(builder, terrain, boards, key, footOf) {
     const foot = footOf(s.b);
     const [ax, az] = s.A, [bx, bz] = s.B, L = Math.hypot(bx - ax, bz - az);
     const ux = (bx - ax) / L, uz = (bz - az) / L, [nx, nz] = s.n;
-    // Seen from the street, the board reads left to right: along the wall the way that keeps the street on its face.
-    const flip = ux * nz - uz * nx > 0;
+    // Seen from the street (looking along -n), its right hand is (nz, -nx): the board reads left to right that way,
+    // and wound so, it faces the street.
+    const flip = ux * nz - uz * nx < 0;
     const p = (t, out, y) => [ax + ux * t + nx * out, y, az + uz * t + nz * out];
     const [l, r] = flip ? [s.t1, s.t0] : [s.t0, s.t1];
     const y0 = foot + AT - BOARD / 2, y1 = foot + AT + BOARD / 2, out = 0.14;
@@ -153,8 +154,11 @@ export function signs(builder, terrain, boards, key, footOf) {
     builder.quad(`sign:${key}`, p(l, out, y0), p(r, out, y0), p(r, out, y1), p(l, out, y1), [u0, vBot], [u1, vBot], [u1, vTop], [u0, vTop], [1, 1, 1], n);
     // Its edges, back to the wall.
     const frame = [0.16, 0.15, 0.14];
-    builder.quad('prop:board', p(l, 0.02, y1), p(r, 0.02, y1), p(r, out, y1), p(l, out, y1), [0, 0], [1, 0], [1, 1], [0, 1], frame, [0, 1, 0]);
-    builder.quad('prop:board', p(l, out, y0), p(r, out, y0), p(r, 0.02, y0), p(l, 0.02, y0), [0, 0], [1, 0], [1, 1], [0, 1], frame, [0, -1, 0]);
+    for (const [y, up] of [[y1, 1], [y0, -1]]) {
+      const a = p(l, 0.02, y), b = p(r, 0.02, y), c = p(r, out, y), d = p(l, out, y);
+      builder.quad('prop:board', a, b, c, d, [0, 0], [1, 0], [1, 1], [0, 1], frame, [0, up, 0]);
+      builder.quad('prop:board', d, c, b, a, [0, 0], [1, 0], [1, 1], [0, 1], frame, [0, up, 0]);
+    }
     // The awning under it: cloth on a frame, out over the pavement and down a little.
     const awning = AWNINGS[Math.floor(unit(`${s.name}awning`) * AWNINGS.length) % AWNINGS.length];
     const a0 = foot + 3.35, a1 = foot + 2.7, reach = 1.4, pad = 0.15;
@@ -164,7 +168,8 @@ export function signs(builder, terrain, boards, key, footOf) {
     builder.quad('prop:cloth', top0, top1, low1, low0, [0, 0], [1, 0], [1, 1], [0, 1], awning, slope);
     builder.quad('prop:cloth', low0, low1, top1, top0, [0, 0], [1, 0], [1, 1], [0, 1], awning.map((v) => v * 0.6), slope.map((v) => -v));
     // Its valance: a band hanging at the front.
-    builder.quad('prop:cloth', low0, low1, p(ar, reach, a1 - 0.25), p(al, reach, a1 - 0.25), [0, 0], [1, 0], [1, 1], [0, 1], awning, n);
+    const [vl, vr] = flip ? [ar, al] : [al, ar];
+    builder.quad('prop:cloth', p(vl, reach, a1 - 0.25), p(vr, reach, a1 - 0.25), p(vr, reach, a1), p(vl, reach, a1), [0, 0], [1, 0], [1, 1], [0, 1], awning, n);
   }
 }
 

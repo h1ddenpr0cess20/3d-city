@@ -183,3 +183,18 @@ test('a ball rolls along the streets, over their kerbs', async () => {
   assert.ok(tried > 60, `${tried} tried`);
   assert.ok(stuck / tried < 0.04, `${stuck} of ${tried} stuck on a street`);
 });
+
+test("a shop's sign faces the street and reads left to right from it", async () => {
+  const { Builder } = await import('../src/city/builder.js');
+  const { signs } = await import('../src/city/storefronts.js');
+  for (const [A, B, n] of [[[0, 0], [10, 0], [0, 1]], [[0, 0], [10, 0], [0, -1]], [[0, 0], [0, 10], [1, 0]], [[0, 0], [0, 10], [-1, 0]], [[0, 0], [7, 7], [0.707, -0.707]]]) {
+    const b = new Builder();
+    signs(b, null, [{ name: 'Yesterdog', kind: 'food', b: {}, A, B, n, t0: 2, t1: 6, slot: 0, used: 0.5 }], 'k', () => 0);
+    const { pos: P, uv: U } = b.finish().find((p) => p.material === 'sign:k');
+    const e1 = [P[3] - P[0], P[4] - P[1], P[5] - P[2]], e2 = [P[6] - P[0], P[7] - P[1], P[8] - P[2]];
+    // Wound counter-clockwise seen from outside the wall, so it is drawn from the street and not from within.
+    assert.ok((e1[1] * e2[2] - e1[2] * e2[1]) * n[0] + (e1[0] * e2[1] - e1[1] * e2[0]) * n[1] > 0, `faces out along ${n}`);
+    // Its text runs toward the right hand of someone in the street looking at it.
+    assert.ok((U[2] - U[0]) * ((P[3] - P[0]) * n[1] - (P[5] - P[2]) * n[0]) > 0, `reads left to right along ${n}`);
+  }
+});

@@ -37,7 +37,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
   maker.postMessage({ backdrop: true, far: farCity });
 
   // Every tile but those downtown covers whole.
-  const covered = (i, j) => { const [x0, z0, x1, z1] = tileBox(index, i, j); return x0 >= hole[0] && z0 >= hole[1] && x1 <= hole[2] && z1 <= hole[3]; };
+  const covered = (i, j) => { const [x0, z0, x1, z1] = tileBox(index, i, j); return x0 >= hole[0] - 1 && z0 >= hole[1] - 1 && x1 <= hole[2] + 1 && z1 <= hole[3] + 1; };
   const files = new Map(index.tiles.filter((t) => !covered(t.i, t.j)).map((t) => [`${t.i},${t.j}`, t]));
   const tiles = new Map(); // key -> { state: 'asked' | 'built', group, world, ground, names }
   const queue = [];

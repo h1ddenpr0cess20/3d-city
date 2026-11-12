@@ -31,6 +31,8 @@ export function materialFor(GFX, name, cache, painted) {
   return m;
 }
 
+const MATERIALS = new Map();
+
 /**
  * The city as meshes in a group in the engine's tiles: one mesh for each
  * material in each chunk, the group moved so that the north-west corner of
@@ -38,7 +40,9 @@ export function materialFor(GFX, name, cache, painted) {
  */
 export function cityGroup(GFX, parts, bounds, painted, full = null) {
   const group = new GFX.Group();
-  const cache = new Map();
+  // One material (and one set of textures) for each name across the whole city: downtown, every tile, the far city.
+  // Made apart for each, they were thousands of copies of the same few textures, more than a card holds.
+  const cache = MATERIALS;
   const lods = [];
   const add = (p) => {
     const geometry = new GFX.BufferGeometry();

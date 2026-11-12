@@ -390,7 +390,7 @@ def far():
 PLACES = [
     ('Downtown', -85.6705, 42.9632), ('Heritage Hill', -85.6585, 42.9590), ('Medical Mile', -85.6650, 42.9700),
     ('Belknap Lookout', -85.6640, 42.9770), ('Creston', -85.6605, 42.9935), ('Midtown', -85.6450, 42.9680),
-    ('East Hills', -85.6435, 42.9555), ('Eastown', -85.6265, 42.9545), ('Fulton Heights', -85.6180, 42.9630),
+    ('East Hills', -85.6435, 42.9555), ('Eastown', -85.6316, 42.9555), ('Fulton Heights', -85.6180, 42.9630),
     ('Ottawa Hills', -85.6130, 42.9400), ('Breton Village', -85.6045, 42.9265), ('Reeds Lake', -85.5960, 42.9455),
     ('West Side', -85.6795, 42.9705), ('John Ball Zoo', -85.7040, 42.9630), ('Roosevelt Park', -85.6835, 42.9390),
     ('Garfield Park', -85.6560, 42.9265), ('Alger Heights', -85.6345, 42.9095), ('Millennium Park', -85.7250, 42.9400),
@@ -459,10 +459,135 @@ def mapfile():
     print(f'map: {len(water)} waters, {len(parks)} parks, {len(roads)} lines, {len(places)} places', file=sys.stderr)
 
 
+NAIP = 'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage'
+GREEN_STEP = 16
+
+
+def green():
+    """
+    How green the ground is, from the USGS aerial photograph (NAIP, public domain), in 16 m cells, written into each
+    tile as `green` (the share of the cell the photo shows as grass or leaf, 0-100): the tiles lay turf where it is
+    green and paving where it is not, as downtown does from its own photograph.
+    """
+    import io, urllib.parse
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    index = json.load(open(os.path.join(OUT, 'index.json')))
+    R = 6378137.0
+    merc = lambda lon, lat: (math.radians(lon) * R, math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)) * R)
+    path = os.path.join(CACHE, 'metro', 'aerial.png')
+    PIXEL = 4.0  # mercator metres a pixel: about 3 m on the ground here
+    x0, y1 = merc(WEST, NORTH)
+    x1, y0 = merc(EAST, SOUTH)
+    W, H = int((x1 - x0) / PIXEL), int((y1 - y0) / PIXEL)
+    if not os.path.exists(path):
+        mosaic = Image.new('RGB', (W, H))
+        nx, ny = math.ceil(W / 3800), math.ceil(H / 3800)
+        for ty in range(ny):
+            for tx in range(nx):
+                px0, px1, py0, py1 = tx * W // nx, (tx + 1) * W // nx, ty * H // ny, (ty + 1) * H // ny
+                bbox = (x0 + px0 * PIXEL, y1 - py1 * PIXEL, x0 + px1 * PIXEL, y1 - py0 * PIXEL)
+                q = urllib.parse.urlencode({'bbox': ','.join(map(str, bbox)), 'bboxSR': 3857, 'imageSR': 3857, 'size': f'{px1 - px0},{py1 - py0}', 'format': 'png', 'f': 'image'})
+                for k in range(4):
+                    try:
+                        data = urllib.request.urlopen(urllib.request.Request(f'{NAIP}?{q}', headers={'User-Agent': 'city-aerial'}), timeout=300).read()
+                        break
+                    except Exception:
+                        if k == 3:
+                            raise
+                        time.sleep(5)
+                mosaic.paste(Image.open(io.BytesIO(data)).convert('RGB'), (px0, py0))
+                print(f'aerial {tx},{ty} of {nx}x{ny}', file=sys.stderr, flush=True)
+        mosaic.save(path)
+    img = np.asarray(Image.open(path).convert('RGB'), dtype=np.float32)
+    r, g, b = img[..., 0], img[..., 1], img[..., 2]
+    exg = (2 * g - r - b) / (r + g + b + 1)
+    leafy = (exg > 0.04).astype(np.float32)
+    T, step = index['tile'], GREEN_STEP
+    n = int(T / step)
+    count = 0
+    for t in index['tiles']:
+        i, j = t['i'], t['j']
+        name = os.path.join(OUT, f't{i}_{j}.json')
+        if not os.path.exists(name):
+            continue
+        bx0, bz0 = index['x0'] + i * T, index['z0'] + j * T
+        # Each cell's middle in local metres, to lon/lat, to the photo's pixel; the share of leafy pixels round it.
+        xs = bx0 + (np.arange(n) + 0.5) * step
+        zs = bz0 + (np.arange(n) + 0.5) * step
+        lon = LON0 + xs / KX
+        lat = LAT0 - zs / KZ
+        mx = np.radians(lon) * R
+        my = np.log(np.tan(np.pi / 4 + np.radians(lat) / 2)) * R
+        px = ((mx - x0) / PIXEL).astype(int)
+        py = ((y1 - my) / PIXEL).astype(int)
+        half = int(step / 2 / PIXEL * 1.37) + 1
+        rows = []
+        for yy in py:
+            row = []
+            for xx in px:
+                a0, a1, c0, c1 = max(0, yy - half), min(H, yy + half), max(0, xx - half), min(W, xx + half)
+                row.append(int(round(100 * float(leafy[a0:a1, c0:c1].mean()))) if a1 > a0 and c1 > c0 else 0)
+            rows.append(row)
+        d = json.load(open(name))
+        d['green'] = {'step': step, 'x0': round(bx0, 2), 'z0': round(bz0, 2), 'cols': n, 'rows': n, 'green': rows}
+        write(name, d)
+        count += 1
+    print(f'green: {count} tiles', file=sys.stderr)
+
+
+SIGNED = {
+    'drink': ('bar', 'pub', 'lounge', 'brewery', 'tavern', 'nightclub', 'winery', 'distillery', 'cocktail', 'beer', 'wine_bar'),
+    'food': ('restaurant', 'eatery', 'pizza', 'bakery', 'cafe', 'coffee', 'diner', 'juice', 'ice_cream', 'deli', 'creperie', 'tea', 'dessert', 'donut', 'bagel', 'food_truck'),
+    'venue': ('music_venue', 'theater', 'theatre', 'cinema', 'gallery', 'museum', 'event_venue', 'comedy'),
+    'shop': ('store', 'shop', 'boutique', 'market', 'books', 'records', 'pharmacy', 'grocery', 'florist'),
+    'service': ('barber', 'salon', 'tattoo', 'piercing', 'beauty', 'nail'),
+}
+UNSIGNED = ('ATM', 'Redbox', 'UPS ', 'Bitcoin', 'MoneyGram', 'Western Union', 'Amazon Locker', 'Coinstar')
+
+
+def places():
+    """
+    The businesses with a sign over their door (Overture's places: bars, restaurants, cafes, shops, venues, barbers),
+    written into each tile as `places`: [name, x, z, kind], kind one of drink, food, venue, shop, service.
+    """
+    rows = read('places', 'place', ['names', 'basic_category', 'confidence', 'operating_status'])
+    index = json.load(open(os.path.join(OUT, 'index.json')))
+    T = index['tile']
+    by = {}
+    for r in rows:
+        name = (r.get('names') or {}).get('primary')
+        cat = r.get('basic_category') or ''
+        if not name or (r.get('confidence') or 0) < 0.8 or r.get('operating_status') in ('permanently_closed', 'temporarily_closed'):
+            continue
+        if any(u in name for u in UNSIGNED) or len(name) > 34:
+            continue
+        kind = next((k for k, words in SIGNED.items() if any(w in cat for w in words)), None)
+        if not kind:
+            continue
+        g = to_m(shapely.from_wkb(r['geometry']))
+        i, j = int(math.floor((g.x - index['x0']) / T)), int(math.floor((g.y - index['z0']) / T))
+        by.setdefault((i, j), []).append([name, round(g.x, 1), round(g.y, 1), kind])
+    n = 0
+    for t in index['tiles']:
+        name = os.path.join(OUT, f"t{t['i']}_{t['j']}.json")
+        if not os.path.exists(name):
+            continue
+        d = json.load(open(name))
+        d['places'] = by.get((t['i'], t['j']), [])
+        n += len(d['places'])
+        write(name, d)
+    print(f'places: {n} signed businesses in the tiles', file=sys.stderr)
+
+
 if __name__ == '__main__':
     if sys.argv[1:] == ['far']:
         far()
     elif sys.argv[1:] == ['map']:
         mapfile()
+    elif sys.argv[1:] == ['green']:
+        green()
+    elif sys.argv[1:] == ['places']:
+        places()
     else:
-        main(), far(), mapfile()
+        main(), far(), mapfile(), green(), places()

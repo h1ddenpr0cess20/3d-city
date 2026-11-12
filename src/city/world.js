@@ -1,5 +1,6 @@
 import { Builder } from './builder.js';
-import { building } from './buildings.js';
+import { building, footOf } from './buildings.js';
+import { shopfronts, signs } from './storefronts.js';
 import { dress, drape, groundRoads, lay, skirt } from './ground.js';
 import { Terrain } from './terrain.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
@@ -81,6 +82,7 @@ function streetward(roads) {
  * as well as in the page.
  */
 export function buildCity(data, { tile = null, alone = true, outer = null } = {}) {
+  let boards = [];
   // A tile of the greater city is drawn in bigger pieces than downtown: fewer meshes, as several are shown at once.
   const builder = new Builder(tile ? { chunk: 1000 } : {});
   // Downtown, or a tile of the greater city round it (`tile`: its `box`, the river's `level` and `surface`, and the
@@ -175,13 +177,15 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     }
   }
 
-  // The buildings.
+  // The buildings; in a tile, those with a shop, a bar or a restaurant in them dressed as a main street's, with signs.
   const front = streetward(data.roads);
+  if (tile && data.places) boards = shopfronts(data.buildings, data.places, data.roads);
   data.buildings.forEach((b, i) => {
     if (b.id === STAGE_ID) return;
     const [x, z] = b.rings[0][0];
     building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor: data.roofs?.[b.id], front: inHeritageHill(x, z) ? front(b.rings[0]) : null }, i);
   });
+  if (boards.length) signs(builder, terrain, boards, tile.key, (b) => footOf(terrain, b));
 
   // The places that are more than a footprint: Rosa Parks Circle, the art museum's porch, the planetarium, the Calder.
   if (!tile) {
@@ -217,7 +221,9 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     wall(x0, z0, x1, z0); wall(x1, z0, x1, z1); wall(x1, z1, x0, z1); wall(x0, z1, x0, z0);
   }
 
-  return { builder, terrain, bridges, bounds: { x0, x1, z0, z1 } };
+  // What the tile's sign atlas is to say: each board's name, kind and slot.
+  const signed = boards.map(({ name, kind, slot, used }) => ({ name, kind, slot, used }));
+  return { builder, terrain, bridges, bounds: { x0, x1, z0, z1 }, signs: signed };
 }
 
 /** How far past a tile's `box` its streets, paths and buildings reach, in whole 8 m cells (at most 1.2 km). */
@@ -238,6 +244,8 @@ const WOODED = { forest: 0.85, wood: 0.85, park: 0.32, cemetery: 0.3, golf_cours
  * format scripts/trees.py writes: [x, z, height, crown radius, conifer?, r, g, b].
  */
 function scatterTrees(terrain, data, built, hole, [ax0, az0, ax1, az1]) {
+  const g = data.green;
+  const greenAt = g ? (x, z) => (g.green[Math.max(0, Math.min(g.rows - 1, Math.floor((z - g.z0) / g.step)))]?.[Math.max(0, Math.min(g.cols - 1, Math.floor((x - g.x0) / g.step)))] ?? 0) / 100 : null;
   const step = 16, out = [];
   const patches = [...data.landuse, ...data.land].filter((l) => l.rings && WOODED[l.class ?? l.subtype] !== undefined).map((l) => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -255,6 +263,8 @@ function scatterTrees(terrain, data, built, hole, [ax0, az0, ax1, az1]) {
       const density = built(px, pz);
       // The yards of a neighbourhood of houses are full of trees; downtown and the industrial parks are not.
       if (p === null) p = density > 0.02 && density < 0.2 ? 0.22 : density >= 0.2 ? 0.04 : 0.08;
+      // The aerial photo, where it is to hand: few trees where it shows paving, more where it shows green.
+      if (greenAt) { const g = greenAt(px, pz); p = g < 0.2 ? p * 0.15 : g > 0.6 ? Math.max(p, 0.26) : p; }
       if (unit(`${seed}t`) > p) continue;
       if (terrain.heightAt(px, pz) < terrain.waterLevel + 0.5 || water.some((w) => inside(w.rings, px, pz))) continue;
       const conifer = unit(`${seed}c`) < 0.18 ? 1 : 0;

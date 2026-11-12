@@ -33,8 +33,8 @@ export function buildTile(data, i, j, shared) {
   const box = tileBox(shared.index, i, j);
   const city = buildCity({
     elevation: shared.elevation, water: data.water, landuse: data.landuse, land: data.land,
-    infrastructure: data.infrastructure, roads: data.roads, buildings: data.buildings,
-  }, { tile: { box, level: shared.level, surface: shared.surface, hole: shared.hole }, alone: false });
+    infrastructure: data.infrastructure, roads: data.roads, buildings: data.buildings, green: data.green, places: data.places,
+  }, { tile: { box, key: `${i},${j}`, level: shared.level, surface: shared.surface, hole: shared.hole }, alone: false });
   const solid = Float32Array.from(city.builder.solid);
   // How far the solid things reach past the tile (a building or a road whose middle is in it): the physics' patch.
   let x0 = box[0], z0 = box[1], x1 = box[2], z1 = box[3];
@@ -48,6 +48,7 @@ export function buildTile(data, i, j, shared) {
     i, j, box, reach: [x0, z0, x1, z1],
     parts: city.builder.finish(), solid, trunks: city.builder.trunks,
     trees: [...(city.builder.fullTrees ?? new Map())], names,
+    signs: city.signs,
     // The ground's heights, for putting the ball down and pointing the camera.
     ground: { box, x0: city.terrain.x0, z0: city.terrain.z0, cell: city.terrain.cell, nx: city.terrain.nx, nz: city.terrain.nz, h: city.terrain.h },
   };

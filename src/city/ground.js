@@ -183,6 +183,24 @@ function curb(builder, terrain, { left, right, raised }, material, color, tile =
   }
 }
 
+/**
+ * The streets paved in brick: those the map says are laid in paving stones or setts (most of their length) - Cherry
+ * Street in East Hills, Ionia Avenue in Heartside, Monroe Center, the side streets by them - and Wealthy Street
+ * through Eastown, from Fuller Avenue past Lake Drive to Plymouth Avenue, more of it than the map knows of.
+ */
+const STONE = new Set(['paving_stones', 'sett', 'brick', 'bricks', 'cobblestone', 'unhewn_cobblestone']);
+const BRICK = [{ name: /^Monroe Center/ }, { name: /^Wealthy Street Southeast/, x: [2310, 3513] }];
+export const paved = (road) => {
+  const laid = Array.isArray(road.surface) ? road.surface.reduce((sum, s) => sum + (STONE.has(s.value) ? (s.between ? s.between[1] - s.between[0] : 1) : 0), 0) : 0;
+  if (laid >= 0.5) return true;
+  return BRICK.some(({ name, x }) => {
+    if (!name.test(road.name ?? '')) return false;
+    if (!x) return true;
+    const mid = road.line.reduce((sum, p) => sum + p[0], 0) / road.line.length;
+    return mid > x[0] && mid < x[1];
+  });
+};
+
 /** A builder that keeps nothing: for working out where a strip would lie without drawing it. */
 const GHOST = { quad() {}, tri() {}, collide() {} };
 
@@ -241,8 +259,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
       continue;
     }
     const tone = road.class === 'service' || road.class === 'unknown' ? [0.85, 0.85, 0.88] : road.class === 'motorway' || road.class === 'trunk' ? [0.78, 0.78, 0.8] : [1, 1, 1];
-    // Monroe Center is paved in red brick, as it was laid when it was a pedestrian mall.
-    const brick = /^Monroe Center/.test(road.name ?? '');
+    const brick = paved(road);
     // Where streets cross, the more important is laid over the lesser (6 cm, which the depth buffer can tell apart), so a
     // junction is one surface and not two that flicker through each other.
     const minor = brick || road.class === 'service' || road.class === 'unknown';
@@ -415,9 +432,9 @@ function junctions(builder, terrain, roads, decks, sky) {
   }
   for (const { x, z, roads: here, up } of nodes.values()) {
     if (here.length < 2 || here.every((r) => r.ctx)) continue;
-    const major = here.find((r) => !(r.class === 'service' || r.class === 'unknown' || /^Monroe Center/.test(r.name ?? '')));
+    const major = here.find((r) => !(r.class === 'service' || r.class === 'unknown' || paved(r)));
     const top = major ?? here[0];
-    const brick = !major && here.every((r) => /^Monroe Center/.test(r.name ?? ''));
+    const brick = !major && here.every(paved);
     const radius = Math.max(...here.map(widthOf)) / 2 * 1.04;
     const lift = major ? 0.26 : 0.2, seg = 18;
     const tone = top.class === 'service' || top.class === 'unknown' ? [0.85, 0.85, 0.88] : top.class === 'motorway' || top.class === 'trunk' ? [0.78, 0.78, 0.8] : [1, 1, 1];

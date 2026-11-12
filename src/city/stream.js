@@ -5,7 +5,8 @@
  * tile until it is built.
  */
 import { metroShared, tileBox } from './metro.js';
-import { cityGroup, cityWorld, chooseLods } from './scene.js';
+import { cityGroup, cityWorld, chooseLods, dropMaterial, signMaterial } from './scene.js';
+import { paintAtlas } from './storefronts.js';
 import { fullTrees } from './trees.js';
 import { BASE, SCALE } from './config.js';
 
@@ -70,6 +71,8 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
   }
 
   function place(key, t, built) {
+    // The names on its shops' boards, painted here (a worker has no fonts to hand), before its meshes ask for them.
+    if (built.signs?.length) signMaterial(GFX, key, paintAtlas(built.signs));
     const group = cityGroup(GFX, built.parts, bounds, painted, { cells: new Map(built.trees), make: fullTrees });
     scene.add(group);
     const world = cityWorld(World, built.solid, bounds, built.trunks, built.reach);
@@ -86,6 +89,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     if (t?.state !== 'built') return;
     scene.remove(t.group);
     t.group.traverse((m) => m.geometry?.dispose());
+    dropMaterial(`sign:${key}`);
     worlds.remove(t.world);
     const b = backdrops.get(key);
     if (b) b.visible = true;

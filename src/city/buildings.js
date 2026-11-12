@@ -1,3 +1,4 @@
+import { storefrontLook } from './storefronts.js';
 import { areaOf, boundingRectangle, inside, open, triangulate, unit } from './geometry.js';
 import { linear } from './builder.js';
 import { CORE, LOOKS, coreLook } from './looks.js';
@@ -89,6 +90,13 @@ export function styleOf(b, h, area) {
 
 const pick = (list, seed) => linear(list[Math.floor(unit(seed) * list.length) % list.length]);
 
+/** The height a building stands from: its lowest corner, a little lower on a slope, so nothing hangs in the air. */
+export function footOf(terrain, b) {
+  let low = Infinity, high = -Infinity;
+  for (const [x, z] of open(b.rings[0])) { const y = terrain.heightAt(x, z); low = Math.min(low, y); high = Math.max(high, y); }
+  return low - Math.min(0.5, (high - low) * 0.5) - (high - low > 0.6 ? 0.4 : 0);
+}
+
 /** Puts a building into `builder`, standing on `terrain`. */
 export function building(builder, terrain, b, index) {
   const outer = open(b.rings[0]);
@@ -97,12 +105,9 @@ export function building(builder, terrain, b, index) {
   const area = areaOf(b.rings[0]);
   // A height the list of the city's tallest buildings gives, for those built since the lidar flew (or that it missed).
   const named = LOOKS[b.id] ?? LOOKS[b.name];
-  const h = named?.height ?? heightOf(b);
-
-  // The ground under it: the lowest corner, so nothing hangs in the air on a slope.
-  let low = Infinity, high = -Infinity;
-  for (const [x, z] of outer) { const y = terrain.heightAt(x, z); low = Math.min(low, y); high = Math.max(high, y); }
-  const foot = low - Math.min(0.5, (high - low) * 0.5) - (high - low > 0.6 ? 0.4 : 0);
+  // A shop on a main street stands at least a storey and a parapet tall, for its windows and its sign.
+  const h = named?.height ?? (b.storefront ? Math.max(5.8, heightOf(b)) : heightOf(b));
+  const foot = footOf(terrain, b);
   const bottom = b.min ? foot + b.min : foot;
   // A roof on posts (a filling station's canopy, a carport, a drive-through): open beneath, so the road under it goes on.
   if (!named && (b.class === 'roof' || b.class === 'carport') && !b.measured?.parts) { canopy(builder, b.rings, foot, Math.max(4.4, Math.min(h, 7)), seed); return; }
@@ -112,7 +117,8 @@ export function building(builder, terrain, b, index) {
   // The important buildings look as their photographs say; the rest of downtown as its kind of building does there.
   const [cx, cz] = outer[0];
   const core = Math.hypot(cx - CORE.centre[0], cz - CORE.centre[1]) < CORE.radius;
-  const look = named ?? (core ? coreLook(b, h, b.id ?? seed) : null);
+  const front = !named && b.storefront && style.roof !== 'hip' && area < 3000 ? storefrontLook(b.id ?? seed) : null;
+  const look = named ?? front ?? (core ? coreLook(b, h, b.id ?? seed) : null);
   if (look) style = { ...style, wall: look.wall, plain: undefined, base: look.base ?? null, tint: look.tint, cornice: look.cornice, glass: look.glass, penthouse: look.penthouse, roof: 'flat' };
   else if (style.wall && !['house', 'garage'].includes(style.wall) && h >= 7) style = { ...style, cornice: { h: 0.5, d: 0.25, tint: '#bdb8b0' } };
 

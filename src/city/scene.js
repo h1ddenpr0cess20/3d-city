@@ -8,8 +8,8 @@ export function materialFor(GFX, name, cache, painted) {
   if (cache.has(name)) return cache.get(name);
   let m;
   if (name.startsWith('prop:')) {
-    const glow = name === 'prop:glow';
-    m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: glow ? 0.4 : 0.5, metalness: glow ? 0 : name === 'prop:steel' ? 0.55 : 0.6, ...(glow ? { emissive: new GFX.Color('#ffd890'), emissiveIntensity: 0.9 } : {}) });
+    const glow = name === 'prop:glow', matte = name === 'prop:cloth' || name === 'prop:board';
+    m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: glow ? 0.4 : matte ? 0.88 : 0.5, metalness: glow || matte ? 0 : name === 'prop:steel' ? 0.55 : 0.6, ...(glow ? { emissive: new GFX.Color('#ffd890'), emissiveIntensity: 0.9 } : {}) });
   } else if (name.startsWith('tree:')) {
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: name === 'tree:bark' ? 0.95 : 0.82, metalness: 0 });
   } else if (name === 'water') {
@@ -32,6 +32,26 @@ export function materialFor(GFX, name, cache, painted) {
 }
 
 const MATERIALS = new Map();
+
+/**
+ * A tile's sign atlas as the material `sign:<key>` (the names its boards show, painted on the page), made before
+ * its meshes are; and let go of with the tile.
+ */
+export function signMaterial(GFX, key, canvas) {
+  const map = new GFX.CanvasTexture(canvas);
+  map.colorSpace = GFX.SRGBColorSpace;
+  map.anisotropy = 8;
+  const m = new GFX.MeshStandardMaterial({ name: `sign:${key}`, map, vertexColors: true, roughness: 0.55, metalness: 0 });
+  MATERIALS.set(`sign:${key}`, m);
+  return m;
+}
+export function dropMaterial(name) {
+  const m = MATERIALS.get(name);
+  if (!m) return;
+  MATERIALS.delete(name);
+  m.map?.dispose?.();
+  m.dispose?.();
+}
 
 /**
  * The city as meshes in a group in the engine's tiles: one mesh for each

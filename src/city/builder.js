@@ -1,6 +1,25 @@
 import { SURFACES } from 'madness-engine/textures/town/surfaces';
 import { CHUNK } from './config.js';
 
+/** Things drawn at a few levels of detail, or only when near, gather in smaller cells so the choice can follow the camera. */
+export const CELL = 160;
+
+/** A growing list of floats kept packed (32 bits each), not as boxed numbers: a city is tens of millions of them. */
+class Floats {
+  constructor() { this.data = new Float32Array(4096); this.length = 0; }
+  push(...values) {
+    if (this.length + values.length > this.data.length) {
+      const bigger = new Float32Array(Math.max(this.data.length * 2, this.length + values.length));
+      bigger.set(this.data.subarray(0, this.length));
+      this.data = bigger;
+    }
+    for (let i = 0; i < values.length; i++) this.data[this.length + i] = values[i];
+    this.length += values.length;
+  }
+  [Symbol.iterator]() { return this.data.subarray(0, this.length)[Symbol.iterator](); }
+  array() { return this.data.slice(0, this.length); }
+}
+
 /**
  * Where the city's triangles are gathered before they become meshes: per
  * material and per chunk of the city, so a mesh is one material over a
@@ -16,10 +35,12 @@ export class Builder {
     this.trunks = [];
   }
 
-  part(material, x, z) {
-    const key = `${material}|${Math.floor(x / CHUNK)}|${Math.floor(z / CHUNK)}`;
+  /** The part for `material` where (x, z) is; with a `lod` ('hi', 'lo' or 'near') it is one of the small cells that scene.js shows or hides by distance. */
+  part(material, x, z, lod = null) {
+    const size = lod ? CELL : CHUNK, i = Math.floor(x / size), j = Math.floor(z / size);
+    const key = `${material}|${i}|${j}|${lod ?? ''}`;
     let p = this.parts.get(key);
-    if (!p) { p = { material, pos: [], nor: [], uv: [], col: [] }; this.parts.set(key, p); }
+    if (!p) { p = { material, lod, x: (i + 0.5) * size, z: (j + 0.5) * size, pos: new Floats(), nor: new Floats(), uv: new Floats(), col: new Floats() }; this.parts.set(key, p); }
     return p;
   }
 
@@ -47,8 +68,8 @@ export class Builder {
   }
 
   /** A copy of a template's `part` (triangles, y up) stood at (x, y, z), turned by `yaw` and stretched `sx` across and `sy` up, its colours multiplied by `tint`. */
-  stamp(material, part, x, y, z, yaw, sx, sy, tint = null) {
-    const p = this.part(material, x, z);
+  stamp(material, part, x, y, z, yaw, sx, sy, tint = null, lod = null) {
+    const p = this.part(material, x, z, lod);
     const c = Math.cos(yaw), s = Math.sin(yaw);
     for (let i = 0; i < part.count; i++) {
       const px = part.pos[i * 3] * sx, py = part.pos[i * 3 + 1] * sy, pz = part.pos[i * 3 + 2] * sx;
@@ -74,8 +95,8 @@ export class Builder {
   /** Typed arrays for every part: [{ material, pos, nor, uv, col, cx, cz }]. */
   finish() {
     return [...this.parts.values()].map((p) => ({
-      material: p.material, count: p.pos.length / 3,
-      pos: Float32Array.from(p.pos), nor: Float32Array.from(p.nor), uv: Float32Array.from(p.uv), col: Float32Array.from(p.col),
+      material: p.material, lod: p.lod, x: p.x, z: p.z, count: p.pos.length / 3,
+      pos: p.pos.array(), nor: p.nor.array(), uv: p.uv.array(), col: p.col.array(),
     }));
   }
 }

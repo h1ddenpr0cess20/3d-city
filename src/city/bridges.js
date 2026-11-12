@@ -1,0 +1,168 @@
+import { sampleLine } from './geometry.js';
+
+export const WALKS = new Set(['footway', 'path', 'cycleway', 'steps', 'pedestrian', 'bridleway']);
+
+/**
+ * How the bridges stand. The map says which stretches of a road are a bridge (`is_bridge`, as fractions of its
+ * length) and at what level; it does not say how high. So each bridge's deck is worked out here: it rides
+ * between its two banks, and wherever it passes over another road, a railway or a path it is raised to clear
+ * it, rising to that height and coming down again at the grade of a road, along the approaches too.
+ */
+
+/** The steepest a road climbs onto a bridge: rise per metre. */
+const GRADE = 0.065;
+/** The clearance under a bridge, in metres: over a street, and over a path. */
+const OVER_ROAD = 5.6, OVER_WALK = 3.6;
+
+/**
+ * The skywalks: the walkways held up between buildings, named so or running into them. They stay at one height
+ * above the street, in an enclosed tube, and are no ramp for the ball.
+ */
+export function skywalks(roads, within) {
+  const out = new Set();
+  for (const r of roads) {
+    if (!WALKS.has(r.class) || r.subclass === 'sidewalk' || r.subclass === 'crosswalk' || !rangesOf(r).length) continue;
+    if (/sky/i.test(r.name ?? '') || sampleLine(r.line, 4).some(([x, z]) => within(x, z, 0))) out.add(r);
+  }
+  return out;
+}
+
+/** The stretches of `road`, as fractions of its length, that carry `flag` (a bridge, a tunnel). */
+export const rangesOf = (road, flag = 'is_bridge') => (Array.isArray(road.flags) ? road.flags.filter((f) => f.values?.includes(flag)).map((f) => f.between ?? [0, 1]) : []);
+const within = (ranges, t, margin = 0) => ranges.some(([a, b]) => t >= a + margin && t <= b - margin);
+
+/** The level a road is at a fraction `t` of the way along: 0 on the ground, 1 on a bridge over it, -1 in a tunnel. */
+export function levelAt(road, t) {
+  let v = 0;
+  if (Array.isArray(road.level)) for (const r of road.level) if (!r.between || (t >= r.between[0] && t <= r.between[1])) v = Math.max(v, r.value);
+  return v;
+}
+
+const measure = (line) => {
+  const cum = [0];
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  return { cum, total: cum[cum.length - 1] };
+};
+
+/** Where segment a-b crosses segment c-d, as how far along each (0 to 1), or null. */
+function cross(ax, az, bx, bz, cx, cz, dx, dz) {
+  const rx = bx - ax, rz = bz - az, sx = dx - cx, sz = dz - cz, den = rx * sz - rz * sx;
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((cx - ax) * sz - (cz - az) * sx) / den, u = ((cx - ax) * rz - (cz - az) * rx) / den;
+  return t < 0 || t > 1 || u < 0 || u > 1 ? null : [t, u];
+}
+
+/**
+ * The deck of every road that has a bridge: a Map from the road to { pts, s, y, ground, open }, where for each
+ * point (every 5 m along it) `y` is the height the road runs at, `ground` the terrain beneath, and `open`
+ * whether there is a way through under it (over a street or the river), so nothing may wall it in.
+ */
+export function profiles(roads, terrain, skip = new Set()) {
+  const info = roads.map((r) => measure(r.line));
+  // Every segment of every road, by 64 m cell, to find what a bridge crosses.
+  const CELL = 64, grid = new Map();
+  roads.forEach((r, qi) => {
+    if (r.subtype === 'water' || skip.has(r)) return;
+    for (let k = 0; k + 1 < r.line.length; k++) {
+      const [ax, az] = r.line[k], [bx, bz] = r.line[k + 1];
+      for (let gz = Math.floor(Math.min(az, bz) / CELL); gz <= Math.floor(Math.max(az, bz) / CELL); gz++) for (let gx = Math.floor(Math.min(ax, bx) / CELL); gx <= Math.floor(Math.max(ax, bx) / CELL); gx++) {
+        const key = `${gx},${gz}`;
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(qi * 4096 + k);
+      }
+    }
+  });
+  const bridged = [];
+  roads.forEach((r, i) => { if (r.subtype === 'road' && r.line.length > 1 && !skip.has(r) && rangesOf(r).length) bridged.push(i); });
+  // The lowest first, so what a bridge crosses is already at its height when it is asked.
+  const top = (i) => Math.max(0, ...(Array.isArray(roads[i].level) ? roads[i].level.map((l) => l.value) : [0]));
+  bridged.sort((a, b) => top(a) - top(b));
+
+  const out = new Map();
+  const wet = (x, z) => terrain.waterLevel !== null && terrain.heightAt(x, z) < terrain.waterLevel + 0.6;
+  for (const ri of bridged) {
+    const road = roads[ri], { cum, total } = info[ri], ranges = rangesOf(road);
+    const crossings = [];
+    for (let k = 0; k + 1 < road.line.length; k++) {
+      const [ax, az] = road.line[k], [bx, bz] = road.line[k + 1], seen = new Set();
+      for (let gz = Math.floor(Math.min(az, bz) / CELL); gz <= Math.floor(Math.max(az, bz) / CELL); gz++) for (let gx = Math.floor(Math.min(ax, bx) / CELL); gx <= Math.floor(Math.max(ax, bx) / CELL); gx++) {
+        for (const code of grid.get(`${gx},${gz}`) ?? []) {
+          if (seen.has(code)) continue;
+          seen.add(code);
+          const qi = Math.floor(code / 4096), qk = code % 4096;
+          if (qi === ri) continue;
+          const q = roads[qi], [cx, cz] = q.line[qk], [dx, dz] = q.line[qk + 1];
+          const h = cross(ax, az, bx, bz, cx, cz, dx, dz);
+          if (!h) continue;
+          const s = cum[k] + h[0] * (cum[k + 1] - cum[k]), qs = info[qi].cum[qk] + h[1] * (info[qi].cum[qk + 1] - info[qi].cum[qk]);
+          const t = s / total, qt = qs / info[qi].total;
+          // On the span itself, not at an end of it, and not where the other road simply begins or ends at this one.
+          if (!within(ranges, t, 4 / total) || qs < 3 || qs > info[qi].total - 3 || s < 3 || s > total - 3) continue;
+          if (within(rangesOf(q, 'is_tunnel'), qt)) continue;
+          if (within(rangesOf(q), qt) && levelAt(q, qt) >= levelAt(road, t)) continue;
+          const x = ax + (bx - ax) * h[0], z = az + (bz - az) * h[0];
+          const below = out.get(q);
+          let yq = terrain.heightAt(x, z) + 0.3;
+          if (below) yq = below.y[Math.min(below.y.length - 1, Math.round(qs / (below.total / (below.y.length - 1))))];
+          crossings.push({ s, y: yq + (WALKS.has(q.class) ? OVER_WALK : OVER_ROAD) });
+        }
+      }
+    }
+    const pts = sampleLine(road.line, 5), n = pts.length;
+    const s = new Float64Array(n);
+    for (let i = 1; i < n; i++) s[i] = s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    const sTotal = s[n - 1] || 1;
+    const ground = pts.map(([x, z]) => terrain.heightAt(x, z));
+    // Each span rides between its banks (where the land was before the river was cut), never under the ground.
+    const base = ground.slice();
+    for (const [a, b] of ranges) {
+      if ((b - a) * total < 6) continue;
+      let ia = 0, ib = n - 1;
+      while (ia < n - 1 && s[ia] / sTotal < a) ia++;
+      while (ib > 0 && s[ib] / sTotal > b) ib--;
+      if (ib <= ia) continue;
+      const bank = (i) => Math.max(terrain.rawAt(pts[i][0], pts[i][1]), ground[i]) + 0.3;
+      const ya = bank(ia), yb = bank(ib);
+      for (let i = ia; i <= ib; i++) base[i] = Math.max(ya + (yb - ya) * ((s[i] - s[ia]) / (s[ib] - s[ia] || 1)), ground[i] + 0.2);
+    }
+    const y = new Float64Array(n), open = new Array(n).fill(false);
+    for (let i = 0; i < n; i++) {
+      let h = base[i];
+      for (const c of crossings) {
+        const d = Math.abs(s[i] - c.s);
+        h = Math.max(h, c.y - GRADE * d);
+        if (d < 18) open[i] = true;
+      }
+      y[i] = h;
+      if (wet(pts[i][0], pts[i][1])) open[i] = true;
+    }
+    out.set(road, { pts, s, y, ground, open, total: sTotal });
+  }
+  // A pavement on a bridge keeps level with the road beside it.
+  const decks = new Map();
+  for (const [road, p] of out) {
+    if (WALKS.has(road.class)) continue;
+    p.pts.forEach(([x, z], i) => { if (p.y[i] - p.ground[i] > 0.25) { const k = `${Math.floor(x / 12)},${Math.floor(z / 12)}`; if (!decks.has(k)) decks.set(k, []); decks.get(k).push([x, z, p.y[i]]); } });
+  }
+  for (const [road, p] of out) {
+    if (!WALKS.has(road.class)) continue;
+    const mine = rangesOf(road);
+    p.pts.forEach(([x, z], i) => {
+      // Only along its own span, and only beside a deck at about its own height: not under one that crosses over it.
+      if (!within(mine, p.s[i] / p.total)) return;
+      let best = null;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (const q of decks.get(`${Math.floor(x / 12) + dx},${Math.floor(z / 12) + dz}`) ?? []) {
+        const d = Math.hypot(q[0] - x, q[1] - z);
+        if (d < 12 && (!best || d < best.d)) best = { d, y: q[2] };
+      }
+      if (best && best.y > p.y[i] && best.y - p.y[i] < 3) p.y[i] = best.y;
+    });
+  }
+  // Nothing steps up: where a deck starts higher than the road before it, the road climbs to it at road grade.
+  for (const p of out.values()) {
+    const step = GRADE * 5;
+    for (let i = 1; i < p.y.length; i++) p.y[i] = Math.max(p.y[i], p.y[i - 1] - step);
+    for (let i = p.y.length - 2; i >= 0; i--) p.y[i] = Math.max(p.y[i], p.y[i + 1] - step);
+  }
+  return out;
+}

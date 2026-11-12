@@ -131,3 +131,34 @@ export function unit(seed) {
   h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13;
   return ((h >>> 0) % 100000) / 100000;
 }
+
+/** The points of a line with none further apart than `most`. */
+export function sampleLine(line, most = 5) {
+  const out = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const [ax, az] = line[i - 1], [bx, bz] = line[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / most));
+    for (let k = 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+  }
+  return out;
+}
+
+/** A spatial index of the buildings, to ask whether a point is inside one. */
+export function buildingIndex(buildings, cell = 32) {
+  const grid = new Map();
+  buildings.forEach((b, i) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of b.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    for (let gz = Math.floor(z0 / cell); gz <= Math.floor(z1 / cell); gz++) for (let gx = Math.floor(x0 / cell); gx <= Math.floor(x1 / cell); gx++) {
+      const k = `${gx},${gz}`;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(i);
+    }
+  });
+  return (x, z, margin = 0) => {
+    for (const dz of [0, margin, -margin]) for (const dx of [0, margin, -margin]) {
+      for (const i of grid.get(`${Math.floor((x + dx) / cell)},${Math.floor((z + dz) / cell)}`) ?? []) if (inside(buildings[i].rings, x + dx, z + dz)) return true;
+    }
+    return false;
+  };
+}

@@ -2,7 +2,8 @@ import { Builder } from './builder.js';
 import { building } from './buildings.js';
 import { dress, drape, lay, skirt } from './ground.js';
 import { Terrain } from './terrain.js';
-import { areaOf } from './geometry.js';
+import { areaOf, buildingIndex } from './geometry.js';
+import { skywalks } from './bridges.js';
 import { plant } from './trees.js';
 import { lamps } from './furniture.js';
 
@@ -67,10 +68,10 @@ export function buildCity(data) {
   const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
   for (const l of layers) {
     const [material, color] = LAND[l.subtype] ?? LAND[l.class] ?? [];
-    if (material) drape(builder, terrain, material, l.rings, { lift: 0.03, tile: material === 'ground:turf' ? 1.5 : material === 'ground:pavers' ? 1.6 : 2, color, most: 12 });
+    if (material) drape(builder, terrain, material, l.rings, { lift: 0.04, tile: material === 'ground:turf' ? 1.5 : material === 'ground:pavers' ? 1.6 : 2, color, most: 12 });
   }
   for (const p of data.infrastructure) {
-    if (p.rings && p.subtype === 'transit' && p.class === 'parking') drape(builder, terrain, 'road:lot', p.rings, { lift: 0.05, tile: 2, color: [1, 1, 1], most: 12 });
+    if (p.rings && p.subtype === 'transit' && p.class === 'parking') drape(builder, terrain, 'road:lot', p.rings, { lift: 0.08, tile: 2, color: [1, 1, 1], most: 12 });
   }
   // Walls that hold the ground up.
   for (const w of data.infrastructure) {
@@ -81,7 +82,9 @@ export function buildCity(data) {
   }
 
   // The streets.
-  const bridges = lay(builder, terrain, data.roads);
+  // The skywalks (walkways held up between buildings) are known by running into buildings.
+  const sky = skywalks(data.roads, buildingIndex(data.buildings));
+  const bridges = lay(builder, terrain, data.roads, { sky });
   dress(builder, bridges, terrain);
 
   // The river, as a flat plane, when the engine's ocean is not the water (`flatWater`).
@@ -110,5 +113,5 @@ export function buildCity(data) {
   };
   wall(x0, z0, x1, z0); wall(x1, z0, x1, z1); wall(x1, z1, x0, z1); wall(x0, z1, x0, z0);
 
-  return { builder, terrain, bounds: { x0, x1, z0, z1 } };
+  return { builder, terrain, bridges, bounds: { x0, x1, z0, z1 } };
 }

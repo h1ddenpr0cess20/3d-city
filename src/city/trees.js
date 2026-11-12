@@ -1,4 +1,5 @@
 import { Mesher } from 'madness-engine/mesher';
+import { Builder, CELL } from './builder.js';
 import { birch, oak, pine } from 'madness-engine/flora';
 import { unit } from './geometry.js';
 
@@ -34,15 +35,29 @@ const srgbToLinear = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 
 /** The material a model's part is drawn with: bark, leaves or needles. */
 const materialOf = (name) => (name === 'needle' ? 'tree:needle' : name.startsWith('leaf') ? 'tree:leaf' : 'tree:bark');
 
+function stamp(builder, { model, variant, x, y, z, yaw, sxz, sy, tint }, hi) {
+  for (const [name, part] of Object.entries(template(model, hi, variant))) {
+    const mat = materialOf(name);
+    builder.stamp(mat, part, x, y, z, yaw, sxz, sy, mat === 'tree:bark' ? null : tint, hi ? 'hi' : 'lo');
+  }
+}
+
+/** The full-detail meshes (parts, as `Builder.finish` gives them) for the trees planted in one cell. */
+export function fullTrees(trees) {
+  const b = new Builder();
+  for (const t of trees) stamp(b, t, true);
+  return b.finish();
+}
+
 /** Plants every tree into `builder`, standing on `terrain`; the trunks go in `builder.trunks` for the ball to bump into. */
 export function plant(builder, terrain, trees, { near = null } = {}) {
+  builder.fullTrees ??= new Map();
   let planted = 0;
   for (const [x, z, h, rad, kind, r, g, b] of trees) {
     const seed = `${x},${z}`;
     const close = near ? Math.hypot(x - near[0], z - near[1]) : Infinity;
     // Tall and narrow, or in the park the photographs show birches in: a birch.
     let model = kind === 1 ? 'pine' : (h / (2 * rad) > 1.9 || (close < 90 && unit(`${seed}b`) < 0.55)) ? 'birch' : 'oak';
-    const hi = close < 240 || rad > 6.5;
     const variant = Math.floor(unit(seed) * MODEL[model].variants);
     const m = MODEL[model];
     const sxz = Math.max(rad, 1.3) / m.R, sy = Math.min(h, 30) / m.H;
@@ -52,10 +67,13 @@ export function plant(builder, terrain, trees, { near = null } = {}) {
     const lum = (r + g + b) / 3, boost = (c) => Math.max(0, lum + (c - lum) * 3.2);
     const k = (kind === 1 ? 0.62 : 0.8) * (0.82 + 0.36 * unit(`${seed}k`));
     const tint = [boost(r), boost(g), boost(b)].map((c) => Math.min(1.5, srgbToLinear(Math.min(255, c * k)) / 0.8));
-    for (const [name, part] of Object.entries(template(model, hi, variant))) {
-      const mat = materialOf(name);
-      builder.stamp(mat, part, x, y, z, yaw, sxz, sy, mat === 'tree:bark' ? null : tint);
-    }
+    // The thin tree goes in now; the full one is made when the camera first comes near its cell (see `fullTrees`).
+    const placed = { model, variant, x, y, z, yaw, sxz, sy, tint };
+    stamp(builder, placed, false);
+    const key = `${Math.floor(x / CELL)}|${Math.floor(z / CELL)}`;
+    let cell = builder.fullTrees.get(key);
+    if (!cell) builder.fullTrees.set(key, cell = []);
+    cell.push(placed);
     // A trunk the ball can bump into, where the tree is big enough to be in the way.
     if (rad >= 2.2) builder.trunks.push([x, z, 0.16 + 0.02 * h, y, y + 3.2]);
     planted++;

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildCity } from '../src/city/world.js';
-import { boundingRectangle, subdivide, triangulate } from '../src/city/geometry.js';
+import { boundingRectangle, buildingIndex, subdivide, triangulate } from '../src/city/geometry.js';
+import { profiles, skywalks } from '../src/city/bridges.js';
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../public/data/${name}.json`, import.meta.url)));
 const load = () => ({ elevation: read('elevation'), water: read('water'), landuse: read('landuse'), land: read('land'), infrastructure: read('infrastructure'), roads: read('roads'), buildings: read('buildings'), lidar: read('lidar'), trees: read('trees'), roofs: read('roofs'), green: read('green') });
@@ -47,4 +48,59 @@ test('Grand Rapids builds: the river is cut, the buildings stand, nothing is NaN
   for (const p of builder.parts.values()) for (const k of ['pos', 'nor', 'uv', 'col']) for (const v of p[k]) assert.ok(Number.isFinite(v), `${p.material} ${k}`);
   for (const v of builder.solid) assert.ok(Number.isFinite(v));
   console.log(`built in ${ms} ms: ${builder.triangles} drawn, ${builder.solid.length / 9} solid, ${builder.parts.size} parts, water ${terrain.waterLevel.toFixed(1)} m`);
+});
+
+test('every bridge clears what it crosses, and the ground it stands on is level with its approach', () => {
+  const data = load();
+  const { terrain } = buildCity(data);
+  const sky = skywalks(data.roads, buildingIndex(data.buildings));
+  const decks = profiles(data.roads, terrain, sky);
+  assert.ok(decks.size > 50, `${decks.size} bridged roads`);
+  let raised = 0, steep = 0;
+  for (const [, p] of decks) {
+    for (let i = 0; i < p.y.length; i++) {
+      assert.ok(Number.isFinite(p.y[i]) && p.y[i] >= p.ground[i] - 1e-6, 'a deck is never under the ground');
+      if (p.y[i] - p.ground[i] > 3.5) raised++;
+      if (i && Math.abs(p.y[i] - p.y[i - 1]) / 5 > 0.2 && Math.abs(p.ground[i] - p.ground[i - 1]) / 5 < 0.1) steep++;
+    }
+  }
+  assert.ok(raised > 100, `${raised} points of deck stand over something`);
+  assert.equal(steep, 0, 'no deck jumps up a step where the ground has none');
+});
+
+test('there is one Blue Bridge, and the skywalks are tubes that stay off the ground', () => {
+  const data = load();
+  const { bridges } = buildCity(data);
+  assert.equal(bridges.filter((b) => b.blue).length, 1);
+  const sky = skywalks(data.roads, buildingIndex(data.buildings));
+  assert.ok(sky.size >= 10, `${sky.size} skywalks`);
+  assert.ok([...sky].some((r) => /skywalk/i.test(r.name ?? '')));
+  for (const b of bridges) assert.ok(!sky.has(b.road), 'a skywalk is not laid as a bridge');
+});
+
+test('a ball can roll under every overpass', async () => {
+  const { createBall, placeBall, stepBall, World } = await import('madness-engine/physics');
+  const { cityWorld } = await import('../src/city/scene.js');
+  const data = load();
+  const city = buildCity(data);
+  const world = cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks);
+  const decks = profiles(data.roads, city.terrain, skywalks(data.roads, buildingIndex(data.buildings)));
+  let tried = 0, stuck = 0;
+  for (const [road, p] of decks) {
+    if (road.class === 'footway' || road.class === 'path') continue;
+    for (let i = 1; i < p.pts.length - 1; i += 6) {
+      if (p.y[i] - p.ground[i] < 3.5 || !p.open[i]) continue;
+      const [x, z] = p.pts[i], dx = p.pts[i + 1][0] - p.pts[i - 1][0], dz = p.pts[i + 1][1] - p.pts[i - 1][1], l = Math.hypot(dx, dz);
+      if (city.terrain.waterLevel !== null && city.terrain.heightAt(x, z) < city.terrain.waterLevel + 1) continue;
+      const ball = createBall();
+      placeBall(ball, (x - city.bounds.x0) / 4, city.terrain.heightAt(x, z) / 4 + 0.55, (z - city.bounds.z0) / 4);
+      for (let k = 0; k < 40; k++) stepBall(ball, world, 0, 0, 1 / 60, {});
+      const x0 = ball.x, z0 = ball.z;
+      for (let k = 0; k < 240; k++) stepBall(ball, world, -dz / l, dx / l, 1 / 60, { topSpeed: 12 });
+      tried++;
+      if (Math.hypot(ball.x - x0, ball.z - z0) * 4 < 12) stuck++;
+    }
+  }
+  assert.ok(tried > 30, `${tried} tried`);
+  assert.ok(stuck / tried < 0.05, `${stuck} of ${tried} stuck under a bridge`);
 });

@@ -1,5 +1,5 @@
 import { Mesher } from 'madness-engine/mesher';
-import { inside } from './geometry.js';
+import { buildingIndex } from './geometry.js';
 import { sampleLine, sideways, widthOf } from './ground.js';
 
 /**
@@ -22,36 +22,19 @@ function lampTemplate() {
   return m.finish();
 }
 
-/** A spatial index of the buildings, to ask whether a point is inside one. */
-function indexOf(buildings, cell = 32) {
-  const grid = new Map();
-  buildings.forEach((b, i) => {
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (const [x, z] of b.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    for (let gz = Math.floor(z0 / cell); gz <= Math.floor(z1 / cell); gz++) for (let gx = Math.floor(x0 / cell); gx <= Math.floor(x1 / cell); gx++) {
-      const k = `${gx},${gz}`;
-      if (!grid.has(k)) grid.set(k, []);
-      grid.get(k).push(i);
-    }
-  });
-  return (x, z, margin = 0) => {
-    for (const dz of [0, margin, -margin]) for (const dx of [0, margin, -margin]) {
-      for (const i of grid.get(`${Math.floor((x + dx) / cell)},${Math.floor((z + dz) / cell)}`) ?? []) if (inside(buildings[i].rings, x + dx, z + dz)) return true;
-    }
-    return false;
-  };
-}
-
-const STREETS = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified']);
+/** How far apart the lamps stand along each kind of street: the main streets are lit, the side streets only in the heart of downtown. */
+const SPACING = { primary: 64, secondary: 64, tertiary: 80, residential: 110, unclassified: 110 };
 const bridged = (r) => Array.isArray(r.flags) && r.flags.some((f) => f.values?.some((v) => v === 'is_bridge' || v === 'is_tunnel'));
 
-/** Lamps along the streets, every `every` metres, alternating sides, off the roadway and out of the buildings. */
-export function lamps(builder, terrain, roads, buildings, { every = 44 } = {}) {
+/** Lamps along the streets, alternating sides, off the roadway and out of the buildings; side streets get them only within `core` metres of `centre`. */
+export function lamps(builder, terrain, roads, buildings, { centre = [-316, -163], core = 380 } = {}) {
   const template = lampTemplate();
-  const within = indexOf(buildings);
+  const within = buildingIndex(buildings);
   let n = 0, side = 1;
   for (const road of roads) {
-    if (road.subtype !== 'road' || !STREETS.has(road.class) || bridged(road)) continue;
+    const every = SPACING[road.class];
+    if (road.subtype !== 'road' || !every || bridged(road)) continue;
+    const main = every <= 80;
     const pts = sampleLine(road.line, 2);
     const normals = sideways(pts);
     const set = widthOf(road) / 2 + 2.1;
@@ -64,10 +47,11 @@ export function lamps(builder, terrain, roads, buildings, { every = 44 } = {}) {
       const [nx, nz] = normals[i];
       const x = pts[i][0] + nx * set * side, z = pts[i][1] + nz * side * set;
       if (Math.abs(x) > 1450 || Math.abs(z) > 1090 || within(x, z, 1.5)) continue;
+      if (!main && Math.hypot(x - centre[0], z - centre[1]) > core) continue;
       // The arm reaches back over the road.
       const yaw = Math.atan2(nz * side, -nx * side);
       const y = terrain.heightAt(x, z) + 0.16;
-      for (const [name, part] of Object.entries(template)) builder.stamp(`prop:${name}`, part, x, y, z, yaw, 1, 1, null);
+      for (const [name, part] of Object.entries(template)) builder.stamp(`prop:${name}`, part, x, y, z, yaw, 1, 1, null, 'near');
       builder.trunks.push([x, z, 0.1, y, y + 3]);
       n++;
     }

@@ -1,6 +1,7 @@
 import { surfaceMaterial, wallMaterial } from 'madness-engine/textures/town/textures';
 import { SURFACES, texturesOf } from './surfaces.js';
 import { SCALE } from './config.js';
+import { CELL } from './builder.js';
 
 /** The material a part of the city is drawn with, from the name the builder gave it. */
 export function materialFor(GFX, name, cache, painted) {
@@ -32,10 +33,11 @@ export function materialFor(GFX, name, cache, painted) {
  * material in each chunk, the group moved so that the north-west corner of
  * the map is the origin the physics counts from.
  */
-export function cityGroup(GFX, parts, bounds, painted) {
+export function cityGroup(GFX, parts, bounds, painted, full = null) {
   const group = new GFX.Group();
   const cache = new Map();
-  for (const p of parts) {
+  const lods = [];
+  const add = (p) => {
     const geometry = new GFX.BufferGeometry();
     geometry.setAttribute('position', new GFX.BufferAttribute(p.pos, 3));
     geometry.setAttribute('normal', new GFX.BufferAttribute(p.nor, 3));
@@ -43,14 +45,47 @@ export function cityGroup(GFX, parts, bounds, painted) {
     geometry.setAttribute('color', new GFX.BufferAttribute(p.col, 3));
     geometry.computeBoundingSphere();
     const mesh = new GFX.Mesh(geometry, materialFor(GFX, p.material, cache, painted));
+    if (p.lod) {
+      // The cell's centre in tiles, and how far its corner is from it, for choosing by distance.
+      mesh.userData.lod = { kind: p.lod, x: (p.x - bounds.x0) / SCALE, z: (p.z - bounds.z0) / SCALE, r: CELL * 0.71 / SCALE };
+      lods.push(mesh);
+    }
     const solid = p.material.startsWith('wall:') || p.material.startsWith('tree:') || p.material.includes('roof') || p.material.includes('shingles') || p.material.includes('membrane');
     mesh.castShadow = solid;
     mesh.receiveShadow = p.material !== 'water';
     group.add(mesh);
-  }
+  };
+  for (const p of parts) add(p);
+  // Cells of full-size trees, made the first time the camera is near them: { cells: Map(key -> trees), make(trees) -> parts }.
+  group.userData.pending = full ? [...full.cells].map(([key, trees]) => {
+    const [i, j] = key.split('|').map(Number);
+    return { x: ((i + 0.5) * CELL - bounds.x0) / SCALE, z: ((j + 0.5) * CELL - bounds.z0) / SCALE, trees };
+  }) : [];
+  group.userData.build = (trees) => { for (const p of full.make(trees)) add(p); };
   group.scale.setScalar(1 / SCALE);
   group.position.set(-bounds.x0 / SCALE, 0, -bounds.z0 / SCALE);
+  group.userData.lods = lods;
   return group;
+}
+
+/** How far, in metres, the full trees and the lamps are drawn, and the thin trees after them. */
+export const RANGE = { hi: 260, near: 650, lo: 1500 };
+
+/** Shows each cell of trees and lamps that is the right distance from (x, z) tiles; call as the camera moves. */
+export function chooseLods(group, x, z) {
+  const hi = RANGE.hi / SCALE, near = RANGE.near / SCALE, lo = RANGE.lo / SCALE;
+  const { pending } = group.userData;
+  for (let i = pending.length - 1; i >= 0; i--) {
+    const c = pending[i];
+    if (Math.hypot(c.x - x, c.z - z) - CELL * 0.71 / SCALE >= hi) continue;
+    group.userData.build(c.trees);
+    pending.splice(i, 1);
+  }
+  for (const mesh of group.userData.lods) {
+    const { kind, x: cx, z: cz, r } = mesh.userData.lod;
+    const d = Math.hypot(cx - x, cz - z) - r;
+    mesh.visible = kind === 'hi' ? d < hi : kind === 'near' ? d < near : d >= hi * 0.9 && d < lo;
+  }
 }
 
 /** The physics world for the city: its solid triangles in tiles, counted from the north-west corner. */

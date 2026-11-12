@@ -72,14 +72,27 @@ export class Terrain {
     }
   }
 
+  /**
+   * The height of `grid` at (x, z), on the very triangles `mesh()` draws: each cell is cut from its corner (i, j)
+   * to (i + 1, j + 1), so a road laid by this height lies on the ground and not a little under it on a slope.
+   */
   sample(grid, x, z) {
     const fx = Math.max(0, Math.min(this.nx - 1.001, (x - this.x0) / this.cell)), fz = Math.max(0, Math.min(this.nz - 1.001, (z - this.z0) / this.cell));
     const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
-    const n = this.nx, a = grid[j * n + i], b = grid[j * n + i + 1], c = grid[(j + 1) * n + i], d = grid[(j + 1) * n + i + 1];
-    return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+    const n = this.nx, a = grid[j * n + i], b = grid[(j + 1) * n + i], c = grid[(j + 1) * n + i + 1], d = grid[j * n + i + 1];
+    return tz >= tx ? a + (c - b) * tx + (b - a) * tz : a + (d - a) * tx + (c - d) * tz;
   }
 
   heightAt(x, z) { return this.sample(this.h, x, z); }
+
+  /**
+   * A point `lift` metres over the ground at (x, z), lifted a little more where the ground is steep: a strip
+   * is flat between its points and the ground is not, so on a slope it would sink through between them.
+   */
+  over(x, z, lift) {
+    const slope = Math.max(Math.abs(this.heightAt(x + 4, z) - this.heightAt(x - 4, z)), Math.abs(this.heightAt(x, z + 4) - this.heightAt(x, z - 4))) / 8;
+    return this.heightAt(x, z) + lift + Math.min(0.45, 0.6 * slope);
+  }
   rawAt(x, z) { return this.sample(this.raw, x, z); }
 
   /**

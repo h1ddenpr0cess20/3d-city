@@ -18,7 +18,8 @@ import { createOcean } from 'madness-engine/ocean';
 import { riverOf } from 'madness-engine/river';
 import { MOODS } from 'madness-engine/moods';
 import { buildCity } from './city/world.js';
-import { cityGroup, cityWorld } from './city/scene.js';
+import { fullTrees } from './city/trees.js';
+import { cityGroup, cityWorld, chooseLods } from './city/scene.js';
 import { SURFACES, paintSurfaces } from './city/surfaces.js';
 import { SCALE } from './city/config.js';
 
@@ -66,7 +67,7 @@ ocean.sea.current = [0, -0.55];
 
 await say('laying the streets…');
 const painted = await painting;
-const group = cityGroup(GFX, parts, city.bounds, painted);
+const group = cityGroup(GFX, parts, city.bounds, painted, { cells: city.builder.fullTrees, make: fullTrees });
 scene.add(group);
 const world = cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks);
 
@@ -125,11 +126,13 @@ function nameNear(x, z) {
 let accumulator = 0;
 stage.target.set(...start);
 stage.view.step(1, true);
+chooseLods(group, stage.target.x, stage.target.z);
 document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
 
 stage.run((dt) => {
   ocean.update(dt);
+  chooseLods(group, stage.target.x, stage.target.z);
   for (const p of input.take()) {
     if (p === 'mute') audio.toggleMute();
     if (p === 'home') stage.view.reset();
@@ -178,4 +181,4 @@ function teleport(x, z) {
   stage.target.set(ball.x, ball.y, ball.z);
 }
 
-globalThis.city = { teleport, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };
+globalThis.city = { group, teleport, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };

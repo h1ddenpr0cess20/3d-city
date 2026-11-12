@@ -186,10 +186,11 @@ function curb(builder, terrain, { left, right, raised }, material, color, tile =
 /**
  * The streets paved in brick: those the map says are laid in paving stones or setts (most of their length) - Cherry
  * Street in East Hills, Ionia Avenue in Heartside, Monroe Center, the side streets by them - and Wealthy Street
- * through Eastown, from Fuller Avenue past Lake Drive to Plymouth Avenue, more of it than the map knows of.
+ * through Uptown and Eastown, from Eastern Avenue past Diamond, Fuller and Lake Drive to Plymouth Avenue, more of
+ * it than the map knows of.
  */
 const STONE = new Set(['paving_stones', 'sett', 'brick', 'bricks', 'cobblestone', 'unhewn_cobblestone']);
-const BRICK = [{ name: /^Monroe Center/ }, { name: /^Wealthy Street Southeast/, x: [2310, 3513] }];
+const BRICK = [{ name: /^Monroe Center/ }, { name: /^Wealthy Street Southeast/, x: [1520, 3513] }];
 export const paved = (road) => {
   const laid = Array.isArray(road.surface) ? road.surface.reduce((sum, s) => sum + (STONE.has(s.value) ? (s.between ? s.between[1] - s.between[0] : 1) : 0), 0) : 0;
   if (laid >= 0.5) return true;

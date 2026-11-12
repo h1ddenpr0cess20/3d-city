@@ -29,6 +29,8 @@ export function skywalks(roads, within) {
 
 /** The stretches of `road`, as fractions of its length, that carry `flag` (a bridge, a tunnel). */
 export const rangesOf = (road, flag = 'is_bridge') => (Array.isArray(road.flags) ? road.flags.filter((f) => f.values?.includes(flag)).map((f) => f.between ?? [0, 1]) : []);
+/** Whether most of `road` runs in a tunnel: it is not drawn at all (a short tunnel in a long road is just road). */
+export const tunnelled = (road) => rangesOf(road, 'is_tunnel').reduce((n, [a, b]) => n + (b - a), 0) >= 0.5;
 const within = (ranges, t, margin = 0) => ranges.some(([a, b]) => t >= a + margin && t <= b - margin);
 
 /** The level a road is at a fraction `t` of the way along: 0 on the ground, 1 on a bridge over it, -1 in a tunnel. */
@@ -158,11 +160,53 @@ export function profiles(roads, terrain, skip = new Set()) {
       if (best && best.y > p.y[i] && best.y - p.y[i] < 3) p.y[i] = best.y;
     });
   }
-  // Nothing steps up: where a deck starts higher than the road before it, the road climbs to it at road grade.
-  for (const p of out.values()) {
+  // The map cuts a highway into many roads: where two meet they must meet at one height, so a deck that has risen
+  // to cross a street carries on at that height into the next road, which then comes down at road grade.
+  const limit = (p) => {
     const step = GRADE * 5;
     for (let i = 1; i < p.y.length; i++) p.y[i] = Math.max(p.y[i], p.y[i - 1] - step);
     for (let i = p.y.length - 2; i >= 0; i--) p.y[i] = Math.max(p.y[i], p.y[i + 1] - step);
+  };
+  for (const p of out.values()) limit(p);
+  const key = (x, z) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
+  const nodes = new Map();
+  roads.forEach((r, i) => {
+    if (r.subtype !== 'road' || r.line.length < 2 || skip.has(r) || tunnelled(r)) return;
+    for (const end of [0, 1]) {
+      const [x, z] = r.line[end ? r.line.length - 1 : 0], k = key(x, z);
+      if (!nodes.has(k)) nodes.set(k, []);
+      nodes.get(k).push({ road: r, end, x, z });
+    }
+  });
+  const deckOf = (road) => {
+    let p = out.get(road);
+    if (!p) {
+      const pts = sampleLine(road.line, 5), s = new Float64Array(pts.length);
+      for (let i = 1; i < pts.length; i++) s[i] = s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      const ground = pts.map(([x, z]) => terrain.heightAt(x, z));
+      p = { pts, s, y: Float64Array.from(ground), ground, open: new Array(pts.length).fill(false), total: s[pts.length - 1] || 1, ramp: true };
+    }
+    return p;
+  };
+  for (let round = 0; round < 40; round++) {
+    let changed = false;
+    for (const ends of nodes.values()) {
+      if (ends.length < 2) continue;
+      // The highest any of the roads here stands at this point.
+      let top = -Infinity;
+      for (const e of ends) { const p = out.get(e.road); top = Math.max(top, p ? p.y[e.end ? p.y.length - 1 : 0] : terrain.heightAt(e.x, e.z)); }
+      for (const e of ends) {
+        const g = terrain.heightAt(e.x, e.z);
+        let p = out.get(e.road);
+        const here = p ? p.y[e.end ? p.y.length - 1 : 0] : g;
+        if (top - here < 0.05 || (!p && top - g < 0.25)) continue;
+        if (!p) { p = deckOf(e.road); out.set(e.road, p); }
+        p.y[e.end ? p.y.length - 1 : 0] = top;
+        limit(p);
+        changed = true;
+      }
+    }
+    if (!changed) break;
   }
   return out;
 }

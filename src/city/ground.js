@@ -1,6 +1,6 @@
 import { linear, scale } from './builder.js';
 import { sampleLine, subdivide, triangulate } from './geometry.js';
-import { profiles, rangesOf } from './bridges.js';
+import { profiles, tunnelled } from './bridges.js';
 import { BLUE_BRIDGE } from './config.js';
 
 export { sampleLine };
@@ -8,7 +8,7 @@ export { sampleLine };
 /**
  * The flat things laid over the ground (grass, streets, pavements, car parks,
  * crossings) as draped triangles: each point sits on the terrain, lifted by
- * the layer's `lift`, so one thing lies over another without flickering (the layers: lawns 0.04, car parks and ballast 0.08, streets 0.12, their centre lines and crossings 0.18, pavements 0.26).
+ * the layer's `lift`, so one thing lies over another without flickering (the layers, 6 cm or more apart because a 24-bit depth buffer cannot tell closer ones apart across a wide view: lawns 0.08, car parks and ballast 0.14, streets 0.2, their centre lines and crossings 0.27, pavements 0.36).
  * Textures are laid in world space (`tile` metres to a repeat) so two pieces
  * of the same street line up wherever they meet.
  */
@@ -16,7 +16,7 @@ export { sampleLine };
 const uvAt = (p, tile) => [p[0] / tile, p[2] / tile];
 
 /** A polygon (outer ring, holes) draped over the terrain. */
-export function drape(builder, terrain, material, rings, { lift = 0.04, tile = 6, color = [1, 1, 1], most = 10, collide = false } = {}) {
+export function drape(builder, terrain, material, rings, { lift = 0.08, tile = 6, color = [1, 1, 1], most = 10, collide = false } = {}) {
   const mesh = subdivide(triangulate(rings), most);
   const over = terrain.over ? (x, z) => terrain.over(x, z, lift) : (x, z) => terrain.heightAt(x, z) + lift;
   const at = (i) => [mesh.points[i * 2], over(mesh.points[i * 2], mesh.points[i * 2 + 1]), mesh.points[i * 2 + 1]];
@@ -62,8 +62,8 @@ export function ribbon(builder, terrain, material, line, width, { lift = 0.08, d
   for (let i = 0; i < pts.length - 1; i++) {
     const a = left[i], b = left[i + 1], c = right[i + 1], d = right[i];
     builder.quad(material, a, b, c, d, uvAt(a, tile), uvAt(b, tile), uvAt(c, tile), uvAt(d, tile), color, [0, 1, 0]);
-    // The ball rolls on a deck, and on the ramps up to it; on the ground it rolls on the ground (or on this, where asked).
-    if (collide || raised[i] || raised[i + 1]) { builder.collide(a, d, c); builder.collide(a, c, b); }
+    // The ball rolls on a deck, and on the ramps up to it; on the ground it rolls on the ground (or on this, where asked). The physics' triangles are one-sided and wound counter-clockwise seen from above, to face up.
+    if (collide || raised[i] || raised[i + 1]) { builder.collide(a, b, c); builder.collide(a, c, d); }
   }
   return { left, right, raised };
 }
@@ -140,12 +140,12 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     const line = road.line;
     if (line.length < 2) continue;
     if (road.subtype === 'rail') {
-      ribbon(builder, terrain, 'ground:ballast', line, 4, { lift: 0.08, tile: 2, color: [1, 1, 1] });
+      ribbon(builder, terrain, 'ground:ballast', line, 4, { lift: 0.14, tile: 2, color: [1, 1, 1] });
       continue;
     }
     if (road.subtype === 'water') continue;
     const walk = order(road) === 2;
-    if (rangesOf(road, 'is_tunnel').length) continue;
+    if (tunnelled(road)) continue;
     if (sky.has(road)) { tube(builder, terrain, line); continue; }
     const width = widthOf(road);
     if (walk && road.subclass === 'crosswalk') {
@@ -157,23 +157,23 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
         const wide = 1.6;
         const a = [px + nx * wide, 0, pz + nz * wide], b = [px - nx * wide, 0, pz - nz * wide];
         const tx = nz * 0.22, tz = -nx * 0.22;
-        const corners = [[a[0] - tx, a[2] - tz], [a[0] + tx, a[2] + tz], [b[0] + tx, b[2] + tz], [b[0] - tx, b[2] - tz]].map(([x, z]) => [x, terrain.over(x, z, 0.18), z]);
+        const corners = [[a[0] - tx, a[2] - tz], [a[0] + tx, a[2] + tz], [b[0] + tx, b[2] + tz], [b[0] - tx, b[2] - tz]].map(([x, z]) => [x, terrain.over(x, z, 0.27), z]);
         builder.quad(stone, corners[0], corners[1], corners[2], corners[3], uvAt(corners[0], 3), uvAt(corners[1], 3), uvAt(corners[2], 3), uvAt(corners[3], 3), [1.5, 1.5, 1.45], [0, 1, 0]);
       }
       continue;
     }
     const deck = decks.get(road) ?? null;
     if (walk) {
-      const edges = ribbon(builder, terrain, pavement, line, width, { lift: 0.26, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true });
+      const edges = ribbon(builder, terrain, pavement, line, width, { lift: 0.36, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true });
       if (deck && edges?.raised.some(Boolean)) bridges.push({ ...edges, deck, width, walk: true, sidewalk: road.subclass === 'sidewalk', road });
       continue;
     }
     const tone = road.class === 'service' || road.class === 'unknown' ? [0.85, 0.85, 0.88] : road.class === 'motorway' || road.class === 'trunk' ? [0.78, 0.78, 0.8] : [1, 1, 1];
-    const edges = ribbon(builder, terrain, asphalt, line, width, { lift: 0.12, tile: 2, color: tone, deck, collide: true });
+    const edges = ribbon(builder, terrain, asphalt, line, width, { lift: 0.2, tile: 2, color: tone, deck, collide: true });
     if (deck && edges?.raised.some(Boolean)) bridges.push({ ...edges, deck, width, road });
     // The centre line, on the streets that carry both ways.
     if (['primary', 'secondary', 'tertiary'].includes(road.class) && !deck && !road.name?.includes('One Way')) {
-      ribbon(builder, terrain, stone, line, 0.16, { lift: 0.18, tile: 3, color: [1.6, 1.25, 0.15] });
+      ribbon(builder, terrain, stone, line, 0.16, { lift: 0.27, tile: 3, color: [1.6, 1.25, 0.15] });
     }
   }
   // Of the footbridges over the river, one is the Blue Bridge: the one nearest where it stands.

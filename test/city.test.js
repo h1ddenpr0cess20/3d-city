@@ -118,3 +118,62 @@ test('no tree stands in a roadway, on a railway or in a building', async () => {
   const kept = data.trees.filter(([x, z]) => !blocked(x, z)).length;
   assert.equal(planted, kept);
 });
+
+test('a ball put on a bridge rolls along it and does not fall through', async () => {
+  const { createBall, placeBall, stepBall, World } = await import('madness-engine/physics');
+  const { cityWorld } = await import('../src/city/scene.js');
+  const { WALKS } = await import('../src/city/bridges.js');
+  const data = load();
+  const city = buildCity(data);
+  const world = cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks);
+  const decks = profiles(data.roads, city.terrain, skywalks(data.roads, buildingIndex(data.buildings)));
+  let tried = 0; const fell = [];
+  for (const [road, p] of decks) {
+    if (WALKS.has(road.class)) continue;
+    const high = p.pts.map((_, i) => i).filter((i) => p.y[i] - p.ground[i] > 3);
+    if (!high.length) continue;
+    for (const dir of [1, -1]) {
+      const i0 = high[Math.floor(high.length / 2)], j = Math.max(0, Math.min(p.pts.length - 1, i0 + dir * 2));
+      const a = p.pts[i0], b = p.pts[j], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const ball = createBall();
+      placeBall(ball, (a[0] - city.bounds.x0) / 4, p.y[i0] / 4 + 0.6, (a[1] - city.bounds.z0) / 4);
+      let gap = Infinity;
+      for (let k = 0; k < 600; k++) {
+        stepBall(ball, world, (b[0] - a[0]) / l, (b[1] - a[1]) / l, 1 / 60, { topSpeed: 12 });
+        const mx = ball.x * 4 + city.bounds.x0, mz = ball.z * 4 + city.bounds.z0;
+        let bi = 0, bd = Infinity;
+        p.pts.forEach(([x, z], n) => { const dd = (x - mx) ** 2 + (z - mz) ** 2; if (dd < bd) { bd = dd; bi = n; } });
+        if (bd < 36) gap = Math.min(gap, ball.y * 4 - p.y[bi]);
+      }
+      tried++;
+      if (gap < -2.5) fell.push(`${road.name ?? road.class} at ${Math.round(a[0])},${Math.round(a[1])}`);
+    }
+  }
+  assert.ok(tried > 60, `${tried} tried`);
+  assert.deepEqual(fell, [], `fell through: ${fell.join('; ')}`);
+});
+
+test('a ball rolls along the streets, over their kerbs', async () => {
+  const { createBall, placeBall, stepBall, World } = await import('madness-engine/physics');
+  const { cityWorld } = await import('../src/city/scene.js');
+  const { sampleLine } = await import('../src/city/geometry.js');
+  const data = load();
+  const city = buildCity(data);
+  const world = cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks);
+  const streets = data.roads.filter((r) => ['primary', 'secondary', 'tertiary', 'residential'].includes(r.class) && r.subtype === 'road' && !r.flags?.some((f) => f.values?.includes('is_bridge')) && Math.abs(r.line[0][0]) < 1100);
+  let tried = 0, stuck = 0;
+  for (const r of streets.filter((_, i) => i % Math.ceil(streets.length / 120) === 0)) {
+    const pts = sampleLine(r.line, 4);
+    if (pts.length < 14) continue;
+    const i = Math.floor(pts.length / 2) - 3, a = pts[i], b = pts[i + 6], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const ball = createBall();
+    placeBall(ball, (a[0] - city.bounds.x0) / 4, city.terrain.heightAt(a[0], a[1]) / 4 + 0.7, (a[1] - city.bounds.z0) / 4);
+    for (let k = 0; k < 40; k++) stepBall(ball, world, 0, 0, 1 / 60, {});
+    const x0 = ball.x, z0 = ball.z;
+    for (let k = 0; k < 240; k++) stepBall(ball, world, (b[0] - a[0]) / l, (b[1] - a[1]) / l, 1 / 60, { topSpeed: 12 });
+    tried++;
+    if (Math.hypot(ball.x - x0, ball.z - z0) * 4 < 20) stuck++;
+  }
+  assert.ok(tried > 60, `${tried} tried`);
+  assert.ok(stuck / tried < 0.04, `${stuck} of ${tried} stuck on a street`);
+});

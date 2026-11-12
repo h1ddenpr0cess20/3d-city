@@ -68,10 +68,10 @@ export function buildCity(data) {
   const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
   for (const l of layers) {
     const [material, color] = LAND[l.subtype] ?? LAND[l.class] ?? [];
-    if (material) drape(builder, terrain, material, l.rings, { lift: 0.04, tile: material === 'ground:turf' ? 1.5 : material === 'ground:pavers' ? 1.6 : 2, color, most: 12 });
+    if (material) drape(builder, terrain, material, l.rings, { lift: 0.08, tile: material === 'ground:turf' ? 1.5 : material === 'ground:pavers' ? 1.6 : 2, color, most: 12 });
   }
   for (const p of data.infrastructure) {
-    if (p.rings && p.subtype === 'transit' && p.class === 'parking') drape(builder, terrain, 'road:lot', p.rings, { lift: 0.08, tile: 2, color: [1, 1, 1], most: 12 });
+    if (p.rings && p.subtype === 'transit' && p.class === 'parking') drape(builder, terrain, 'road:lot', p.rings, { lift: 0.14, tile: 2, color: [1, 1, 1], most: 12 });
   }
   // Walls that hold the ground up.
   for (const w of data.infrastructure) {

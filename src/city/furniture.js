@@ -50,7 +50,7 @@ export function lamps(builder, terrain, roads, buildings, { centre = [-316, -163
       if (!main && Math.hypot(x - centre[0], z - centre[1]) > core) continue;
       // The arm reaches back over the road.
       const yaw = Math.atan2(nz * side, -nx * side);
-      const y = terrain.heightAt(x, z) + 0.16;
+      const y = terrain.heightAt(x, z) + 0.34;
       for (const [name, part] of Object.entries(template)) builder.stamp(`prop:${name}`, part, x, y, z, yaw, 1, 1, null, 'near');
       builder.trunks.push([x, z, 0.1, y, y + 3]);
       n++;

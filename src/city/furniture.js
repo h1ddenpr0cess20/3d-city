@@ -1,5 +1,7 @@
 import { Mesher } from 'madness-engine/mesher';
 import { buildingIndex } from './geometry.js';
+import { blockedBy } from './trees.js';
+import { WALKS } from './bridges.js';
 import { sampleLine, sideways, widthOf } from './ground.js';
 
 /**
@@ -30,6 +32,8 @@ const bridged = (r) => Array.isArray(r.flags) && r.flags.some((f) => f.values?.s
 export function lamps(builder, terrain, roads, buildings, { centre = [-316, -163], core = 380, bounds = [-1450, -1090, 1450, 1090] } = {}) {
   const template = lampTemplate();
   const within = buildingIndex(buildings);
+  // Not on a pavement or a path: a post there stops the ball (and a walker).
+  const onWalk = blockedBy(roads.filter((r) => r.subtype === 'road' && WALKS.has(r.class)), null);
   let n = 0, side = 1;
   for (const road of roads) {
     const every = SPACING[road.class];
@@ -45,8 +49,13 @@ export function lamps(builder, terrain, roads, buildings, { centre = [-316, -163
       next += every;
       side = -side;
       const [nx, nz] = normals[i];
-      const x = pts[i][0] + nx * set * side, z = pts[i][1] + nz * side * set;
-      if (x < bounds[0] || z < bounds[1] || x > bounds[2] || z > bounds[3] || within(x, z, 1.5)) continue;
+      // At the back of the pavement, or failing that at the kerb, wherever the pavement is not.
+      let x = 0, z = 0, found = false;
+      for (const at of [set, widthOf(road) / 2 + 0.5, set + 2.4]) {
+        x = pts[i][0] + nx * at * side; z = pts[i][1] + nz * side * at;
+        if (!onWalk(x, z)) { found = true; break; }
+      }
+      if (!found || x < bounds[0] || z < bounds[1] || x > bounds[2] || z > bounds[3] || within(x, z, 1.5)) continue;
       if (!main && Math.hypot(x - centre[0], z - centre[1]) > core) continue;
       // The arm reaches back over the road.
       const yaw = Math.atan2(nz * side, -nx * side);

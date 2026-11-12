@@ -8,7 +8,7 @@ export { sampleLine };
 /**
  * The flat things laid over the ground (grass, streets, pavements, car parks,
  * crossings) as draped triangles: each point sits on the terrain, lifted by
- * the layer's `lift`, so one thing lies over another without flickering (the layers, 6 cm or more apart because a 24-bit depth buffer cannot tell closer ones apart across a wide view: lawns 0.08, car parks and ballast 0.14, streets 0.2, their centre lines and crossings 0.27, pavements 0.36).
+ * the layer's `lift`, so one thing lies over another without flickering (the layers a few centimetres apart, which the depth buffer tells apart as the near plane goes out with the camera: lawns 0.08, car parks and ballast 0.14, streets 0.2, their centre lines and crossings 0.27, pavements 0.17, flush with the street and the lawn).
  * Textures are laid in world space (`tile` metres to a repeat) so two pieces
  * of the same street line up wherever they meet.
  */
@@ -231,11 +231,12 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     }
     const deck = decks.get(road) ?? null;
     if (walk) {
-      // A pavement beside a street stands a kerb over it; a path through a park lies low on the grass, its own slab.
-      const kerbed = road.subclass === 'sidewalk' || road.subclass === 'crosswalk';
-      const edges = ribbon(builder, terrain, pavement, line, width, { lift: kerbed ? 0.36 : 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.12 });
+      // Flush with the street (a few centimetres under it, so where the two overlap or cross the street is what is
+      // seen, and the ball rolls from one to the other without a step) and with the lawn.
+      const edges = ribbon(builder, terrain, pavement, line, width, {
+        lift: 0.17, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08,
+      });
       laid.add(road, edges);
-      if (edges) curb(builder, terrain, edges, pavement, [0.78, 0.77, 0.74]);
       if (deck && edges?.raised.some(Boolean)) bridges.push({ ...edges, deck, width, walk: true, sidewalk: road.subclass === 'sidewalk', road });
       continue;
     }

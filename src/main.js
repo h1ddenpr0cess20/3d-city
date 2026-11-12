@@ -23,6 +23,8 @@ import { cityGroup, cityWorld, chooseLods } from './city/scene.js';
 import { createMetro } from './city/stream.js';
 import { SURFACES, paintSurfaces } from './city/surfaces.js';
 import { SCALE } from './city/config.js';
+import { STADIUM, AMPHITHEATER } from './city/venues.js';
+import { createHud } from './hud.js';
 
 const STEP = 1 / 120;
 const params = new URLSearchParams(location.search);
@@ -45,7 +47,9 @@ const metroBase = new URL(`${import.meta.env.BASE_URL}metro/`, location.href).hr
 const hasMetro = params.get('metro') !== '0' && await fetch(`${metroBase}index.json`, { method: 'HEAD' }).then((r) => r.ok && /json/.test(r.headers.get('content-type') ?? '')).catch(() => false);
 
 await say(`raising ${buildings.length.toLocaleString()} buildings…`);
-const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green }, { alone: !hasMetro });
+// The greater area's heights, for downtown's ground past its edge, where its streets run on into the tiles.
+const outer = hasMetro ? await fetch(`${metroBase}elevation.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green }, { alone: !hasMetro, outer });
 let parts = city.builder.finish();
 // The builder's own lists are done with once they are typed arrays.
 city.builder.parts.clear();
@@ -55,7 +59,7 @@ const host = document.getElementById('game');
 await say('lighting the sky…');
 const stage = await createStage(host, {
   view: createView(), shadowSize: 2048,
-  ui: [document.getElementById('hud'), document.getElementById('where')], label: 'grand-rapids',
+  ui: [document.getElementById('hud'), document.getElementById('overlay')], label: 'grand-rapids',
   // A city seen from high up: the near plane goes out with the camera, or the streets, kerbs and lawns, laid
   // centimetres apart, flicker through each other; the far plane past the horizon of the map.
   depth: { ratio: 0.04, most: Infinity, far: 3300, reach: 3 },
@@ -87,7 +91,7 @@ city.builder.solid = [];
 const t = city.terrain;
 const metro = hasMetro ? await createMetro({
   GFX, scene, World, worlds: world, bounds: city.bounds, painted, coreLevel: t.waterLevel, base: metroBase,
-  hole: [t.x0, t.z0, t.x0 + (t.nx - 1) * t.cell, t.z0 + (t.nz - 1) * t.cell],
+  hole: t.drawn,
 }) : null;
 /** The ground's height at (x, z) metres: downtown's, a built tile's, or the far ground's. */
 const groundAt = (x, z) => {
@@ -126,8 +130,20 @@ const audio = createAudio({
 });
 for (const event of ['pointerdown', 'keydown']) addEventListener(event, () => audio.wake());
 
+// The map, the places to go to, the speed: the greater city's map where it has been fetched.
+const mapData = hasMetro ? await fetch(`${metroBase}map.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+const places = [
+  { name: 'Downtown', x: spot.x, z: spot.z, kind: 'neighbourhood' },
+  { name: 'Amway Stadium', x: STADIUM[0] + 75, z: STADIUM[1] - 60, kind: 'neighbourhood' },
+  { name: 'Acrisure Amphitheater', x: AMPHITHEATER[0] + 60, z: AMPHITHEATER[1] - 70, kind: 'neighbourhood' },
+  ...(mapData?.places ?? []).filter((p) => p.name !== 'Downtown'),
+];
+const hud = createHud({ data: mapData, places, go: (x, z) => teleport(x, z) });
+
 const input = createInput(host, {
   presses: { ...PRESSES, KeyR: 'restart' },
+  // Shift or Space (or the pad's right trigger, or the on-screen button) to go faster.
+  boost: { pad: [7, 2], element: hud.boostButton },
   anchor() {
     const v = new GFX.Vector3(ball.x, ball.y, ball.z).project(stage.camera);
     const r = host.getBoundingClientRect();
@@ -135,9 +151,8 @@ const input = createInput(host, {
   },
 });
 
-const where = document.getElementById('where');
 const streetsNear = roads.filter((r) => r.name && r.subtype === 'road' && !r.ctx);
-let lastLook = 0;
+let lastLook = 0, streetName = '';
 function nameNear(x, z) {
   let best = null;
   const all = metro ? [...streetsNear, ...metro.streets()] : streetsNear;
@@ -185,7 +200,8 @@ stage.run((dt) => {
   stage.view.zoomBy(look.zoom);
   stage.view.step(dt);
 
-  const [ax, az] = toGround(input.stick(), stage.view.yaw);
+  const [ax, az] = hud.open ? [0, 0] : toGround(input.stick(), stage.view.yaw);
+  const boosting = input.boost() && !hud.open;
   accumulator = Math.min(accumulator + dt, STEP * 12);
   // Where the ground under the ball is not built yet, the ball waits for it.
   const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;
@@ -193,7 +209,7 @@ stage.run((dt) => {
   world.settle();
   while (accumulator >= STEP) {
     accumulator -= STEP;
-    const hit = stepBall(ball, world, ax, az, STEP, { topSpeed: 12 });
+    const hit = stepBall(ball, world, ax, az, STEP, boosting ? { topSpeed: 24, push: 42 } : { topSpeed: 12 });
     if (hit.impact > 3) {
       const k = Math.min(1, hit.impact / 12);
       audio.burst({ length: 0.07, freq: 500 + 700 * k, gain: 0.3 * k });
@@ -219,18 +235,23 @@ stage.run((dt) => {
   stage.target.z += (ball.z - stage.target.z) * k;
 
   lastLook += dt;
-  if (lastLook > 0.5) {
-    lastLook = 0;
-    where.textContent = nameNear(ball.x * SCALE + city.bounds.x0, ball.z * SCALE + city.bounds.z0);
-  }
+  const mx = ball.x * SCALE + city.bounds.x0, mz = ball.z * SCALE + city.bounds.z0;
+  if (lastLook > 0.5) { lastLook = 0; streetName = nameNear(mx, mz); }
+  const ahead = toGround({ x: 0, y: 1 }, stage.view.yaw);
+  hud.update({ x: mx, z: mz, ahead, mps: Math.hypot(ball.vx, ball.vz) * SCALE, boosting: boosting && Math.hypot(ax, az) > 0.1, wait: Boolean(metro && !metro.built(mx, mz)), streetName });
 });
 
 /** For the console, and for a test to drive. */
 /** Puts the ball at (x, z) metres from the middle of the map. */
 function teleport(x, z) {
   const [tx, tz] = toTiles(x, z);
+  pinned = null;
+  // The tiles there are asked for now; until the one under the ball is built, the ball waits over the far ground.
+  metro?.update(x, z);
   placeBall(ball, tx, groundAt(x, z) / SCALE + RADIUS + 0.5, tz);
   stage.target.set(ball.x, ball.y, ball.z);
+  stage.view.step(1, true);
+  streetName = nameNear(x, z);
 }
 
 /**

@@ -192,7 +192,7 @@ export function profiles(roads, terrain, skip = new Set()) {
       const a = p.pts[Math.max(0, i - 1)], b = p.pts[Math.min(p.pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       const k = `${Math.floor(x / 12)},${Math.floor(z / 12)}`;
       if (!decks.has(k)) decks.set(k, []);
-      decks.get(k).push([x, z, p.y[i], (b[0] - a[0]) / l, (b[1] - a[1]) / l, p, i]);
+      decks.get(k).push([x, z, p.y[i], (b[0] - a[0]) / l, (b[1] - a[1]) / l, p, i, HIGHWAY.has(road.class)]);
     });
   }
   for (const road of roads) {
@@ -207,11 +207,13 @@ export function profiles(roads, terrain, skip = new Set()) {
       const dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l;
       const here = ys ? ys[i] : terrain.heightAt(x, z);
       // On its own span a bridge may stand a storey over it; off it, only a ramp's rise: more is another road above.
-      const most = p && within(mine, p.s[i] / p.total) ? 9 : 3;
+      const span = p && within(mine, p.s[i] / p.total), most = span ? 9 : 3;
       let best = null;
       for (let gz = -1; gz <= 1; gz++) for (let gx = -1; gx <= 1; gx++) for (const q of decks.get(`${Math.floor(x / 12) + gx},${Math.floor(z / 12) + gz}`) ?? []) {
         // Beside it and running the same way: not a bridge that crosses over it.
         if (Math.abs(q[3] * dx + q[4] * dz) < 0.85) continue;
+        // A highway has no pavement but on its bridges: a path beside its viaduct, off a span of its own, is on the ground under it.
+        if (q[7] && !span) continue;
         const d = Math.hypot(q[0] - x, q[1] - z);
         if (d < 16 && (!best || d < best.d)) best = { d, y: q[2], q };
       }
@@ -231,12 +233,16 @@ export function profiles(roads, terrain, skip = new Set()) {
   // to cross a street carries on at that height into the next road, which then comes down at road grade.
   // The rise over the ground changes at a road's grade, not the height: on a hill the deck comes down with the
   // hillside and does not hang over a street that climbs faster than a ramp may.
-  const limit = (p) => {
-    const step = GRADE * 5, g = p.ground;
-    for (let i = 1; i < p.y.length; i++) p.y[i] = Math.max(p.y[i], g[i] + (p.y[i - 1] - g[i - 1]) - step);
-    for (let i = p.y.length - 2; i >= 0; i--) p.y[i] = Math.max(p.y[i], g[i] + (p.y[i + 1] - g[i + 1]) - step);
+  // Steps come down as stairs do, and a path as a ramp for walking may (1 in 12): neither carries a bridge's height
+  // far out along the ground the way a street's ramp must.
+  // (A road's ramp comes down a step for each point along it, every 5 m or less.)
+  const limit = (p, road) => {
+    const walk = WALKS.has(road.class), grade = road.class === 'steps' ? 0.7 : 1 / 12, g = p.ground, s = p.s;
+    const drop = (i, j) => (walk ? grade * Math.abs(s[j] - s[i]) : GRADE * 5);
+    for (let i = 1; i < p.y.length; i++) p.y[i] = Math.max(p.y[i], g[i] + (p.y[i - 1] - g[i - 1]) - drop(i - 1, i));
+    for (let i = p.y.length - 2; i >= 0; i--) p.y[i] = Math.max(p.y[i], g[i] + (p.y[i + 1] - g[i + 1]) - drop(i, i + 1));
   };
-  for (const p of out.values()) limit(p);
+  for (const [road, p] of out) limit(p, road);
   for (let round = 0; round < 40; round++) {
     let changed = false;
     for (const ends of nodes.values()) {
@@ -251,7 +257,7 @@ export function profiles(roads, terrain, skip = new Set()) {
         if (top - here < 0.05 || (!p && top - g < 0.25)) continue;
         if (!p) { p = deckOf(e.road); out.set(e.road, p); }
         p.y[e.end ? p.y.length - 1 : 0] = top;
-        limit(p);
+        limit(p, e.road);
         changed = true;
       }
     }
@@ -274,19 +280,20 @@ export function profiles(roads, terrain, skip = new Set()) {
     p.pts.forEach(([x, z], i) => {
       const a = p.pts[Math.max(0, i - 1)], b = p.pts[Math.min(p.pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       const dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l;
+      const span = within(rangesOf(road), p.s[i] / p.total);
       let best = null;
       for (let gz = -1; gz <= 1; gz++) for (let gx = -1; gx <= 1; gx++) for (const q of beside.get(`${Math.floor(x / 12) + gx},${Math.floor(z / 12) + gz}`) ?? []) {
-        if (Math.abs(q[3] * dx + q[4] * dz) < 0.85) continue;
+        if (Math.abs(q[3] * dx + q[4] * dz) < 0.85 || (q[5] && !span)) continue;
         const d = Math.hypot(q[0] - x, q[1] - z);
         if (d < 16 && (!best || d < best.d)) best = { d, y: q[2], highway: q[5] };
       }
       // On its own span, or beside a street's bridge, the deck beside it is its road's; beside a highway and off its
-      // own span, only within a ramp's rise (more is the viaduct over the street it runs along).
-      const most = within(rangesOf(road), p.s[i] / p.total) || (best && !best.highway) ? 8 : 3;
-      if (best && Math.abs(best.y - p.y[i]) < most) p.y[i] = Math.max(best.y, p.ground[i]);
+      // own span it is not (a highway has no pavement but on its bridges: what runs beside its viaduct is under it).
+      if (!best) return;
+      if (Math.abs(best.y - p.y[i]) < 8) p.y[i] = Math.max(best.y, p.ground[i]);
     });
     // Where it was brought down beside a lower road and not just past it, it comes down at a grade, not a step.
-    limit(p);
+    limit(p, road);
   }
   return out;
 }

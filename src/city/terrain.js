@@ -18,13 +18,15 @@ export class Terrain {
    * there, where it runs higher than that (above a dam, upstream); `floor`: no dry ground lower than this, so the
    * ocean does not come up through a field that lies below the river downtown.
    */
-  constructor(elevation, water = [], { cell = 8, bank = 18, box = null, level = undefined, surface = null, floor = null } = {}) {
+  constructor(elevation, water = [], { cell = 8, bank = 18, box = null, level = undefined, surface = null, floor = null, outer = null, pad = 0 } = {}) {
     this.elevation = elevation;
+    // The heights round `elevation`'s own (the greater area's), for the ground `pad` metres past its edge.
+    this.outer = outer;
     this.cell = cell;
     const { step, cols, rows } = elevation;
-    const [x0, z0] = box ?? [elevation.x0, elevation.z0];
+    const [x0, z0] = box ?? [elevation.x0 - pad, elevation.z0 - pad];
     this.x0 = x0; this.z0 = z0;
-    this.width = box ? box[2] - box[0] : (cols - 1) * step; this.depth = box ? box[3] - box[1] : (rows - 1) * step;
+    this.width = box ? box[2] - box[0] : (cols - 1) * step + 2 * pad; this.depth = box ? box[3] - box[1] : (rows - 1) * step + 2 * pad;
     this.nx = Math.floor(this.width / cell) + 1;
     this.nz = Math.floor(this.depth / cell) + 1;
     this.raw = new Float32Array(this.nx * this.nz);
@@ -64,7 +66,9 @@ export class Terrain {
   }
 
   coarse(x, z) {
-    const { x0, z0, step, cols, rows, heights } = this.elevation;
+    let e = this.elevation;
+    if (this.outer && (x < e.x0 || z < e.z0 || x > e.x0 + (e.cols - 1) * e.step || z > e.z0 + (e.rows - 1) * e.step)) e = this.outer;
+    const { x0, z0, step, cols, rows, heights } = e;
     const fx = Math.max(0, Math.min(cols - 1.001, (x - x0) / step)), fz = Math.max(0, Math.min(rows - 1.001, (z - z0) / step));
     const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
     const h = (a, b) => heights[b][a] - BASE;

@@ -9,7 +9,11 @@ npm run dev        # http://localhost:5173
 npm test           # the geometry, and the whole city builds
 ```
 
-Arrows / WASD (or hold the mouse or a finger) roll the ball; Q and E turn the view; the wheel zooms; R goes back to the start.
+Arrows / WASD (or hold the mouse or a finger) roll the ball; Shift or Space (the ⚡ button on a phone, the right trigger on a pad) goes faster; Q and E turn the view; the wheel zooms; R goes back to the start.
+
+T opens the places to go to (the neighborhoods, the venues, the towns round Grand Rapids); N opens the map of the whole area, where a click goes there. The minimap in the corner turns with the camera, and the corner below shows the street and the neighborhood the ball is in, and how fast it is going.
+
+`npm run audit` rolls a ball along every street and path (downtown and a spread of the greater city's tiles, or `node scripts/audit.mjs all`) and lists where it sticks or falls, and what is in its way.
 `?texture=2048` paints the ground at full resolution (default 1536; 1024 loads fastest); `?mood=noir` shoots it in any of the engine's moods; `?sky=dawn|dusk|storm|night` changes the time of day.
 
 ## Where it comes from

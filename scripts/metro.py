@@ -386,5 +386,83 @@ def far():
     print(f'far: {sum(len(v["b"]) // 7 for v in out.values())} buildings, {sum(len(v["r"]) for v in out.values())} roads', file=sys.stderr)
 
 
+# Neighbourhoods, landmarks and suburbs to go to, as (name, lon, lat): the map has few neighbourhoods of its own.
+PLACES = [
+    ('Downtown', -85.6705, 42.9632), ('Heritage Hill', -85.6585, 42.9590), ('Medical Mile', -85.6650, 42.9700),
+    ('Belknap Lookout', -85.6640, 42.9770), ('Creston', -85.6605, 42.9935), ('Midtown', -85.6450, 42.9680),
+    ('East Hills', -85.6435, 42.9555), ('Eastown', -85.6265, 42.9545), ('Fulton Heights', -85.6180, 42.9630),
+    ('Ottawa Hills', -85.6130, 42.9400), ('Breton Village', -85.6045, 42.9265), ('Reeds Lake', -85.5960, 42.9455),
+    ('West Side', -85.6795, 42.9705), ('John Ball Zoo', -85.7040, 42.9630), ('Roosevelt Park', -85.6835, 42.9390),
+    ('Garfield Park', -85.6560, 42.9265), ('Alger Heights', -85.6345, 42.9095), ('Millennium Park', -85.7250, 42.9400),
+    ('Woodland Mall', -85.5730, 42.9100), ('RiverTown Crossings', -85.7730, 42.8790), ('Ford Airport', -85.5300, 42.8810),
+]
+DIVISIONS = {'East Grand Rapids', 'Grandville', 'Kentwood', 'Standale', 'Walker', 'Wyoming', 'Alpine', 'Comstock Park',
+             'Forest Hills', 'Jenison', 'Northview', 'Godwin Heights'}
+
+
+def mapfile():
+    """
+    The map (`map.json`), for the minimap and the big map: the water and the parks as outlines, the streets as
+    lines, all simplified, and the places to go to, each put on the nearest street.
+    """
+    index = json.load(open(os.path.join(OUT, 'index.json')))
+    flat = lambda cs: [round(v) for xy in cs for v in xy]
+    water, parks, roads, streets = [], [], [], []
+    for r in read('base', 'water', ['subtype', 'class']):
+        if r['subtype'] not in ('river', 'lake', 'water', 'pond', 'reservoir', 'canal', 'stream'):
+            continue
+        g = to_m(shapely.from_wkb(r['geometry']))
+        for p in polys(g):
+            if p.area > 1500:
+                water.append(flat(p.simplify(5).exterior.coords))
+        for l in lines(g):
+            if r['subtype'] in ('river', 'canal') or (r['subtype'] == 'stream' and l.length > 400):
+                roads.append([5 if r['subtype'] == 'stream' else 4] + flat(l.simplify(5).coords))
+    for r in read('base', 'land_use', ['subtype', 'class']):
+        if r['subtype'] not in ('park', 'golf', 'cemetery', 'protected') and r['class'] not in ('recreation_ground', 'nature_reserve'):
+            continue
+        if r['subtype'] == 'golf' and r['class'] not in ('golf_course',):
+            continue
+        for p in polys(to_m(shapely.from_wkb(r['geometry']))):
+            if p.area > 4000:
+                parks.append(flat(p.simplify(6).exterior.coords))
+    KIND = {'motorway': 0, 'trunk': 0, 'primary': 1, 'secondary': 1, 'tertiary': 2, 'residential': 3, 'unclassified': 3, 'living_street': 3}
+    for r in read('transportation', 'segment', ['subtype', 'class', 'road_flags']):
+        if r.get('subtype') != 'road' or r.get('class') not in KIND:
+            continue
+        g = to_m(shapely.from_wkb(r['geometry']))
+        flags = json.dumps(r.get('road_flags') or [], default=str)
+        for l in lines(g):
+            roads.append([KIND[r['class']]] + flat(l.simplify(3).coords))
+            if KIND[r['class']] >= 1 and 'is_bridge' not in flags and 'is_tunnel' not in flags:
+                streets.append(l)
+    tree = STRtree(streets)
+    def on_street(x, z):
+        pt = shapely.Point(x, z)
+        l = streets[tree.nearest(pt)]
+        q = l.interpolate(l.project(pt))
+        return round(q.x), round(q.y)
+    places = []
+    for name, lon, lat in PLACES:
+        x, z = on_street((lon - LON0) * KX, -(lat - LAT0) * KZ)
+        places.append({'name': name, 'x': x, 'z': z, 'kind': 'neighbourhood'})
+    d = ds.dataset(f'{BUCKET}/theme=divisions/type=division/', filesystem=fs, format='parquet')
+    for r in d.to_table(columns=['names', 'subtype', 'geometry'], filter=region()).to_pylist():
+        name = (r['names'] or {}).get('primary')
+        if name not in DIVISIONS or any(p['name'] == name for p in places):
+            continue
+        g = to_m(shapely.from_wkb(r['geometry'])).centroid
+        x, z = on_street(g.x, g.y)
+        places.append({'name': name, 'x': x, 'z': z, 'kind': 'town'})
+    edge = [index['x0'], index['z0'], index['x0'] + index['ni'] * index['tile'], index['z0'] + index['nj'] * index['tile']]
+    write(os.path.join(OUT, 'map.json'), {'edge': [round(v) for v in edge], 'water': water, 'parks': parks, 'roads': roads, 'places': places})
+    print(f'map: {len(water)} waters, {len(parks)} parks, {len(roads)} lines, {len(places)} places', file=sys.stderr)
+
+
 if __name__ == '__main__':
-    far() if sys.argv[1:] == ['far'] else (main(), far())
+    if sys.argv[1:] == ['far']:
+        far()
+    elif sys.argv[1:] == ['map']:
+        mapfile()
+    else:
+        main(), far(), mapfile()

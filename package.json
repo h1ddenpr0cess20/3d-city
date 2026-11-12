@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test \"test/**/*.test.js\"",
-    "fetch": "python3 scripts/fetch.py"
+    "fetch": "python3 scripts/fetch.py",
+    "audit": "node scripts/audit.mjs"
   },
   "dependencies": {
     "earcut": "^3.2.4",

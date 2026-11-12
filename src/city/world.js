@@ -80,14 +80,22 @@ function streetward(roads) {
  * streets, the buildings. Pure maths on plain objects, so it runs in a test
  * as well as in the page.
  */
-export function buildCity(data, { tile = null, alone = true } = {}) {
+export function buildCity(data, { tile = null, alone = true, outer = null } = {}) {
   // A tile of the greater city is drawn in bigger pieces than downtown: fewer meshes, as several are shown at once.
   const builder = new Builder(tile ? { chunk: 1000 } : {});
   // Downtown, or a tile of the greater city round it (`tile`: its `box`, the river's `level` and `surface`, and the
   // `hole` downtown leaves in it). `alone`: downtown with nothing round it, walled in, its edge carried out as ground.
+  // A tile's ground reaches past its edge as far as what it draws does (a street whose middle is in it runs on into
+  // the next), so that lies on the ground there too and not at the height of its edge; it is drawn only to its edge.
+  // Downtown's does too, where the greater area's heights (`outer`) are given for past its edge.
+  const e = data.elevation;
+  const own = tile ? tile.box : [e.x0, e.z0, e.x0 + Math.floor((e.cols - 1) * e.step / 8) * 8, e.z0 + Math.floor((e.rows - 1) * e.step / 8) * 8];
+  const reach = tile || outer ? padOf(data, own) : 0;
   const terrain = tile
-    ? new Terrain(data.elevation, data.water, { box: tile.box, level: tile.level, surface: tile.surface, floor: tile.level })
-    : new Terrain(data.elevation, data.water);
+    ? new Terrain(data.elevation, data.water, { box: [own[0] - reach, own[1] - reach, own[2] + reach, own[3] + reach], level: tile.level, surface: tile.surface, floor: tile.level })
+    : new Terrain(data.elevation, data.water, { outer, pad: reach });
+  // What this ground draws (and the ball's tiles are counted from): the tile, or downtown's own patch.
+  terrain.drawn = own;
   // Rosa Parks Circle stands on level ground, and so do the stadium and the amphitheater.
   if (!tile) {
     terrain.level(ROSA_PARKS.centre[0], ROSA_PARKS.centre[1], 32, 14);
@@ -114,7 +122,7 @@ export function buildCity(data, { tile = null, alone = true } = {}) {
   const hole = tile?.hole;
   terrain.mesh(builder, {
     grass: 'ground:turf', paved: 'road:concrete', built: green ? (x, z) => green(x, z) < 0.4 : (x, z) => built(x, z) > 0.16,
-    skip: hole ? (x, z) => x > hole[0] && x < hole[2] && z > hole[1] && z < hole[3] : null,
+    skip: tile || reach ? (x, z) => x < own[0] || x > own[2] || z < own[1] || z > own[3] || (hole && x > hole[0] && x < hole[2] && z > hole[1] && z < hole[3]) : null,
   });
   if (alone && !tile) terrain.skirt(builder, 'ground:turf');
 
@@ -185,7 +193,7 @@ export function buildCity(data, { tile = null, alone = true } = {}) {
     acrisureAmphitheater(builder, terrain);
   }
 
-  const x0 = terrain.x0, x1 = terrain.x0 + (terrain.nx - 1) * terrain.cell, z0 = terrain.z0, z1 = terrain.z0 + (terrain.nz - 1) * terrain.cell;
+  const [x0, z0, x1, z1] = own;
 
   // The lamps along the streets.
   lamps(builder, terrain, data.roads, data.buildings, tile ? { bounds: [x0, z0, x1, z1], core: 0 } : {});
@@ -196,7 +204,7 @@ export function buildCity(data, { tile = null, alone = true } = {}) {
   if (data.trees) {
     plant(builder, terrain, data.trees, { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || blocked(x, z) });
   } else if (tile) {
-    plant(builder, terrain, scatterTrees(terrain, data, built, hole), { blocked });
+    plant(builder, terrain, scatterTrees(terrain, data, built, hole, tile.box), { blocked });
   }
 
   // The edge of the world: a wall all the way round, so the ball stays in (when there is nothing round it).
@@ -212,6 +220,15 @@ export function buildCity(data, { tile = null, alone = true } = {}) {
   return { builder, terrain, bridges, bounds: { x0, x1, z0, z1 } };
 }
 
+/** How far past a tile's `box` its streets, paths and buildings reach, in whole 8 m cells (at most 1.2 km). */
+function padOf(data, [x0, z0, x1, z1]) {
+  let out = 0;
+  const see = (x, z) => { out = Math.max(out, x0 - x, x - x1, z0 - z, z - z1); };
+  for (const r of data.roads) if (r.line) for (const [x, z] of r.line) see(x, z);
+  for (const b of data.buildings) for (const [x, z] of b.rings[0]) see(x, z);
+  return Math.ceil(Math.min(1200, out + 16) / 8) * 8;
+}
+
 /** How likely a tree is on a patch of each kind of land, per point of a 16 m grid. */
 const WOODED = { forest: 0.85, wood: 0.85, park: 0.32, cemetery: 0.3, golf_course: 0.12, nature_reserve: 0.7, recreation_ground: 0.1, grass: 0.12, meadow: 0.05, wetland: 0.3, scrub: 0.4 };
 
@@ -220,7 +237,7 @@ const WOODED = { forest: 0.85, wood: 0.85, park: 0.32, cemetery: 0.3, golf_cours
  * use and land cover), a fair few in the yards of the houses, few in the car parks and the fields. In the
  * format scripts/trees.py writes: [x, z, height, crown radius, conifer?, r, g, b].
  */
-function scatterTrees(terrain, data, built, hole) {
+function scatterTrees(terrain, data, built, hole, [ax0, az0, ax1, az1]) {
   const step = 16, out = [];
   const patches = [...data.landuse, ...data.land].filter((l) => l.rings && WOODED[l.class ?? l.subtype] !== undefined).map((l) => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -228,9 +245,8 @@ function scatterTrees(terrain, data, built, hole) {
     return { l, p: WOODED[l.class] ?? WOODED[l.subtype], x0, x1, z0, z1 };
   });
   const water = data.water.filter((w) => w.rings);
-  const x1 = terrain.x0 + terrain.width, z1 = terrain.z0 + terrain.depth;
-  for (let z = terrain.z0 + step / 2; z < z1; z += step) {
-    for (let x = terrain.x0 + step / 2; x < x1; x += step) {
+  for (let z = az0 + step / 2; z < az1; z += step) {
+    for (let x = ax0 + step / 2; x < ax1; x += step) {
       const seed = `${Math.round(x)},${Math.round(z)}`;
       const px = x + (unit(`${seed}x`) - 0.5) * step, pz = z + (unit(`${seed}z`) - 0.5) * step;
       if (hole && px > hole[0] && px < hole[2] && pz > hole[1] && pz < hole[3]) continue;

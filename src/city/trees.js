@@ -55,11 +55,14 @@ export function fullTrees(trees) {
  * Whether (x, z) is somewhere a tree cannot stand: in a roadway or on a railway (the lidar sees a lorry, a bridge's
  * girder or a pole as a crown), or inside a building. Footpaths and pavements do not count: street trees grow beside them.
  */
-export function blockedBy(roads, within) {
+export function blockedBy(roads, within, { walks = true } = {}) {
   const CELLSIZE = 32, grid = new Map();
   for (const r of roads) {
-    if (r.subtype === 'water' || WALKS.has(r.class)) continue;
-    const half = r.subtype === 'rail' ? 2.4 : widthOf(r) / 2 + 0.6;
+    if (r.subtype === 'water' || r.subclass === 'crosswalk') continue;
+    const walk = WALKS.has(r.class);
+    if (walk && !walks) continue;
+    // A path is kept clear the ball's width either side of its middle (it is 3 m across): a trunk nearer stops it.
+    const half = r.subtype === 'rail' ? 2.4 : walk ? Math.max(widthOf(r) / 2, 1.9) : widthOf(r) / 2 + 0.6;
     for (let k = 0; k + 1 < r.line.length; k++) {
       const [ax, az] = r.line[k], [bx, bz] = r.line[k + 1], seg = { ax, az, bx, bz, half };
       for (let gz = Math.floor((Math.min(az, bz) - half) / CELLSIZE); gz <= Math.floor((Math.max(az, bz) + half) / CELLSIZE); gz++) for (let gx = Math.floor((Math.min(ax, bx) - half) / CELLSIZE); gx <= Math.floor((Math.max(ax, bx) + half) / CELLSIZE); gx++) {

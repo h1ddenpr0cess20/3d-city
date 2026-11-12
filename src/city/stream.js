@@ -124,7 +124,8 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     heightAt(x, z) {
       for (const t of tiles.values()) {
         const g = t.ground;
-        if (!g) continue;
+        // Each tile's own ground (it reaches on under its neighbours' edges, where theirs is the one drawn).
+        if (!g || x < g.box[0] || x > g.box[2] || z < g.box[1] || z > g.box[3]) continue;
         const fx = (x - g.x0) / g.cell, fz = (z - g.z0) / g.cell;
         if (fx < 0 || fz < 0 || fx > g.nx - 1 || fz > g.nz - 1) continue;
         const i = Math.min(g.nx - 2, Math.floor(fx)), j = Math.min(g.nz - 2, Math.floor(fz)), tx = fx - i, tz = fz - j;

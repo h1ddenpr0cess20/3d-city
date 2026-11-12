@@ -1,11 +1,12 @@
 import { Builder } from './builder.js';
 import { building } from './buildings.js';
-import { dress, drape, lay, skirt } from './ground.js';
+import { dress, drape, groundRoads, lay, skirt } from './ground.js';
 import { Terrain } from './terrain.js';
 import { areaOf, buildingIndex } from './geometry.js';
 import { skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
+import { ROSA_PARKS, STAGE_ID, inRosaParks, museumDomes, museumPorch, rosaParks, vitesse } from './landmarks.js';
 
 /** What a patch of land-use is laid as: the engine's floor surface and a tint. */
 const LAND = {
@@ -57,6 +58,8 @@ function density(buildings, terrain, cell = 24, radius = 2) {
 export function buildCity(data) {
   const builder = new Builder();
   const terrain = new Terrain(data.elevation, data.water);
+  // Rosa Parks Circle stands on level ground.
+  terrain.level(ROSA_PARKS.centre[0], ROSA_PARKS.centre[1], 32, 14);
   // Where the buildings stand thick the ground between them is paved, not lawn.
   // The aerial photo says where it is green; failing that, where buildings stand thick.
   const built = density(data.buildings, terrain);
@@ -85,7 +88,7 @@ export function buildCity(data) {
   // The skywalks (walkways held up between buildings) are known by running into buildings.
   const sky = skywalks(data.roads, buildingIndex(data.buildings));
   const bridges = lay(builder, terrain, data.roads, { sky });
-  dress(builder, bridges, terrain);
+  dress(builder, bridges, terrain, groundRoads(data.roads, bridges.decks, buildingIndex(data.buildings)));
 
   // The river, as a flat plane, when the engine's ocean is not the water (`flatWater`).
   if (terrain.waterLevel !== null && data.flatWater) {
@@ -96,13 +99,22 @@ export function buildCity(data) {
   }
 
   // The buildings.
-  data.buildings.forEach((b, i) => building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor: data.roofs?.[b.id] }, i));
+  data.buildings.forEach((b, i) => { if (b.id !== STAGE_ID) building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor: data.roofs?.[b.id] }, i); });
+
+  // The places that are more than a footprint: Rosa Parks Circle, the art museum's porch, the planetarium, the Calder.
+  rosaParks(builder, terrain);
+  museumPorch(builder, terrain, data.buildings);
+  museumDomes(builder, terrain, data.buildings, data.lidar);
+  vitesse(builder, terrain);
 
   // The lamps along the streets.
   lamps(builder, terrain, data.roads, data.buildings);
 
   // The trees, standing about Rosa Parks Circle and everywhere else the lidar saw a crown.
-  if (data.trees) plant(builder, terrain, data.trees, { near: [-316, -163], blocked: blockedBy(data.roads, buildingIndex(data.buildings)) });
+  if (data.trees) {
+    const blocked = blockedBy(data.roads, buildingIndex(data.buildings));
+    plant(builder, terrain, data.trees, { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || blocked(x, z) });
+  }
 
   // The edge of the world: a wall all the way round, so the ball stays in.
   const x0 = terrain.x0, x1 = terrain.x0 + (terrain.nx - 1) * terrain.cell, z0 = terrain.z0, z1 = terrain.z0 + (terrain.nz - 1) * terrain.cell;

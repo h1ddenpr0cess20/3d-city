@@ -124,6 +124,8 @@ function nameNear(x, z) {
 }
 
 let accumulator = 0;
+/** A camera pinned somewhere by `city.look` (for looking round the city from the console), or null to follow the ball. */
+let pinned = null;
 stage.target.set(...start);
 stage.view.step(1, true);
 chooseLods(group, stage.target.x, stage.target.z);
@@ -161,7 +163,7 @@ stage.run((dt) => {
   spin.quaternion.set(...q);
   roll?.set({ gain: ball.grounded ? Math.min(0.25, Math.hypot(ball.vx, ball.vz) * 0.025) : 0, filter: 160 + Math.hypot(ball.vx, ball.vz) * 85 });
 
-  const k = 1 - Math.exp(-6 * dt);
+  const k = pinned ? 0 : 1 - Math.exp(-6 * dt);
   stage.target.x += (ball.x - stage.target.x) * k;
   stage.target.y += (ball.y - stage.target.y) * k;
   stage.target.z += (ball.z - stage.target.z) * k;
@@ -181,4 +183,19 @@ function teleport(x, z) {
   stage.target.set(ball.x, ball.y, ball.z);
 }
 
-globalThis.city = { group, teleport, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };
+/**
+ * Points the camera at (x, z) metres (y metres up, the ground's height if left out), from `yaw`, `pitch` and `zoom`,
+ * and holds it there until `city.look()` lets it follow the ball again.
+ */
+function look({ x, z, y = null, yaw = stage.view.yaw, pitch = stage.view.pitch, zoom = stage.view.zoom } = {}) {
+  if (x === undefined) { pinned = null; return; }
+  const [tx, tz] = toTiles(x, z);
+  pinned = { x: tx, z: tz };
+  stage.target.set(tx, (y ?? city.terrain.heightAt(x, z)) / SCALE, tz);
+  Object.assign(stage.view.aim, { yaw, pitch, zoom });
+  Object.assign(stage.view, { yaw, pitch, zoom });
+  stage.view.step(1, true);
+  chooseLods(group, tx, tz);
+}
+
+globalThis.city = { group, teleport, look, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };

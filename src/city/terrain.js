@@ -85,6 +85,21 @@ export class Terrain {
 
   heightAt(x, z) { return this.sample(this.h, x, z); }
 
+  /** Levels the ground within `r` metres of (cx, cz) to its mean height there, easing back to the ground as it was over `feather` metres: for a plaza. */
+  level(cx, cz, r, feather = 10) {
+    let sum = 0, n = 0;
+    const each = (fn) => {
+      for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
+        const d = Math.hypot(this.x0 + i * this.cell - cx, this.z0 + j * this.cell - cz);
+        if (d < r + feather) fn(j * this.nx + i, d);
+      }
+    };
+    each((k, d) => { if (d < r) { sum += this.h[k]; n++; } });
+    const y = n ? sum / n : this.heightAt(cx, cz);
+    each((k, d) => { this.h[k] = d < r ? y : y + (this.h[k] - y) * smooth((d - r) / feather); });
+    return y;
+  }
+
   /**
    * A point `lift` metres over the ground at (x, z), lifted a little more where the ground is steep: a strip
    * is flat between its points and the ground is not, so on a slope it would sink through between them.

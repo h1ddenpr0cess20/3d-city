@@ -1,6 +1,6 @@
 import { areaOf, boundingRectangle, inside, open, triangulate, unit } from './geometry.js';
 import { linear } from './builder.js';
-import { LOOKS } from './looks.js';
+import { CORE, LOOKS, coreLook } from './looks.js';
 
 /**
  * Buildings out of footprints: walls that run up from the ground in whole
@@ -21,6 +21,15 @@ const FACADE = {
   sandstone: { storey: 3.6, ratio: 1, tints: ['#ffffff', '#f0e4dc', '#e0d0c4', '#d4c8bc'] },
   garage: { storey: 3.0, ratio: 1.0, tints: ['#d0ccc0', '#c0bcb2', '#d8d4c8'] },
   shop: { storey: 4.4, ratio: 2.4, tints: ['#ffffff', '#f0e6d8', '#e0e8ee', '#f2dcd0', '#e4ecdc'] },
+  // The city's own (facades.js).
+  'glass-bronze': { storey: 3.9, ratio: 1, tints: ['#ffffff'] },
+  'glass-blue': { storey: 3.9, ratio: 1, tints: ['#ffffff'] },
+  'glass-teal': { storey: 3.9, ratio: 1, tints: ['#ffffff'] },
+  'glass-dark': { storey: 3.9, ratio: 1, tints: ['#ffffff'] },
+  limestone: { storey: 3.9, ratio: 0.85, tints: ['#ffffff', '#f6f0e6', '#ece6da'] },
+  historic: { storey: 4.0, ratio: 0.8, tints: ['#d08a70', '#a8705c', '#fbecc8'] },
+  'historic-arched': { storey: 4.0, ratio: 0.8, tints: ['#d08a70', '#a8705c', '#fbecc8'] },
+  concrete: { storey: 4.2, ratio: 1.2, tints: ['#ffffff', '#f0f0ee'] },
 };
 const PLAIN = {
   stucco: { tile: 3, tints: ['#e6dcc8', '#d8cdb8', '#efe6d4', '#cfc6b4'] },
@@ -85,7 +94,9 @@ export function building(builder, terrain, b, index) {
   if (outer.length < 3) return;
   const seed = `${b.name ?? ''}${index}${outer[0][0]}`;
   const area = areaOf(b.rings[0]);
-  const h = heightOf(b);
+  // A height the list of the city's tallest buildings gives, for those built since the lidar flew (or that it missed).
+  const named = LOOKS[b.id] ?? LOOKS[b.name];
+  const h = named?.height ?? heightOf(b);
 
   // The ground under it: the lowest corner, so nothing hangs in the air on a slope.
   let low = Infinity, high = -Infinity;
@@ -93,9 +104,12 @@ export function building(builder, terrain, b, index) {
   const foot = low - Math.min(0.5, (high - low) * 0.5) - (high - low > 0.6 ? 0.4 : 0);
   const bottom = b.min ? foot + b.min : foot;
   let style = styleOf(b, h, area);
-  // The important buildings look as their photographs say.
-  const look = LOOKS[b.name];
-  if (look) style = { ...style, wall: look.wall, base: undefined, plain: undefined, tint: look.tint };
+  // The important buildings look as their photographs say; the rest of downtown as its kind of building does there.
+  const [cx, cz] = outer[0];
+  const core = Math.hypot(cx - CORE.centre[0], cz - CORE.centre[1]) < CORE.radius;
+  const look = named ?? (core ? coreLook(b, h, b.id ?? seed) : null);
+  if (look) style = { ...style, wall: look.wall, plain: undefined, base: look.base ?? null, tint: look.tint, cornice: look.cornice, glass: look.glass, penthouse: look.penthouse, roof: 'flat' };
+  else if (style.wall && !['house', 'garage'].includes(style.wall) && h >= 7) style = { ...style, cornice: { h: 0.5, d: 0.25, tint: '#bdb8b0' } };
 
   // Measured from the air, a roof's height is to its top: the walls stop where a hip roof begins.
   let hipRect = null, top = bottom + h;
@@ -108,7 +122,7 @@ export function building(builder, terrain, b, index) {
   }
 
   // A tower on a podium, a stepped roof: the lidar's levels, each its own piece, from the level below to its own.
-  const parts = b.measured?.parts;
+  const parts = named?.height ? null : b.measured?.parts;
   if (parts) {
     for (const [from, to, pieces] of parts) {
       for (const piece of pieces) raise(builder, piece, { bottom: bottom + from, top: bottom + to, base: from === 0, style, seed: `${seed}${from}`, h: to - from, roofColor: b.roofColor });
@@ -138,15 +152,17 @@ function raise(builder, polygon, { bottom, top, base, style, seed, h, hipRect = 
   });
 
   const wallBands = [];
-  if (style.base === 'shop' && base) {
-    const shop = FACADE.shop;
-    const ground = Math.min(shop.storey, h);
-    wallBands.push({ kind: 'shop', from: bottom, to: bottom + ground, tint: pick(shop.tints, seed + 's') });
-    if (style.wall && h - ground > 2) wallBands.push({ kind: style.wall, from: bottom + ground, to: top, tint: style.tint ? linear(style.tint) : pick(FACADE[style.wall].tints, seed) });
-    else if (h - ground > 2) wallBands.push({ kind: 'stucco', plain: true, from: bottom + ground, to: top, tint: pick(PLAIN.stucco.tints, seed) });
-  } else if (style.wall) wallBands.push({ kind: style.wall, from: bottom, to: top, tint: style.tint ? linear(style.tint) : pick(FACADE[style.wall].tints, seed) });
-  else if (style.base === 'shop') wallBands.push({ kind: 'stucco', plain: true, from: bottom, to: top, tint: pick(PLAIN.stucco.tints, seed) });
-  else wallBands.push({ kind: style.plain, plain: true, from: bottom, to: top, tint: pick(PLAIN[style.plain].tints, seed) });
+  const tintOf = (kind, t, salt) => (t ? linear(t) : pick((FACADE[kind] ?? PLAIN[kind]).tints, seed + salt));
+  const upper = style.wall ? { kind: style.wall, tint: tintOf(style.wall, style.tint, '') } : { kind: style.plain ?? 'stucco', plain: true, tint: tintOf(style.plain ?? 'stucco', null, '') };
+  // The lowest storeys: shop fronts, a stone base or a glass lobby, where the building reaches the ground.
+  const ground = style.base === 'shop' ? { wall: 'shop', h: FACADE.shop.storey } : style.base;
+  if (ground && base) {
+    const gh = Math.min(ground.h, h);
+    wallBands.push({ kind: ground.wall, from: bottom, to: bottom + gh, tint: tintOf(ground.wall, ground.tint, 's'), lower: true });
+    if (h - gh > 0.5) wallBands.push({ ...upper, from: bottom + gh, to: top });
+  } else wallBands.push({ ...upper, from: bottom, to: top });
+  // The side of it that is glass (a museum's wall to the river, an arena's entrance): every wall that faces that way.
+  const glassDir = style.glass ? (([x, z]) => { const l = Math.hypot(x, z) || 1; return [x / l, z / l]; })(style.glass.toward) : null;
 
   for (const ring of rings) {
     for (let i = 0; i < ring.length; i++) {
@@ -154,7 +170,9 @@ function raise(builder, polygon, { bottom, top, base, style, seed, h, hipRect = 
       const dx = B[0] - A[0], dz = B[1] - A[1], L = Math.hypot(dx, dz);
       if (L < 0.2) continue;
       const n = [-dz / L, 0, dx / L];
-      for (const band of wallBands) {
+      const glazed = glassDir && n[0] * glassDir[0] + n[2] * glassDir[1] > (style.glass.spread ?? 0.5);
+      for (const b0 of wallBands) {
+        const band = glazed && b0.kind !== 'shop' ? { ...b0, kind: style.glass.wall, plain: false, tint: [1, 1, 1] } : b0;
         const height = band.to - band.from;
         if (height <= 0.05) continue;
         let u1, v1, material;
@@ -175,9 +193,87 @@ function raise(builder, polygon, { bottom, top, base, style, seed, h, hipRect = 
     }
   }
 
+  // The cornice round the top, and what stands on a flat roof.
+  if (style.cornice && top - bottom > 3 && !hipRect) cornice(builder, rings[0], top, style.cornice);
   // The roof.
   if (hipRect) hip(builder, hipRect, top, `roof${seed}`, seed, roofColor);
-  else flat(builder, polygon, top, seed, roofColor);
+  else {
+    flat(builder, polygon, top, seed, roofColor);
+    if (style.penthouse !== false && area > 260 && h > 9) rooftop(builder, polygon, top, seed, area);
+  }
+}
+
+/**
+ * A cornice round the top of a wall: a band `h` metres deep standing `d` metres proud of it, with its underside and
+ * its top, and a low parapet lip above the roof. `ring` runs so that (-dz, dx) of each edge is outward.
+ */
+function cornice(builder, ring, top, { h = 1, d = 0.6, tint = '#e8e0d0' }) {
+  const n = ring.length, color = linear(tint), under = color.map((c) => c * 0.62);
+  const mat = 'road:concrete';
+  const lip = 0.35, y0 = top - h, y1 = top + lip;
+  // Each corner pushed out along the mitre of its two walls (no further than three times `d`, at a sharp corner).
+  const out = ring.map((p, i) => {
+    const a = ring[(i + n - 1) % n], b = ring[(i + 1) % n];
+    const e1 = [p[0] - a[0], p[1] - a[1]], e2 = [b[0] - p[0], b[1] - p[1]];
+    const l1 = Math.hypot(...e1) || 1, l2 = Math.hypot(...e2) || 1;
+    const n1 = [-e1[1] / l1, e1[0] / l1], n2 = [-e2[1] / l2, e2[0] / l2];
+    let m = [n1[0] + n2[0], n1[1] + n2[1]];
+    const ml = Math.hypot(...m) || 1;
+    m = [m[0] / ml, m[1] / ml];
+    const k = Math.min(3, 1 / Math.max(0.2, m[0] * n2[0] + m[1] * n2[1]));
+    return [p[0] + m[0] * d * k, p[1] + m[1] * d * k];
+  });
+  for (let i = 0; i < n; i++) {
+    const A = ring[i], B = ring[(i + 1) % n], A2 = out[i], B2 = out[(i + 1) % n];
+    const L = Math.hypot(B2[0] - A2[0], B2[1] - A2[1]);
+    if (L < 0.05) continue;
+    const nn = [-(B2[1] - A2[1]) / L, 0, (B2[0] - A2[0]) / L];
+    // The face, the underside (facing down) and the top (facing up).
+    builder.quad(mat, [A2[0], y0, A2[1]], [B2[0], y0, B2[1]], [B2[0], y1, B2[1]], [A2[0], y1, A2[1]], [0, 0], [L / 3, 0], [L / 3, (y1 - y0) / 3], [0, (y1 - y0) / 3], color, nn);
+    builder.quad(mat, [A[0], y0, A[1]], [B[0], y0, B[1]], [B2[0], y0, B2[1]], [A2[0], y0, A2[1]], [0, 0], [1, 0], [1, 1], [0, 1], under, [0, -1, 0]);
+    builder.quad(mat, [A[0], y1, A[1]], [A2[0], y1, A2[1]], [B2[0], y1, B2[1]], [B[0], y1, B[1]], [0, 0], [1, 0], [1, 1], [0, 1], color, [0, 1, 0]);
+    // The inside of the parapet lip, seen from the roof.
+    builder.quad(mat, [B[0], top, B[1]], [A[0], top, A[1]], [A[0], y1, A[1]], [B[0], y1, B[1]], [0, 0], [1, 0], [1, 1], [0, 1], under, [-nn[0], 0, -nn[2]]);
+  }
+}
+
+/** A box from y0 to y1 over the rectangle round (x, z) along (ax, az), `w` by `d` metres: four walls and a lid. */
+function box(builder, wallMat, lidMat, x, z, ax, az, w, d, y0, y1, color, lid = color) {
+  const px = -az, pz = ax, hw = w / 2, hd = d / 2;
+  const P = (s, t, y) => [x + ax * s + px * t, y, z + az * s + pz * t];
+  const c = [[hw, hd], [-hw, hd], [-hw, -hd], [hw, -hd]];
+  // Round the corners so that each wall faces out: the same way the walls of a building run.
+  for (let i = 0; i < 4; i++) {
+    const [s0, t0] = c[(i + 1) % 4], [s1, t1] = c[i];
+    const a = P(s0, t0, y0), b = P(s1, t1, y0);
+    const L = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    builder.quad(wallMat, a, b, P(s1, t1, y1), P(s0, t0, y1), [0, 0], [L / 3, 0], [L / 3, (y1 - y0) / 3], [0, (y1 - y0) / 3], color);
+  }
+  builder.quad(lidMat, P(hw, hd, y1), P(hw, -hd, y1), P(-hw, -hd, y1), P(-hw, hd, y1), [0, 0], [w / 3, 0], [w / 3, d / 3], [0, d / 3], lid, [0, 1, 0]);
+}
+
+/** What stands on a flat roof: a penthouse for the lifts and plant, and air-handling units about it. */
+function rooftop(builder, polygon, top, seed, area) {
+  const r = boundingRectangle(polygon[0]);
+  if (!r || r.w < 8 || r.d < 6) return;
+  const grey = linear('#b8b6b0');
+  const big = top > 40;
+  const pw = Math.max(4, Math.min(r.w * 0.34, 22)), pd = Math.max(3.5, Math.min(r.d * 0.34, 14));
+  const ox = (unit(`${seed}px`) - 0.5) * (r.w - pw) * 0.4, oz = (unit(`${seed}pz`) - 0.5) * (r.d - pd) * 0.4;
+  const cx = r.x + r.ax * ox - r.az * oz, cz = r.z + r.az * ox + r.ax * oz;
+  const fits = (x, z, w, d) => [[1, 1], [-1, 1], [-1, -1], [1, -1]].every(([s, t]) => inside(polygon, x + r.ax * s * w / 2 - r.az * t * d / 2, z + r.az * s * w / 2 + r.ax * t * d / 2));
+  if (fits(cx, cz, pw + 2, pd + 2)) box(builder, 'wall:block', 'ground:membrane-grey', cx, cz, r.ax, r.az, pw, pd, top - 0.1, top + (big ? 4.6 : 3.2), grey);
+  // The units: steel boxes with a fan on top, a few on a small roof and more on a big one.
+  const count = Math.min(8, 1 + Math.floor(area / 500));
+  const steel = linear('#9ea4aa');
+  for (let k = 0; k < count; k++) {
+    const s = (unit(`${seed}u${k}`) - 0.5) * r.w * 0.8, t = (unit(`${seed}v${k}`) - 0.5) * r.d * 0.8;
+    const x = r.x + r.ax * s - r.az * t, z = r.z + r.az * s + r.ax * t;
+    const w = 2 + unit(`${seed}w${k}`) * 2.5, d = 1.4 + unit(`${seed}d${k}`) * 1;
+    if (Math.abs(s - ox) < (pw + w) / 2 + 0.5 && Math.abs(t - oz) < (pd + d) / 2 + 0.5) continue;
+    if (!fits(x, z, w + 1.5, d + 1.5)) continue;
+    box(builder, 'prop:steel', 'prop:steel', x, z, r.ax, r.az, w, d, top - 0.05, top + 1.3 + unit(`${seed}h${k}`) * 0.6, steel, steel.map((c) => c * 0.8));
+  }
 }
 
 function flat(builder, rings, y, seed, photo = null) {
@@ -190,6 +286,8 @@ function flat(builder, rings, y, seed, photo = null) {
     material = green > 0.085 ? 'ground:turf' : lum >= 168 ? 'ground:membrane-white' : lum >= 138 && unit(`${seed}m`) < 0.55 ? 'ground:membrane-grey' : 'ground:gravel-roof';
     tile = material === 'ground:turf' ? 1.5 : material === 'ground:gravel-roof' ? 2 : 3;
     color = tintToward(material, [r, g, b]);
+    // A white roof in the sun is bright in the photograph and brighter still lit in the scene: kept a little down, so it does not glare.
+    if (material === 'ground:membrane-white') color = color.map((c) => c * 0.8);
   } else {
     // Each roof is its own kind: white or grey membrane, or gravel over tar.
     let pick = unit(seed + 'roof') * FLAT_ROOFS.reduce((a, r) => a + r[2], 0), kind = FLAT_ROOFS[0];

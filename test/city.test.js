@@ -123,6 +123,7 @@ test('a ball put on a bridge rolls along it and does not fall through', async ()
   const { createBall, placeBall, stepBall, World } = await import('madness-engine/physics');
   const { cityWorld } = await import('../src/city/scene.js');
   const { WALKS } = await import('../src/city/bridges.js');
+  const { widthOf } = await import('../src/city/ground.js');
   const data = load();
   const city = buildCity(data);
   const world = cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks);
@@ -137,16 +138,19 @@ test('a ball put on a bridge rolls along it and does not fall through', async ()
       const a = p.pts[i0], b = p.pts[j], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       const ball = createBall();
       placeBall(ball, (a[0] - city.bounds.x0) / 4, p.y[i0] / 4 + 0.6, (a[1] - city.bounds.z0) / 4);
-      let gap = Infinity;
+      // Through the deck: over it and on it one moment, well under it the next. (Rolled off its side where it runs at grade, the ball may go down a bank and under it.)
+      let through = false, onAt = 0;
       for (let k = 0; k < 600; k++) {
         stepBall(ball, world, (b[0] - a[0]) / l, (b[1] - a[1]) / l, 1 / 60, { topSpeed: 12 });
         const mx = ball.x * 4 + city.bounds.x0, mz = ball.z * 4 + city.bounds.z0;
         let bi = 0, bd = Infinity;
         p.pts.forEach(([x, z], n) => { const dd = (x - mx) ** 2 + (z - mz) ** 2; if (dd < bd) { bd = dd; bi = n; } });
-        if (bd < 36) gap = Math.min(gap, ball.y * 4 - p.y[bi]);
+        const over = bd < (widthOf(road) / 2 - 0.5) ** 2, gap = ball.y * 4 - p.y[bi];
+        if (over && gap < -2.5 && k - onAt < 20) through = true;
+        if (over && gap > -1) onAt = k;
       }
       tried++;
-      if (gap < -2.5) fell.push(`${road.name ?? road.class} at ${Math.round(a[0])},${Math.round(a[1])}`);
+      if (through) fell.push(`${road.name ?? road.class} at ${Math.round(a[0])},${Math.round(a[1])}`);
     }
   }
   assert.ok(tried > 60, `${tried} tried`);

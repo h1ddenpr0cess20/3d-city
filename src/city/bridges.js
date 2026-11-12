@@ -13,6 +13,10 @@ export const WALKS = new Set(['footway', 'path', 'cycleway', 'steps', 'pedestria
 const GRADE = 0.065;
 /** The clearance under a bridge, in metres: over a street, and over a path. */
 const OVER_ROAD = 5.6, OVER_WALK = 3.6;
+/** How high a highway's viaduct stands over the ground it crosses, by its level: the S-curve of US-131 and the ramps of I-196 stand on piers, not on the ground. */
+const VIADUCT = { 1: 6.8, 2: 12.6, 3: 18 };
+/** The roads that ride a viaduct wherever the map says they are a bridge, not only where they cross something. */
+export const HIGHWAY = new Set(['motorway', 'trunk']);
 
 /**
  * The skywalks: the walkways held up between buildings, named so or running into them. They stay at one height
@@ -80,6 +84,24 @@ export function profiles(roads, terrain, skip = new Set()) {
   const top = (i) => Math.max(0, ...(Array.isArray(roads[i].level) ? roads[i].level.map((l) => l.value) : [0]));
   bridged.sort((a, b) => top(a) - top(b));
 
+  // Where roads meet: each end of every road, by its position, to tell an end that comes down to a street from one that carries on as a bridge.
+  const key = (x, z) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
+  const nodes = new Map();
+  roads.forEach((r, i) => {
+    if (r.subtype !== 'road' || r.line.length < 2 || skip.has(r) || tunnelled(r)) return;
+    for (const end of [0, 1]) {
+      const [x, z] = r.line[end ? r.line.length - 1 : 0], k = key(x, z);
+      if (!nodes.has(k)) nodes.set(k, []);
+      nodes.get(k).push({ road: r, end, x, z });
+    }
+  });
+  /** Whether a road's end comes down to the ground: some other road meets it there and none of them is a bridge at that end. */
+  const grounded = (road, end) => {
+    const [x, z] = road.line[end ? road.line.length - 1 : 0];
+    const others = (nodes.get(key(x, z)) ?? []).filter((e) => e.road !== road);
+    return others.length > 0 && !others.some((e) => within(rangesOf(e.road), e.end ? 1 : 0));
+  };
+
   const out = new Map();
   const wet = (x, z) => terrain.waterLevel !== null && terrain.heightAt(x, z) < terrain.waterLevel + 0.6;
   for (const ri of bridged) {
@@ -126,19 +148,29 @@ export function profiles(roads, terrain, skip = new Set()) {
       const bank = (i) => Math.max(terrain.rawAt(pts[i][0], pts[i][1]), ground[i]) + 0.3;
       const ya = bank(ia), yb = bank(ib);
       for (let i = ia; i <= ib; i++) base[i] = Math.max(ya + (yb - ya) * ((s[i] - s[ia]) / (s[ib] - s[ia] || 1)), ground[i] + 0.2);
+      // A highway's bridge is a viaduct: held its clearance over the land all along, coming down at road grade only toward an end that meets the streets.
+      if (HIGHWAY.has(road.class)) {
+        const down0 = grounded(road, 0), down1 = grounded(road, 1);
+        for (let i = ia; i <= ib; i++) {
+          if (wet(pts[i][0], pts[i][1])) continue;
+          const clear = VIADUCT[Math.max(1, Math.min(3, levelAt(road, s[i] / sTotal) || 1))];
+          const toEnd = Math.min(down0 ? s[i] : Infinity, down1 ? sTotal - s[i] : Infinity);
+          base[i] = Math.max(base[i], ground[i] + Math.min(clear, Math.max(0.2, toEnd * GRADE)));
+        }
+      }
     }
-    const y = new Float64Array(n), open = new Array(n).fill(false);
+    const y = new Float64Array(n), open = new Array(n).fill(false), over = new Array(n).fill(false);
     for (let i = 0; i < n; i++) {
       let h = base[i];
       for (const c of crossings) {
         const d = Math.abs(s[i] - c.s);
         h = Math.max(h, c.y - GRADE * d);
-        if (d < 18) open[i] = true;
+        if (d < 18) open[i] = over[i] = true;
       }
       y[i] = h;
       if (wet(pts[i][0], pts[i][1])) open[i] = true;
     }
-    out.set(road, { pts, s, y, ground, open, total: sTotal });
+    out.set(road, { pts, s, y, ground, open, over, total: sTotal });
   }
   // A pavement on a bridge keeps level with the road beside it.
   const decks = new Map();
@@ -168,23 +200,13 @@ export function profiles(roads, terrain, skip = new Set()) {
     for (let i = p.y.length - 2; i >= 0; i--) p.y[i] = Math.max(p.y[i], p.y[i + 1] - step);
   };
   for (const p of out.values()) limit(p);
-  const key = (x, z) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
-  const nodes = new Map();
-  roads.forEach((r, i) => {
-    if (r.subtype !== 'road' || r.line.length < 2 || skip.has(r) || tunnelled(r)) return;
-    for (const end of [0, 1]) {
-      const [x, z] = r.line[end ? r.line.length - 1 : 0], k = key(x, z);
-      if (!nodes.has(k)) nodes.set(k, []);
-      nodes.get(k).push({ road: r, end, x, z });
-    }
-  });
   const deckOf = (road) => {
     let p = out.get(road);
     if (!p) {
       const pts = sampleLine(road.line, 5), s = new Float64Array(pts.length);
       for (let i = 1; i < pts.length; i++) s[i] = s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
       const ground = pts.map(([x, z]) => terrain.heightAt(x, z));
-      p = { pts, s, y: Float64Array.from(ground), ground, open: new Array(pts.length).fill(false), total: s[pts.length - 1] || 1, ramp: true };
+      p = { pts, s, y: Float64Array.from(ground), ground, open: new Array(pts.length).fill(false), over: new Array(pts.length).fill(false), total: s[pts.length - 1] || 1, ramp: true };
     }
     return p;
   };

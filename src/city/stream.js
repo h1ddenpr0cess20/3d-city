@@ -77,7 +77,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     scene.add(group);
     const world = cityWorld(World, built.solid, bounds, built.trunks, built.reach);
     worlds.add(world);
-    Object.assign(t, { state: 'built', group, world, ground: built.ground, names: built.names, lamps: built.lamps ?? [] });
+    Object.assign(t, { state: 'built', group, world, ground: built.ground, names: built.names, roadData: built.roadData ?? [], lamps: built.lamps ?? [] });
     const b = backdrops.get(key);
     if (b) b.visible = false;
     metro.onTile?.(key, t);
@@ -87,6 +87,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     const t = tiles.get(key);
     tiles.delete(key);
     if (t?.state !== 'built') return;
+    metro.onDrop?.(key, t);
     scene.remove(t.group);
     t.group.traverse((m) => m.geometry?.dispose());
     dropMaterial(`sign:${key}`);
@@ -102,7 +103,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
   };
 
   const metro = {
-    index, shared, onTile,
+    index, shared, onTile, onDrop: null,
     /** Asks for the tiles near (x, z) metres, nearest first, and lets go of the far ones; call as the ball moves. */
     update(x, z) {
       const wanted = [];

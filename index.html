@@ -12,9 +12,10 @@
       #hud small { display: block; opacity: 0.75; margin-top: 2px; }
       #overlay { position: fixed; inset: 0; pointer-events: none; }
       button { font: inherit; color: inherit; cursor: pointer; }
-      .bar { margin-top: 8px; display: flex; gap: 6px; pointer-events: auto; }
+      .bar { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; max-width: min(680px, calc(100vw - 32px)); pointer-events: auto; }
       .bar button { background: rgba(14, 18, 24, 0.72); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; padding: 5px 11px; font-size: 13px; backdrop-filter: blur(6px); }
       .bar button:hover { background: rgba(40, 48, 60, 0.85); }
+      .bar button[aria-pressed="true"] { background: rgba(255, 207, 74, 0.16); border-color: rgba(255, 207, 74, 0.65); }
       .where { position: absolute; left: 16px; bottom: 14px; text-shadow: 0 1px 3px #000; }
       .where .street { font-size: 17px; }
       .where .area { font-size: 13px; opacity: 0.75; letter-spacing: 0.04em; text-transform: uppercase; }

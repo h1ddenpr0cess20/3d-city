@@ -27,6 +27,7 @@ import { SCALE } from './city/config.js';
 import { STADIUM, AMPHITHEATER } from './city/venues.js';
 import { createHud } from './hud.js';
 import { createFlags } from './flags.js';
+import { nightTick, setNight } from './city/night.js';
 
 const STEP = 1 / 120;
 const params = new URLSearchParams(location.search);
@@ -203,6 +204,48 @@ function nameNear(x, z) {
   return best && best.d < 30 * 30 ? best.name : '';
 }
 
+// ———————————————— night
+// O (or the ☾ button) turns the sky to night and back over a few seconds; `?sky=night` starts there. The windows, the
+// signs, the lamps, the market's greenhouse and the station's canopy light up as it darkens (city/night.js); and the
+// nearest street lamps cast light of their own.
+const coreLamps = city.builder.lamps ?? [];
+let nightAim = params.get('sky') === 'night' ? 1 : params.get('sky') === 'dusk' ? 0.55 : 0, nightNow = nightAim, clock = 0;
+setNight(nightNow);
+const LAMPS = 8;
+const lampLights = Array.from({ length: LAMPS }, () => {
+  const l = new GFX.PointLight(new GFX.Color('#ffc884'), 0, 7, 2);
+  l.visible = false;
+  scene.add(l);
+  return l;
+});
+function toggleNight() {
+  nightAim = nightAim > 0.5 ? 0 : 1;
+  ocean.setSky(nightAim ? 'night' : 'noon', 5);
+  nightButton.textContent = nightAim ? '☀ Day (O)' : '☾ Night (O)';
+}
+const nightButton = Object.assign(document.createElement('button'), { textContent: nightAim > 0.5 ? '☀ Day (O)' : '☾ Night (O)', onclick: () => toggleNight() });
+document.querySelector('#hud .bar')?.append(nightButton);
+addEventListener('keydown', (e) => { if (e.code === 'KeyO' && !(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement)) toggleNight(); });
+let lampTick = 0;
+/** The lamps nearest (x, z) metres lit, at night. */
+function lightLamps(x, z) {
+  const on = nightNow > 0.05;
+  if (!on) { for (const l of lampLights) l.visible = false; return; }
+  if (lampTick++ % 15 === 0) {
+    const near = [];
+    const see = (p) => { const d = (p[0] - x) ** 2 + (p[2] - z) ** 2; if (d < 160 * 160) near.push([d, p]); };
+    for (const p of coreLamps) see(p);
+    if (metro) for (const p of metro.lamps()) see(p);
+    near.sort((a, b) => a[0] - b[0]);
+    lampLights.forEach((l, i) => {
+      const p = near[i]?.[1];
+      l.visible = Boolean(p);
+      if (p) l.position.set((p[0] - city.bounds.x0) / SCALE, p[1] / SCALE, (p[2] - city.bounds.z0) / SCALE);
+    });
+  }
+  for (const l of lampLights) l.intensity = 5 * nightNow;
+}
+
 let accumulator = 0;
 /** A camera pinned somewhere by `city.look` (for looking round the city from the console), or null to follow the ball. */
 let pinned = null;
@@ -224,6 +267,10 @@ console.log('ready in', Math.round(performance.now()), 'ms');
 
 stage.run((dt) => {
   ocean.update(dt);
+  clock += dt;
+  if (Math.abs(nightAim - nightNow) > 1e-3) { nightNow += Math.sign(nightAim - nightNow) * Math.min(Math.abs(nightAim - nightNow), dt / 5); setNight(nightNow); }
+  nightTick(clock);
+  lightLamps(stage.target.x * SCALE + city.bounds.x0, stage.target.z * SCALE + city.bounds.z0);
   chooseLods(group, stage.target.x, stage.target.z);
   if (metro) {
     // The tiles round where the camera looks (the ball, or where `look` points it), asked for as it goes.

@@ -41,8 +41,8 @@ export function stationCanopy(builder, terrain, b) {
       const A = P(u, a), B = P(u1, a), C = P(u1, c), D = P(u, c);
       const n = [0, 1, 0];
       // Top (wound to face up whichever way the axes run) and underside.
-      if (along) { builder.quad('prop:cloth', A, D, C, B, [0, 0], [1, 0], [1, 1], [0, 1], white, n); builder.quad('prop:cloth', A, B, C, D, [0, 0], [1, 0], [1, 1], [0, 1], under, [0, -1, 0]); }
-      else { builder.quad('prop:cloth', A, B, C, D, [0, 0], [1, 0], [1, 1], [0, 1], white, n); builder.quad('prop:cloth', A, D, C, B, [0, 0], [1, 0], [1, 1], [0, 1], under, [0, -1, 0]); }
+      if (along) { builder.quad('prop:canopy', A, D, C, B, [0, 0], [1, 0], [1, 1], [0, 1], white, n); builder.quad('prop:canopy', A, B, C, D, [0, 0], [1, 0], [1, 1], [0, 1], under, [0, -1, 0]); }
+      else { builder.quad('prop:canopy', A, B, C, D, [0, 0], [1, 0], [1, 1], [0, 1], white, n); builder.quad('prop:canopy', A, D, C, B, [0, 0], [1, 0], [1, 1], [0, 1], under, [0, -1, 0]); }
     }
   }
   // The masts: up each tier's middle, at its crests, standing above the fabric; and short posts at its low edges.

@@ -62,6 +62,8 @@ export function lamps(builder, terrain, roads, buildings, { centre = [-316, -163
       const y = terrain.heightAt(x, z) + 0.34;
       for (const [name, part] of Object.entries(template)) builder.stamp(`prop:${name}`, part, x, y, z, yaw, 1, 1, null, 'near');
       builder.trunks.push([x, z, 0.1, y, y + 3]);
+      // Where its light hangs, out over the street: for the lamps lit at night (main.js).
+      (builder.lamps ??= []).push([x - nx * side * 1.05, y + 4.3, z - nz * side * 1.05]);
       n++;
     }
   }

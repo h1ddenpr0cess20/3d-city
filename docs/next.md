@@ -91,6 +91,7 @@ commit it, or use **Copy for Claude** in the list, and say "work through the fla
 
 ## 7. Ideas not started
 
-- Night: the station canopy's coloured lights, the signs lit, the market's greenhouse glowing.
+- Night (done: **O** or the ☾ button, or `?sky=night`; `src/city/night.js`): next would be headlights, lit
+  skywalks, and the bridges' lights on the river.
 - People and traffic: buses under the station canopy, cars on the streets.
 - The lakeshore: the map stops 45 km short of Grand Haven and Holland; `scripts/metro.py` would take a wider box.

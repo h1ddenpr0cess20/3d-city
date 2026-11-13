@@ -2,6 +2,7 @@ import { surfaceMaterial, wallMaterial } from 'madness-engine/textures/town/text
 import { SURFACES, texturesOf } from './surfaces.js';
 import { SCALE } from './config.js';
 import { CELL } from './builder.js';
+import { dressForNight, forgetGlow } from './night.js';
 
 /** The material a part of the city is drawn with, from the name the builder gave it. */
 export function materialFor(GFX, name, cache, painted) {
@@ -11,10 +12,11 @@ export function materialFor(GFX, name, cache, painted) {
     if (name === 'prop:glass') {
       // A greenhouse's glass: clear, bright with the sky, a little lit from within.
       m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: 0.06, metalness: 0.35, emissive: new GFX.Color('#2a3a30'), emissiveIntensity: 0.6 });
+      dressForNight(GFX, name, m);
       cache.set(name, m);
       return m;
     }
-    const glow = name === 'prop:glow', matte = name === 'prop:cloth' || name === 'prop:board';
+    const glow = name === 'prop:glow', matte = name === 'prop:cloth' || name === 'prop:board' || name === 'prop:canopy';
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: glow ? 0.4 : matte ? 0.88 : 0.5, metalness: glow || matte ? 0 : name === 'prop:steel' ? 0.55 : 0.6, ...(glow ? { emissive: new GFX.Color('#ffd890'), emissiveIntensity: 0.9 } : {}) });
   } else if (name.startsWith('tree:')) {
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: name === 'tree:bark' ? 0.95 : 0.82, metalness: 0 });
@@ -33,6 +35,8 @@ export function materialFor(GFX, name, cache, painted) {
   // The ground, the streets, the roofs and the plain walls are tiled over whole blocks: they hide the repeat (a
   // facade's windows are meant to line up, so it keeps its grid).
   if (/^(road|ground|surface):/.test(name) || /^wall:(stucco|block|corrugated|clapboard)$/.test(name)) m.antiTile = true;
+  // What of it glows at night (night.js).
+  dressForNight(GFX, name, m);
   cache.set(name, m);
   return m;
 }
@@ -48,6 +52,7 @@ export function signMaterial(GFX, key, canvas) {
   map.colorSpace = GFX.SRGBColorSpace;
   map.anisotropy = 8;
   const m = new GFX.MeshStandardMaterial({ name: `sign:${key}`, map, vertexColors: true, roughness: 0.55, metalness: 0 });
+  dressForNight(GFX, `sign:${key}`, m);
   MATERIALS.set(`sign:${key}`, m);
   return m;
 }
@@ -55,6 +60,7 @@ export function dropMaterial(name) {
   const m = MATERIALS.get(name);
   if (!m) return;
   MATERIALS.delete(name);
+  forgetGlow(m);
   m.map?.dispose?.();
   m.dispose?.();
 }

@@ -80,9 +80,25 @@ const ocean = createOcean(GFX, { sea: { ...river.sea }, sky: params.get('sky') ?
 scene.add(ocean.group);
 ocean.dress(stage);
 ocean.group.position.y = (city.terrain.waterLevel ?? -1) / SCALE - 0.02;
-ocean.sea.run = river.run;
-// The Grand River runs north through the city: up the map, which is -z.
-ocean.sea.current = [0, -0.55];
+// A river's ripples do not run on their own: the current carries them, and nothing else moves the water.
+ocean.sea.run = 0;
+// The current follows the river: the engine's ocean has one current for the whole map, so it is turned, as the camera
+// moves, to the way the river runs where the camera is (its centreline in the map, in the order it is drawn: down the map).
+const CURRENT = 0.55;
+const reaches = water.filter((w) => w.class === 'river' && w.line?.length > 1).map((w) => w.line);
+const flowAt = (x, z) => {
+  let best = null;
+  for (const line of reaches) {
+    for (let i = 0; i < line.length - 1; i++) {
+      const [ax, az] = line[i], [bx, bz] = line[i + 1], dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
+      const d = Math.hypot(x - (ax + t * dx), z - (az + t * dz));
+      if (!best || d < best.d) best = { d, x: dx / Math.sqrt(len2), z: dz / Math.sqrt(len2) };
+    }
+  }
+  return best ? [best.x, best.z] : [0, 1];
+};
+ocean.sea.current = [0, CURRENT];
 
 await say('laying the streets…');
 const painted = await painting;
@@ -266,6 +282,13 @@ document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
 
 stage.run((dt) => {
+  {
+    // Turn the current to the river's way where the camera is, smoothly, so a bend is not a jolt.
+    const [fx, fz] = flowAt(stage.target.x * SCALE + city.bounds.x0, stage.target.z * SCALE + city.bounds.z0);
+    const k = Math.min(1, dt * 2), c = ocean.sea.current;
+    c[0] += (fx * CURRENT - c[0]) * k;
+    c[1] += (fz * CURRENT - c[1]) * k;
+  }
   ocean.update(dt);
   clock += dt;
   if (Math.abs(nightAim - nightNow) > 1e-3) { nightNow += Math.sign(nightAim - nightNow) * Math.min(Math.abs(nightAim - nightNow), dt / 5); setNight(nightNow); }

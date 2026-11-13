@@ -26,6 +26,11 @@ const STONE = '#f4ecdc';
 const CORNICE = { h: 1.1, d: 0.7, tint: '#e8e0d0' };
 
 export const LOOKS = {
+  // Heartside's entertainment district. The Pyramid Scheme (68 Commerce, the old Maxi's): a two-storey brick block at
+  // Commerce and Oakes, painted dark, its windows black, the bar and the stage behind them.
+  'Pyramid Scheme': { wall: 'historic', tint: '#6a6466', base: { wall: 'shop', h: 4.4, tint: '#d8d2cc' }, cornice: { h: 0.9, d: 0.5, tint: '#2a2628' }, penthouse: false },
+  // The Downtown Market's hall (market.js builds the rest): red-brown brick over a ground floor of glass, a dark steel edge.
+  'Grand Rapids Downtown Market': { wall: 'historic', tint: '#b8745e', base: { wall: 'glass-dark', h: 4.6 }, cornice: { h: 0.6, d: 0.4, tint: '#3a3f44' }, penthouse: false },
   // Pearl and Monroe: the Amway Grand Plaza (the old Pantlind, 1913: dark red-brown brick over a pale stone base,
   // a deep cornice) and its tower of bronze glass on the river.
   'Amway Grand Hotel': { wall: 'glass-bronze', tint: '#ffffff', base: { wall: 'glass-bronze', h: 8 }, cornice: { h: 0.6, d: 0.3, tint: '#5a4636' } },

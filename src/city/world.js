@@ -1,6 +1,7 @@
 import { Builder } from './builder.js';
 import { building, footOf } from './buildings.js';
 import { shopfronts, signs } from './storefronts.js';
+import { MARKET, downtownMarket } from './market.js';
 import { dress, drape, groundRoads, lay, skirt } from './ground.js';
 import { Terrain } from './terrain.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
@@ -179,13 +180,14 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
 
   // The buildings; in a tile, those with a shop, a bar or a restaurant in them dressed as a main street's, with signs.
   const front = streetward(data.roads);
-  if (tile && data.places) boards = shopfronts(data.buildings, data.places, data.roads);
+  if (data.places) boards = shopfronts(data.buildings, data.places, data.roads);
   data.buildings.forEach((b, i) => {
     if (b.id === STAGE_ID) return;
+    if (b.name === MARKET) { downtownMarket(builder, terrain, b, data.lidar?.[b.id], i); return; }
     const [x, z] = b.rings[0][0];
     building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor: data.roofs?.[b.id], front: inHeritageHill(x, z) ? front(b.rings[0]) : null }, i);
   });
-  if (boards.length) signs(builder, terrain, boards, tile.key, (b) => footOf(terrain, b));
+  if (boards.length) signs(builder, terrain, boards, tile?.key ?? 'core', (b) => footOf(terrain, b));
 
   // The places that are more than a footprint: Rosa Parks Circle, the art museum's porch, the planetarium, the Calder.
   if (!tile) {

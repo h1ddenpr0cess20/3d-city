@@ -8,6 +8,12 @@ export function materialFor(GFX, name, cache, painted) {
   if (cache.has(name)) return cache.get(name);
   let m;
   if (name.startsWith('prop:')) {
+    if (name === 'prop:glass') {
+      // A greenhouse's glass: clear, bright with the sky, a little lit from within.
+      m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: 0.06, metalness: 0.35, emissive: new GFX.Color('#2a3a30'), emissiveIntensity: 0.6 });
+      cache.set(name, m);
+      return m;
+    }
     const glow = name === 'prop:glow', matte = name === 'prop:cloth' || name === 'prop:board';
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: glow ? 0.4 : matte ? 0.88 : 0.5, metalness: glow || matte ? 0 : name === 'prop:steel' ? 0.55 : 0.6, ...(glow ? { emissive: new GFX.Color('#ffd890'), emissiveIntensity: 0.9 } : {}) });
   } else if (name.startsWith('tree:')) {

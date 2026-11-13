@@ -117,7 +117,9 @@ export function building(builder, terrain, b, index) {
   // The important buildings look as their photographs say; the rest of downtown as its kind of building does there.
   const [cx, cz] = outer[0];
   const core = Math.hypot(cx - CORE.centre[0], cz - CORE.centre[1]) < CORE.radius;
-  const front = !named && b.storefront && style.roof !== 'hip' && area < 3000 ? storefrontLook(b.id ?? seed) : null;
+  // A shop, bar or restaurant's building: downtown, its block as downtown's are (with shop windows); elsewhere a main street's.
+  const shopLook = () => (core ? (({ base, ...l }) => ({ ...l, base: { wall: 'shop', h: 4.4 } }))(coreLook(b, Math.max(h, 7), b.id ?? seed) ?? storefrontLook(b.id ?? seed)) : storefrontLook(b.id ?? seed));
+  const front = !named && b.storefront && style.roof !== 'hip' && area < 3000 ? shopLook() : null;
   const look = named ?? front ?? (core ? coreLook(b, h, b.id ?? seed) : null);
   if (look) style = { ...style, wall: look.wall, plain: undefined, base: look.base ?? null, tint: look.tint, cornice: look.cornice, glass: look.glass, penthouse: look.penthouse, roof: 'flat' };
   else if (style.wall && !['house', 'garage'].includes(style.wall) && h >= 7) style = { ...style, cornice: { h: 0.5, d: 0.25, tint: '#bdb8b0' } };
@@ -361,7 +363,7 @@ function hip(builder, r, y, key, seed, photo = null) {
  * A canopy: a flat roof `h` metres up on slim steel posts, its fascia round the edge and its underside lit pale, with
  * nothing to bump into under it but the posts.
  */
-function canopy(builder, rings, foot, h, seed) {
+export function canopy(builder, rings, foot, h, seed) {
   const ring = open(rings[0]);
   const top = foot + h, deep = 0.7;
   const fascia = [0.92, 0.92, 0.9], under = [0.82, 0.82, 0.8], steel = [0.55, 0.57, 0.6];

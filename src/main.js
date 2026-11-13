@@ -19,7 +19,8 @@ import { riverOf } from 'madness-engine/river';
 import { MOODS } from 'madness-engine/moods';
 import { buildCity } from './city/world.js';
 import { fullTrees } from './city/trees.js';
-import { cityGroup, cityWorld, chooseLods } from './city/scene.js';
+import { cityGroup, cityWorld, chooseLods, signMaterial } from './city/scene.js';
+import { paintAtlas } from './city/storefronts.js';
 import { createMetro } from './city/stream.js';
 import { SURFACES, paintSurfaces } from './city/surfaces.js';
 import { SCALE } from './city/config.js';
@@ -37,6 +38,8 @@ await say('reading the map…');
 const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green] = await Promise.all(
   ['elevation', 'water', 'landuse', 'land', 'infrastructure', 'roads', 'buildings', 'lidar', 'trees', 'roofs', 'green'].map(get),
 );
+// Downtown's bars, restaurants and shops, for their signs (scripts/metro.py `places`), if they have been fetched.
+const places = await get('places').catch(() => null);
 
 // The ground's textures paint in workers while the city is built here.
 let paintedCount = 0;
@@ -49,7 +52,7 @@ const hasMetro = params.get('metro') !== '0' && await fetch(`${metroBase}index.j
 await say(`raising ${buildings.length.toLocaleString()} buildings…`);
 // The greater area's heights, for downtown's ground past its edge, where its streets run on into the tiles.
 const outer = hasMetro ? await fetch(`${metroBase}elevation.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green }, { alone: !hasMetro, outer });
+const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green, places }, { alone: !hasMetro, outer });
 let parts = city.builder.finish();
 // The builder's own lists are done with once they are typed arrays.
 city.builder.parts.clear();
@@ -81,6 +84,8 @@ ocean.sea.current = [0, -0.55];
 
 await say('laying the streets…');
 const painted = await painting;
+// The names on downtown's shop signs, painted before the meshes ask for them.
+if (city.signs.length) signMaterial(GFX, 'core', paintAtlas(city.signs));
 const group = cityGroup(GFX, parts, city.bounds, painted, { cells: city.builder.fullTrees, make: fullTrees });
 parts = null;
 scene.add(group);
@@ -132,13 +137,16 @@ for (const event of ['pointerdown', 'keydown']) addEventListener(event, () => au
 
 // The map, the places to go to, the speed: the greater city's map where it has been fetched.
 const mapData = hasMetro ? await fetch(`${metroBase}map.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-const places = [
+const destinations = [
   { name: 'Downtown', x: spot.x, z: spot.z, kind: 'neighbourhood' },
   { name: 'Amway Stadium', x: STADIUM[0] + 75, z: STADIUM[1] - 60, kind: 'neighbourhood' },
+  // Heartside's bars, clubs and restaurants, on Commerce and Ionia; the Downtown Market on Ionia.
+  { name: 'Heartside (Pyramid Scheme)', x: -93, z: 318, kind: 'neighbourhood' },
+  { name: 'Downtown Market', x: -168, z: 1030, kind: 'neighbourhood' },
   { name: 'Acrisure Amphitheater', x: AMPHITHEATER[0] + 60, z: AMPHITHEATER[1] - 70, kind: 'neighbourhood' },
   ...(mapData?.places ?? []).filter((p) => p.name !== 'Downtown'),
 ];
-const hud = createHud({ data: mapData, places, go: (x, z) => teleport(x, z) });
+const hud = createHud({ data: mapData, places: destinations, go: (x, z) => teleport(x, z) });
 
 const input = createInput(host, {
   presses: { ...PRESSES, KeyR: 'restart' },

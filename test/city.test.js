@@ -184,6 +184,36 @@ test('a ball rolls along the streets, over their kerbs', async () => {
   assert.ok(stuck / tried < 0.04, `${stuck} of ${tried} stuck on a street`);
 });
 
+test("a bar's signs, its board and its blade, face out and read the right way from where they are seen", async () => {
+  const { Builder } = await import('../src/city/builder.js');
+  const { signs } = await import('../src/city/storefronts.js');
+  const terrain = { heightAt: () => 0 };
+  for (const [A, B, n] of [[[0, 0], [12, 0], [0, 1]], [[0, 0], [12, 0], [0, -1]], [[0, 0], [0, 12], [1, 0]], [[3, 3], [10, 10], [-0.707, 0.707]]]) {
+    const b = new Builder();
+    signs(b, terrain, [{ name: 'The Pyramid Scheme', kind: 'venue', b: {}, A, B, n, t0: 2, t1: 6, L: Math.hypot(B[0] - A[0], B[1] - A[1]), room: 12, slot: 0, used: 0.6 }], 'k', () => 0);
+    const { pos: P, uv: U, nor: N } = b.finish().find((p) => p.material === 'sign:k');
+    let blades = 0;
+    for (let t = 0; t < P.length / 9; t++) {
+      const v = (i) => [P[t * 9 + i * 3], P[t * 9 + i * 3 + 1], P[t * 9 + i * 3 + 2]], uv = (i) => [U[t * 6 + i * 2], U[t * 6 + i * 2 + 1]];
+      const nrm = [N[t * 9], N[t * 9 + 1], N[t * 9 + 2]];
+      const [a, bb, c] = [v(0), v(1), v(2)];
+      const e1 = bb.map((q, i) => q - a[i]), e2 = c.map((q, i) => q - a[i]);
+      const cross = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      assert.ok(cross[0] * nrm[0] + cross[1] * nrm[1] + cross[2] * nrm[2] > 0, 'wound to face where it is meant to');
+      // In the viewer's terms: right (nz, -nx) and up; how u and v change across the face.
+      const right = [nrm[2], 0, -nrm[0]];
+      const R = (e) => e[0] * right[0] + e[2] * right[2], Y = (e) => e[1];
+      const det = R(e1) * Y(e2) - R(e2) * Y(e1);
+      const du = [uv(1)[0] - uv(0)[0], uv(2)[0] - uv(0)[0]], dv = [uv(1)[1] - uv(0)[1], uv(2)[1] - uv(0)[1]];
+      const uRight = (du[0] * Y(e2) - du[1] * Y(e1)) / det, uUp = (R(e1) * du[1] - R(e2) * du[0]) / det;
+      const vRight = (dv[0] * Y(e2) - dv[1] * Y(e1)) / det;
+      if (Math.abs(uUp) > Math.abs(uRight)) { blades++; assert.ok(uUp > 0 && vRight < 0, 'a blade reads upward, the tops of its letters to the left'); }
+      else assert.ok(uRight > 0, 'a board reads left to right');
+    }
+    assert.ok(blades >= 4, 'a venue has a blade, lettered both sides');
+  }
+});
+
 test("a shop's sign faces the street and reads left to right from it", async () => {
   const { Builder } = await import('../src/city/builder.js');
   const { signs } = await import('../src/city/storefronts.js');

@@ -74,8 +74,17 @@ export function shopfronts(buildings, places, roads) {
 
   const taken = new Map(); // `${building},${edge}` -> [[t0, t1]]
   const boards = [];
-  for (const [full, px, pz, kind] of places) {
-    const name = full.replace(/,?\s+(Inc\.?|LLC|L\.L\.C\.)$/i, '').trim();
+  // Many businesses under one roof (a market's stalls, an office block's tenants) are one point on the map: one sign
+  // for them, the building's own name if one has it, else the first.
+  const spots = new Map();
+  for (const p of places) {
+    const k = `${Math.round(p[1])},${Math.round(p[2])}`;
+    const was = spots.get(k);
+    const rank = (q) => (/^Downtown Market/.test(q[0]) ? 2 : /Market|Hall|Center|Centre/.test(q[0]) ? 1 : 0);
+    if (!was || rank(p) > rank(was)) spots.set(k, p);
+  }
+  for (const [full, px, pz, kind] of spots.values()) {
+    const name = full.replace(/,?\s+(Inc\.?|LLC|L\.L\.C\.)$/i, '').replace(/^Downtown Market Grand Rapids$/, 'Downtown Market').trim();
     // Its building: the one it is in, or the nearest within a few metres.
     let best = null;
     for (const i of near(grid, px, pz, 16)) {
@@ -128,7 +137,7 @@ export function shopfronts(buildings, places, roads) {
     used.push([t0, t0 + width]);
     taken.set(key, used);
     b.storefront = true;
-    boards.push({ name, kind, b, A: wall.A, B: wall.B, n: wall.n, t0, t1: t0 + width, slot: boards.length, used: Math.min(1, width / BOARD / 8) });
+    boards.push({ name, kind, b, A: wall.A, B: wall.B, n: wall.n, t0, t1: t0 + width, L: wall.L, room: wall.d, slot: boards.length, used: Math.min(1, width / BOARD / 8) });
   }
   return boards;
 }
@@ -167,9 +176,75 @@ export function signs(builder, terrain, boards, key, footOf) {
     const slope = [nx * 0.42, 0.91, nz * 0.42];
     builder.quad('prop:cloth', top0, top1, low1, low0, [0, 0], [1, 0], [1, 1], [0, 1], awning, slope);
     builder.quad('prop:cloth', low0, low1, top1, top0, [0, 0], [1, 0], [1, 1], [0, 1], awning.map((v) => v * 0.6), slope.map((v) => -v));
+    // A bar's or a club's blade: its name again, up the wall on a sign standing out over the pavement, read from
+    // along the street either way.
+    if ((s.kind === 'drink' || s.kind === 'venue') && s.L > 0) {
+      const at = Math.min(s.L - 0.3, s.t1 + 0.7), tall = Math.max(2, Math.min(4.6, s.t1 - s.t0)), b0 = foot + 3.6, b1 = b0 + tall;
+      const w0 = 0.12, w1 = 0.95;
+      for (const m of [[ux, uz], [-ux, -uz]]) {
+        // Seen from where m points, its right hand is (mz, -mx): which edge of the blade is that.
+        const outRight = nx * m[1] - nz * m[0] > 0;
+        const [L0, R0] = outRight ? [w0, w1] : [w1, w0];
+        const off = m[0] === ux ? 0.04 : -0.04;
+        const q = (out, y) => [ax + ux * (at + off) + nx * out, y, az + uz * (at + off) + nz * out];
+        builder.quad(`sign:${key}`, q(L0, b0), q(R0, b0), q(R0, b1), q(L0, b1), [u0, vTop], [u0, vBot], [u1, vBot], [u1, vTop], [1, 1, 1], [m[0], 0, m[1]]);
+      }
+      // Its iron bracket.
+      builder.quad('prop:steel', p(at, 0.02, b1 + 0.05), p(at, w1, b1 + 0.05), p(at, w1, b1 + 0.12), p(at, 0.02, b1 + 0.12), [0, 0], [1, 0], [1, 1], [0, 1], [0.2, 0.2, 0.22], n);
+    }
+    // A restaurant's or a bar's tables out on a wide pavement, under umbrellas.
+    if ((s.kind === 'food' || s.kind === 'drink') && s.room > 10.5) {
+      const mid = (s.t0 + s.t1) / 2, cloth = UMBRELLAS[Math.floor(unit(`${s.name}umbrella`) * UMBRELLAS.length) % UMBRELLAS.length];
+      for (const dt of s.t1 - s.t0 > 4 ? [-1.5, 1.5] : [0]) {
+        const [cx, , cz] = p(mid + dt, 2.3, 0);
+        const g = terrain.heightAt(cx, cz) + 0.18;
+        patio(builder, cx, cz, g, cloth);
+      }
+    }
     // Its valance: a band hanging at the front.
     const [vl, vr] = flip ? [ar, al] : [al, ar];
     builder.quad('prop:cloth', p(vl, reach, a1 - 0.25), p(vr, reach, a1 - 0.25), p(vr, reach, a1), p(vl, reach, a1), [0, 0], [1, 0], [1, 1], [0, 1], awning, n);
+  }
+}
+
+const UMBRELLAS = [[0.92, 0.9, 0.85], [0.55, 0.08, 0.08], [0.1, 0.3, 0.16], [0.08, 0.12, 0.3], [0.8, 0.5, 0.1]];
+
+/** A table under an umbrella at (x, z), on ground at y: a post, a round top, an eight-sided canopy, two stools. */
+function patio(builder, x, z, y, cloth) {
+  const post = (r, y0, y1, color) => {
+    for (let k = 0; k < 4; k++) {
+      const a0 = (k / 4) * Math.PI * 2, a1 = ((k + 1) / 4) * Math.PI * 2;
+      const A = [x + Math.cos(a0) * r, y0, z + Math.sin(a0) * r], B = [x + Math.cos(a1) * r, y0, z + Math.sin(a1) * r];
+      builder.quad('prop:steel', B, A, [A[0], y1, A[2]], [B[0], y1, B[2]], [0, 0], [1, 0], [1, 1], [0, 1], color, [Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)]);
+    }
+  };
+  post(0.04, y, y + 2.45, [0.25, 0.25, 0.27]);
+  const disc = (r, h, color, mat, down = false) => {
+    for (let k = 0; k < 8; k++) {
+      const a0 = (k / 8) * Math.PI * 2, a1 = ((k + 1) / 8) * Math.PI * 2;
+      const A = [x + Math.cos(a0) * r, h, z + Math.sin(a0) * r], B = [x + Math.cos(a1) * r, h, z + Math.sin(a1) * r];
+      if (down) builder.tri(mat, [x, h, z], A, B, [0.5, 0.5], [0, 0], [1, 0], color, [0, -1, 0]);
+      else builder.tri(mat, [x, h, z], B, A, [0.5, 0.5], [0, 0], [1, 0], color, [0, 1, 0]);
+    }
+  };
+  disc(0.45, y + 0.75, [0.18, 0.17, 0.16], 'prop:board');
+  disc(0.45, y + 0.72, [0.12, 0.12, 0.12], 'prop:board', true);
+  // The canopy: a low cone, both sides.
+  const r = 1.25, top = y + 2.5, rim = y + 2.15;
+  for (let k = 0; k < 8; k++) {
+    const a0 = (k / 8) * Math.PI * 2, a1 = ((k + 1) / 8) * Math.PI * 2;
+    const A = [x + Math.cos(a0) * r, rim, z + Math.sin(a0) * r], B = [x + Math.cos(a1) * r, rim, z + Math.sin(a1) * r];
+    const am = (a0 + a1) / 2, nrm = [Math.cos(am) * 0.27, 0.96, Math.sin(am) * 0.27];
+    builder.tri('prop:cloth', [x, top, z], B, A, [0.5, 1], [0, 0], [1, 0], cloth, nrm);
+    builder.tri('prop:cloth', [x, top, z], A, B, [0.5, 1], [0, 0], [1, 0], cloth.map((v) => v * 0.7), nrm.map((v) => -v));
+  }
+  // Two stools.
+  for (const a of [0.6, 0.6 + Math.PI]) {
+    const sx = x + Math.cos(a) * 0.8, sz = z + Math.sin(a) * 0.8;
+    for (let k = 0; k < 6; k++) {
+      const a0 = (k / 6) * Math.PI * 2, a1 = ((k + 1) / 6) * Math.PI * 2;
+      builder.tri('prop:board', [sx, y + 0.5, sz], [sx + Math.cos(a1) * 0.2, y + 0.5, sz + Math.sin(a1) * 0.2], [sx + Math.cos(a0) * 0.2, y + 0.5, sz + Math.sin(a0) * 0.2], [0.5, 0.5], [0, 0], [1, 0], [0.3, 0.22, 0.16], [0, 1, 0]);
+    }
   }
 }
 

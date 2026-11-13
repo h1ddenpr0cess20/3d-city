@@ -26,7 +26,7 @@ them, and both sides know where it goes.
   neighbours' segments near it, for knowing where a road goes and not drawn),
   water, land use and walls.
 """
-import gzip, json, math, os, sys, time, urllib.request
+import gzip, json, math, os, re, sys, time, urllib.request
 import numpy as np
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
@@ -543,7 +543,9 @@ SIGNED = {
     'shop': ('store', 'shop', 'boutique', 'market', 'books', 'records', 'pharmacy', 'grocery', 'florist'),
     'service': ('barber', 'salon', 'tattoo', 'piercing', 'beauty', 'nail'),
 }
-UNSIGNED = ('ATM', 'Redbox', 'UPS ', 'Bitcoin', 'MoneyGram', 'Western Union', 'Amazon Locker', 'Coinstar')
+UNSIGNED = ('ATM', 'Redbox', 'UPS ', 'Bitcoin', 'MoneyGram', 'Western Union', 'Amazon Locker', 'Coinstar', 'Ventures', 'Management', 'Holdings', 'Group', 'Consulting')
+# What a name says it is, over what the map files it under (a public house filed as an event venue).
+DRINKY = re.compile(r"\b(Pub|Public House|Saloon|Tavern|Lounge|Bar|Brewing|Brewery|Taproom|Tap Room|Cellars|Distillery|Hall)\b")
 
 
 def places():
@@ -562,12 +564,19 @@ def places():
             continue
         if any(u in name for u in UNSIGNED) or len(name) > 34:
             continue
-        kind = next((k for k, words in SIGNED.items() if any(w in cat for w in words)), None)
+        # By whole words of the category (a sport_team is no tea room; a smoothie_juice_bar no bar).
+        tokens = cat.split('_')
+        if 'juice' in tokens or 'smoothie' in tokens:
+            tokens = ['juice']
+        kind = next((k for k, words in SIGNED.items() if any(('_' in w and w in cat) or w in tokens or w + 's' in tokens for w in words)), None)
+        if DRINKY.search(name) and kind in (None, 'food', 'venue') and 'Coffee' not in name and 'Nail' not in name:
+            kind = 'drink' if kind != 'venue' else 'venue'
         if not kind:
             continue
         g = to_m(shapely.from_wkb(r['geometry']))
-        i, j = int(math.floor((g.x - index['x0']) / T)), int(math.floor((g.y - index['z0']) / T))
-        by.setdefault((i, j), []).append([name, round(g.x, 1), round(g.y, 1), kind])
+        cx0, cz0, cx1, cz1 = index['core']
+        key = 'core' if cx0 < g.x < cx1 and cz0 < g.y < cz1 else (int(math.floor((g.x - index['x0']) / T)), int(math.floor((g.y - index['z0']) / T)))
+        by.setdefault(key, []).append([name, round(g.x, 1), round(g.y, 1), kind])
     n = 0
     for t in index['tiles']:
         name = os.path.join(OUT, f"t{t['i']}_{t['j']}.json")
@@ -577,7 +586,8 @@ def places():
         d['places'] = by.get((t['i'], t['j']), [])
         n += len(d['places'])
         write(name, d)
-    print(f'places: {n} signed businesses in the tiles', file=sys.stderr)
+    write(os.path.join(DATA, 'places.json'), by.get('core', []))
+    print(f'places: {n} signed businesses in the tiles, {len(by.get("core", []))} downtown', file=sys.stderr)
 
 
 if __name__ == '__main__':

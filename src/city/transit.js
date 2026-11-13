@@ -39,10 +39,21 @@ export function stationCanopy(builder, terrain, b) {
       const e = 0.02, a = v0 + (k === 4 ? e : 0), c = v1 - (k === 3 ? e : 0);
       const P = (uu, vv) => { const [x, z] = at(uu, vv); return [x, height(uu, vv), z]; };
       const A = P(u, a), B = P(u1, a), C = P(u1, c), D = P(u, c);
-      const n = [0, 1, 0];
-      // Top (wound to face up whichever way the axes run) and underside.
-      if (along) { builder.quad('prop:canopy', A, D, C, B, [0, 0], [1, 0], [1, 1], [0, 1], white, n); builder.quad('prop:canopy', A, B, C, D, [0, 0], [1, 0], [1, 1], [0, 1], under, [0, -1, 0]); }
-      else { builder.quad('prop:canopy', A, B, C, D, [0, 0], [1, 0], [1, 1], [0, 1], white, n); builder.quad('prop:canopy', A, D, C, B, [0, 0], [1, 0], [1, 1], [0, 1], under, [0, -1, 0]); }
+      // The fabric's own slope, so the moon and the street lights shade its waves.
+      const e1 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], e2 = [B[0] - D[0], B[1] - D[1], B[2] - D[2]];
+      let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      const nl = Math.hypot(...n) || 1;
+      n = n.map((c) => (c * Math.sign(n[1] || 1)) / nl);
+      const down = n.map((c) => -c);
+      // Top and underside, each wound to face its own way (front where cross(b - a, c - a) is along its normal).
+      const face = (mat, color, nn) => {
+        const x = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], y = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+        const up = (x[2] * y[0] - x[0] * y[2]) * nn[1] + (x[1] * y[2] - x[2] * y[1]) * nn[0] + (x[0] * y[1] - x[1] * y[0]) * nn[2];
+        if (up > 0) builder.quad(mat, A, B, C, D, [0, 0], [1, 0], [1, 1], [0, 1], color, nn);
+        else builder.quad(mat, A, D, C, B, [0, 0], [0, 1], [1, 1], [1, 0], color, nn);
+      };
+      face('prop:canopy', white, n);
+      face('prop:canopy-under', under, down);
     }
   }
   // The masts: up each tier's middle, at its crests, standing above the fabric; and short posts at its low edges.

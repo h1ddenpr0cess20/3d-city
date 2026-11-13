@@ -253,3 +253,28 @@ test('a skywalk shows all four sides from outside: each panel wound to face out'
   }
   for (const side of ['north', 'south', 'up', 'down']) assert.ok(facing.has(side), `a face toward the ${side}`);
 });
+
+test('the station canopy shows its white top from above and its underside from below', async () => {
+  const { stationCanopy } = await import('../src/city/transit.js');
+  const { Builder } = await import('../src/city/builder.js');
+  const builder = new Builder();
+  const b = { rings: [[[0, 0], [30, 0], [30, 120], [0, 120], [0, 0]]] };
+  stationCanopy(builder, { heightAt: () => 200 }, b);
+  for (const [mat, sign] of [['prop:canopy', 1], ['prop:canopy-under', -1]]) {
+    let parts = 0;
+    for (const p of builder.parts.values()) {
+      if (p.material !== mat) continue;
+      const pos = p.pos.data, nor = p.nor.data;
+      for (let i = 0; i < p.pos.length; i += 9) {
+        const P = (k) => [pos[i + k * 3], pos[i + k * 3 + 1], pos[i + k * 3 + 2]];
+        const [a, bb, c] = [P(0), P(1), P(2)];
+        const x = bb.map((v, k) => v - a[k]), y = c.map((v, k) => v - a[k]);
+        const up = x[2] * y[0] - x[0] * y[2];
+        assert.ok(up * sign > 0, `${mat} faces ${sign > 0 ? 'up' : 'down'}`);
+        assert.ok(nor[i + 1] * sign > 0, `${mat}'s normal ${sign > 0 ? 'up' : 'down'}`);
+        parts++;
+      }
+    }
+    assert.ok(parts > 50, `${parts} triangles of ${mat}`);
+  }
+});

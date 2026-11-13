@@ -16,7 +16,7 @@ export function materialFor(GFX, name, cache, painted) {
       cache.set(name, m);
       return m;
     }
-    const glow = name === 'prop:glow', matte = name === 'prop:cloth' || name === 'prop:board' || name === 'prop:canopy';
+    const glow = name === 'prop:glow', matte = name === 'prop:cloth' || name === 'prop:board' || name === 'prop:canopy' || name === 'prop:canopy-under';
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: glow ? 0.4 : matte ? 0.88 : 0.5, metalness: glow || matte ? 0 : name === 'prop:steel' ? 0.55 : 0.6, ...(glow ? { emissive: new GFX.Color('#ffd890'), emissiveIntensity: 0.9 } : {}) });
   } else if (name.startsWith('tree:')) {
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: name === 'tree:bark' ? 0.95 : 0.82, metalness: 0 });

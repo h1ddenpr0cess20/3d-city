@@ -17,10 +17,10 @@ const LIT = { shop: 0.8, office: 0.38, curtain: 0.35, precast: 0.38, terracotta:
 /** Every material that glows, with its glow by day and by night. */
 const glowing = [];
 let level = 0;
-let canopy = null;
+const canopy = [];
 
 /** Where a facade's texture is glass: its dark, cool pixels, as a warm emissive map (black where it is wall). */
-function windowsOf(GFX, map) {
+function windowsOf(GFX, map, kind) {
   const img = map?.image;
   if (!img || typeof document === 'undefined') return null;
   const size = 256, c = document.createElement('canvas');
@@ -33,6 +33,12 @@ function windowsOf(GFX, map) {
   for (let i = 0, k = 0; k < on.length; i += 4, k++) {
     const r = p[i], g = p[i + 1], b = p[i + 2];
     on[k] = 0.3 * r + 0.59 * g + 0.11 * b < 120 && b >= r - 6 ? 1 : 0;
+  }
+  // The city's glass (facades.js) is three panes of vision glass over a spandrel: its reflections are no guide, its
+  // layout is. The panes light, the mullions and the floor's spandrel do not.
+  if (kind?.startsWith('glass-')) for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = x / size, v = y / size, lu = (u * 3) % 1, edge = (Math.min(lu, 1 - lu) * size) / 3;
+    on[y * size + x] = edge > size * 0.016 && v > 0.02 && v < 0.765 ? 1 : 0;
   }
   // A pane is a run of them: keep a pixel only where most of its neighbours agree (no speckle from the texture's grain).
   let glass = 0;
@@ -58,11 +64,13 @@ const glow = (m, day, night) => { glowing.push({ m, day, night }); m.emissiveInt
 export function dressForNight(GFX, name, m) {
   if (name.startsWith('wall:facade:')) {
     const kind = name.slice(12);
-    const map = windowsOf(GFX, m.map);
+    const map = windowsOf(GFX, m.map, kind);
     if (!map) return;
     m.emissiveMap = map;
     m.emissive = new GFX.Color(WARM);
     m.emissiveScatter = LIT[kind] ?? 0.45;
+    // Each of a glass wall's three panes a room of its own.
+    if (kind.startsWith('glass-')) m.emissiveCells = [3, 1];
     glow(m, 0, 1.6);
   } else if (name.startsWith('sign:')) {
     m.emissiveMap = m.map;
@@ -73,10 +81,11 @@ export function dressForNight(GFX, name, m) {
   } else if (name === 'prop:glass') {
     m.emissive = new GFX.Color('#c8e8a0');
     glow(m, 0.15, 1.4);
-  } else if (name === 'prop:canopy') {
+  } else if (name === 'prop:canopy' || name === 'prop:canopy-under') {
+    // Lit from below by coloured floods: the underside washed in it, the top only tinted, so its waves still show.
     m.emissive = new GFX.Color('#8060ff');
-    canopy = m;
-    glow(m, 0, 0.42);
+    canopy.push(m);
+    glow(m, 0, name === 'prop:canopy' ? 0.1 : 0.75);
   }
 }
 
@@ -88,9 +97,9 @@ export function setNight(f) {
 
 /** The station canopy's colours turning, `t` seconds on. */
 export function nightTick(t) {
-  if (!canopy || level <= 0) return;
+  if (!canopy.length || level <= 0) return;
   const h = (t * 0.035) % 1;
-  canopy.emissive.setHSL(h, 0.75, 0.5);
+  for (const m of canopy) m.emissive.setHSL(h, 0.75, 0.5);
 }
 
 export const nightLevel = () => level;

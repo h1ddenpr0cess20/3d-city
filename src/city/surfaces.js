@@ -22,21 +22,55 @@ export const SURFACES = {
   'facade-precast': { painter: 'facade', tile: 3.6, bump: 2.2, rough: 0.85, small: true, options: { kind: 'precast', seed: 1 } },
   'facade-terracotta': { painter: 'facade', tile: 3.6, bump: 1.8, rough: 0.6, small: true, options: { kind: 'terracotta', seed: 1 } },
   'facade-sandstone': { painter: 'facade', tile: 3.6, bump: 2.6, rough: 0.92, small: true, options: { kind: 'sandstone', seed: 1 } },
+  'facade-glass-bronze': { painter: 'city', tile: 3.6, bump: 0.8, rough: 0.12, small: true, options: { kind: 'glass', tone: 'bronze', seed: 2 } },
+  'facade-glass-blue': { painter: 'city', tile: 3.6, bump: 0.8, rough: 0.12, small: true, options: { kind: 'glass', tone: 'blue', seed: 3 } },
+  'facade-glass-teal': { painter: 'city', tile: 3.6, bump: 0.8, rough: 0.12, small: true, options: { kind: 'glass', tone: 'teal', seed: 4 } },
+  'facade-glass-dark': { painter: 'city', tile: 3.6, bump: 0.8, rough: 0.14, small: true, options: { kind: 'glass', tone: 'dark', seed: 5 } },
+  'facade-limestone': { painter: 'city', tile: 3.6, bump: 2.2, rough: 0.85, small: true, options: { kind: 'limestone', seed: 1 } },
+  'facade-historic': { painter: 'city', tile: 3.6, bump: 2.4, rough: 0.88, small: true, options: { kind: 'historic', seed: 1 } },
+  'facade-historic-arched': { painter: 'city', tile: 3.6, bump: 2.4, rough: 0.88, small: true, options: { kind: 'historic', arch: true, seed: 3 } },
+  'facade-concrete': { painter: 'city', tile: 3.6, bump: 1.6, rough: 0.8, small: true, options: { kind: 'concrete', seed: 1 } },
   'membrane-grey': { painter: 'membrane', tile: 3, bump: 1.4, rough: 0.75, small: true, options: { tone: 'grey', age: 0.35, seed: 2 } },
 };
 
 /** The pixel size the surfaces are painted at: `?texture=2048` for the best, 1024 to load quickly. */
 export const SIZE = Number(new URLSearchParams(globalThis.location?.search ?? '').get('texture')) || 1536;
 
-/** Paints every surface in its own worker; resolves with { name: { size, color, height } }. */
+/**
+ * Paints every surface in a few workers (as many as the machine has cores, less one, no more than six), each taking
+ * the next surface as it finishes the last; resolves with { name: { size, color, height } }. A surface whose worker
+ * fails is painted again here, on the page's own thread, so one lost worker does not lose the city its streets.
+ */
 export function paintSurfaces(onEach = () => {}) {
   const painted = {};
-  return Promise.all(Object.entries(SURFACES).map(([name, def]) => new Promise((resolve, reject) => {
+  const queue = Object.entries(SURFACES);
+  const optionsOf = (def) => ({ ...def.options, size: def.small ? Math.min(SIZE, 1024) : SIZE });
+  const here = async (name, def) => {
+    const { paintHere } = await import('./paint.here.js');
+    painted[name] = paintHere(def.painter, optionsOf(def));
+    onEach(name);
+  };
+  const lane = () => new Promise((resolve) => {
     const worker = new Worker(new URL('./paint.worker.js', import.meta.url), { type: 'module' });
-    worker.onmessage = ({ data }) => { painted[name] = data.pixels; worker.terminate(); onEach(name); resolve(); };
-    worker.onerror = (e) => { reject(new Error(`painting ${name}: ${e.message}`)); };
-    worker.postMessage({ name, painter: def.painter, options: { ...def.options, size: def.small ? Math.min(SIZE, 1024) : SIZE } });
-  }))).then(() => painted);
+    let current = null;
+    const next = () => {
+      current = queue.shift();
+      if (!current) { worker.terminate(); resolve(); return; }
+      worker.postMessage({ name: current[0], painter: current[1].painter, options: optionsOf(current[1]) });
+    };
+    worker.onmessage = ({ data }) => { painted[data.name] = data.pixels; onEach(data.name); next(); };
+    worker.onerror = (e) => {
+      e.preventDefault?.();
+      console.warn(`painting ${current?.[0]} in a worker failed (${e.message}); painting it here`);
+      worker.terminate();
+      // This lane's surface, and the rest of the queue it would have taken, are painted on the page's thread.
+      const mine = current;
+      (async () => { if (mine) await here(...mine); while (queue.length) await here(...queue.shift()); resolve(); })();
+    };
+    next();
+  });
+  const lanes = Math.max(2, Math.min(6, (globalThis.navigator?.hardwareConcurrency ?? 4) - 1));
+  return Promise.all(Array.from({ length: lanes }, lane)).then(() => painted);
 }
 
 /** The textures of a painted surface, on canvases, wrapping. */

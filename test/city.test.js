@@ -123,30 +123,36 @@ test('a ball put on a bridge rolls along it and does not fall through', async ()
   const { createBall, placeBall, stepBall, World } = await import('madness-engine/physics');
   const { cityWorld } = await import('../src/city/scene.js');
   const { WALKS } = await import('../src/city/bridges.js');
+  const { widthOf } = await import('../src/city/ground.js');
   const data = load();
   const city = buildCity(data);
   const world = cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks);
   const decks = profiles(data.roads, city.terrain, skywalks(data.roads, buildingIndex(data.buildings)));
   let tried = 0; const fell = [];
+  const b = city.bounds, inMap = ([x, z]) => x > b.x0 + 60 && x < b.x1 - 60 && z > b.z0 + 60 && z < b.z1 - 60;
   for (const [road, p] of decks) {
-    if (WALKS.has(road.class)) continue;
-    const high = p.pts.map((_, i) => i).filter((i) => p.y[i] - p.ground[i] > 3);
+    // A neighbouring tile's road (drawn there, not here), or one whose deck runs off downtown's map, is that tile's to test.
+    if (WALKS.has(road.class) || road.ctx) continue;
+    const high = p.pts.map((_, i) => i).filter((i) => p.y[i] - p.ground[i] > 3 && inMap(p.pts[i]));
     if (!high.length) continue;
     for (const dir of [1, -1]) {
       const i0 = high[Math.floor(high.length / 2)], j = Math.max(0, Math.min(p.pts.length - 1, i0 + dir * 2));
       const a = p.pts[i0], b = p.pts[j], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       const ball = createBall();
       placeBall(ball, (a[0] - city.bounds.x0) / 4, p.y[i0] / 4 + 0.6, (a[1] - city.bounds.z0) / 4);
-      let gap = Infinity;
+      // Through the deck: over it and on it one moment, well under it the next. (Rolled off its side where it runs at grade, the ball may go down a bank and under it.)
+      let through = false, onAt = 0;
       for (let k = 0; k < 600; k++) {
         stepBall(ball, world, (b[0] - a[0]) / l, (b[1] - a[1]) / l, 1 / 60, { topSpeed: 12 });
         const mx = ball.x * 4 + city.bounds.x0, mz = ball.z * 4 + city.bounds.z0;
         let bi = 0, bd = Infinity;
         p.pts.forEach(([x, z], n) => { const dd = (x - mx) ** 2 + (z - mz) ** 2; if (dd < bd) { bd = dd; bi = n; } });
-        if (bd < 36) gap = Math.min(gap, ball.y * 4 - p.y[bi]);
+        const over = bd < (widthOf(road) / 2 - 0.5) ** 2, gap = ball.y * 4 - p.y[bi];
+        if (over && gap < -2.5 && k - onAt < 20) through = true;
+        if (over && gap > -1) onAt = k;
       }
       tried++;
-      if (gap < -2.5) fell.push(`${road.name ?? road.class} at ${Math.round(a[0])},${Math.round(a[1])}`);
+      if (through) fell.push(`${road.name ?? road.class} at ${Math.round(a[0])},${Math.round(a[1])}`);
     }
   }
   assert.ok(tried > 60, `${tried} tried`);
@@ -176,4 +182,99 @@ test('a ball rolls along the streets, over their kerbs', async () => {
   }
   assert.ok(tried > 60, `${tried} tried`);
   assert.ok(stuck / tried < 0.04, `${stuck} of ${tried} stuck on a street`);
+});
+
+test("a bar's signs, its board and its blade, face out and read the right way from where they are seen", async () => {
+  const { Builder } = await import('../src/city/builder.js');
+  const { signs } = await import('../src/city/storefronts.js');
+  const terrain = { heightAt: () => 0 };
+  for (const [A, B, n] of [[[0, 0], [12, 0], [0, 1]], [[0, 0], [12, 0], [0, -1]], [[0, 0], [0, 12], [1, 0]], [[3, 3], [10, 10], [-0.707, 0.707]]]) {
+    const b = new Builder();
+    signs(b, terrain, [{ name: 'The Pyramid Scheme', kind: 'venue', b: {}, A, B, n, t0: 2, t1: 6, L: Math.hypot(B[0] - A[0], B[1] - A[1]), room: 12, slot: 0, used: 0.6 }], 'k', () => 0);
+    const { pos: P, uv: U, nor: N } = b.finish().find((p) => p.material === 'sign:k');
+    let blades = 0;
+    for (let t = 0; t < P.length / 9; t++) {
+      const v = (i) => [P[t * 9 + i * 3], P[t * 9 + i * 3 + 1], P[t * 9 + i * 3 + 2]], uv = (i) => [U[t * 6 + i * 2], U[t * 6 + i * 2 + 1]];
+      const nrm = [N[t * 9], N[t * 9 + 1], N[t * 9 + 2]];
+      const [a, bb, c] = [v(0), v(1), v(2)];
+      const e1 = bb.map((q, i) => q - a[i]), e2 = c.map((q, i) => q - a[i]);
+      const cross = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      assert.ok(cross[0] * nrm[0] + cross[1] * nrm[1] + cross[2] * nrm[2] > 0, 'wound to face where it is meant to');
+      // In the viewer's terms: right (nz, -nx) and up; how u and v change across the face.
+      const right = [nrm[2], 0, -nrm[0]];
+      const R = (e) => e[0] * right[0] + e[2] * right[2], Y = (e) => e[1];
+      const det = R(e1) * Y(e2) - R(e2) * Y(e1);
+      const du = [uv(1)[0] - uv(0)[0], uv(2)[0] - uv(0)[0]], dv = [uv(1)[1] - uv(0)[1], uv(2)[1] - uv(0)[1]];
+      const uRight = (du[0] * Y(e2) - du[1] * Y(e1)) / det, uUp = (R(e1) * du[1] - R(e2) * du[0]) / det;
+      const vRight = (dv[0] * Y(e2) - dv[1] * Y(e1)) / det;
+      if (Math.abs(uUp) > Math.abs(uRight)) { blades++; assert.ok(uUp > 0 && vRight < 0, 'a blade reads upward, the tops of its letters to the left'); }
+      else assert.ok(uRight > 0, 'a board reads left to right');
+    }
+    assert.ok(blades >= 4, 'a venue has a blade, lettered both sides');
+  }
+});
+
+test("a shop's sign faces the street and reads left to right from it", async () => {
+  const { Builder } = await import('../src/city/builder.js');
+  const { signs } = await import('../src/city/storefronts.js');
+  for (const [A, B, n] of [[[0, 0], [10, 0], [0, 1]], [[0, 0], [10, 0], [0, -1]], [[0, 0], [0, 10], [1, 0]], [[0, 0], [0, 10], [-1, 0]], [[0, 0], [7, 7], [0.707, -0.707]]]) {
+    const b = new Builder();
+    signs(b, null, [{ name: 'Yesterdog', kind: 'food', b: {}, A, B, n, t0: 2, t1: 6, slot: 0, used: 0.5 }], 'k', () => 0);
+    const { pos: P, uv: U } = b.finish().find((p) => p.material === 'sign:k');
+    const e1 = [P[3] - P[0], P[4] - P[1], P[5] - P[2]], e2 = [P[6] - P[0], P[7] - P[1], P[8] - P[2]];
+    // Wound counter-clockwise seen from outside the wall, so it is drawn from the street and not from within.
+    assert.ok((e1[1] * e2[2] - e1[2] * e2[1]) * n[0] + (e1[0] * e2[1] - e1[1] * e2[0]) * n[1] > 0, `faces out along ${n}`);
+    // Its text runs toward the right hand of someone in the street looking at it.
+    assert.ok((U[2] - U[0]) * ((P[3] - P[0]) * n[1] - (P[5] - P[2]) * n[0]) > 0, `reads left to right along ${n}`);
+  }
+});
+
+test('a skywalk shows all four sides from outside: each panel wound to face out', async () => {
+  const { Builder } = await import('../src/city/builder.js');
+  const { lay } = await import('../src/city/ground.js');
+  const terrain = { heightAt: () => 0, over: (x, z, lift) => lift, rawAt: () => 0, waterLevel: null };
+  const road = { id: 'sky', subtype: 'road', class: 'footway', line: [[0, 0], [40, 0]] };
+  const b = new Builder();
+  lay(b, terrain, [road], { sky: new Set([road]) });
+  const steel = b.finish().filter((p) => p.material === 'prop:steel');
+  // Every triangle's winding agrees with the normal it was given; and outward ones face all four ways.
+  const facing = new Set();
+  for (const { pos: P, nor: N } of steel) for (let t = 0; t < P.length / 9; t++) {
+    const v = (i) => [P[t * 9 + i * 3], P[t * 9 + i * 3 + 1], P[t * 9 + i * 3 + 2]];
+    const [a, bb, c] = [v(0), v(1), v(2)], n = [N[t * 9], N[t * 9 + 1], N[t * 9 + 2]];
+    const e1 = bb.map((q, i) => q - a[i]), e2 = c.map((q, i) => q - a[i]);
+    const cross = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    assert.ok(cross[0] * n[0] + cross[1] * n[1] + cross[2] * n[2] > 0, 'wound as it faces');
+    // Outward (away from the walkway's middle line, z = 0, y = SKY + 1.6 or so).
+    const mid = [(a[0] + bb[0] + c[0]) / 3, (a[1] + bb[1] + c[1]) / 3, (a[2] + bb[2] + c[2]) / 3];
+    if (n[2] * mid[2] > 0.5) facing.add(n[2] > 0 ? 'south' : 'north');
+    if (n[1] > 0.5 && mid[1] > 5) facing.add('up');
+    if (n[1] < -0.5 && mid[1] < 8) facing.add('down');
+  }
+  for (const side of ['north', 'south', 'up', 'down']) assert.ok(facing.has(side), `a face toward the ${side}`);
+});
+
+test('the station canopy shows its white top from above and its underside from below', async () => {
+  const { stationCanopy } = await import('../src/city/transit.js');
+  const { Builder } = await import('../src/city/builder.js');
+  const builder = new Builder();
+  const b = { rings: [[[0, 0], [30, 0], [30, 120], [0, 120], [0, 0]]] };
+  stationCanopy(builder, { heightAt: () => 200 }, b);
+  for (const [mat, sign] of [['prop:canopy', 1], ['prop:canopy-under', -1]]) {
+    let parts = 0;
+    for (const p of builder.parts.values()) {
+      if (p.material !== mat) continue;
+      const pos = p.pos.data, nor = p.nor.data;
+      for (let i = 0; i < p.pos.length; i += 9) {
+        const P = (k) => [pos[i + k * 3], pos[i + k * 3 + 1], pos[i + k * 3 + 2]];
+        const [a, bb, c] = [P(0), P(1), P(2)];
+        const x = bb.map((v, k) => v - a[k]), y = c.map((v, k) => v - a[k]);
+        const up = x[2] * y[0] - x[0] * y[2];
+        assert.ok(up * sign > 0, `${mat} faces ${sign > 0 ? 'up' : 'down'}`);
+        assert.ok(nor[i + 1] * sign > 0, `${mat}'s normal ${sign > 0 ? 'up' : 'down'}`);
+        parts++;
+      }
+    }
+    assert.ok(parts > 50, `${parts} triangles of ${mat}`);
+  }
 });

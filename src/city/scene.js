@@ -2,14 +2,26 @@ import { surfaceMaterial, wallMaterial } from 'madness-engine/textures/town/text
 import { SURFACES, texturesOf } from './surfaces.js';
 import { SCALE } from './config.js';
 import { CELL } from './builder.js';
+import { dressForNight, forgetGlow } from './night.js';
+import { foliageTexture } from 'madness-engine/textures/foliage';
 
 /** The material a part of the city is drawn with, from the name the builder gave it. */
 export function materialFor(GFX, name, cache, painted) {
   if (cache.has(name)) return cache.get(name);
   let m;
   if (name.startsWith('prop:')) {
-    const glow = name === 'prop:glow';
-    m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: glow ? 0.4 : 0.5, metalness: glow ? 0 : name === 'prop:steel' ? 0.55 : 0.6, ...(glow ? { emissive: new GFX.Color('#ffd890'), emissiveIntensity: 0.9 } : {}) });
+    if (name === 'prop:glass') {
+      // A greenhouse's glass: clear, bright with the sky, a little lit from within.
+      m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: 0.06, metalness: 0.35, emissive: new GFX.Color('#2a3a30'), emissiveIntensity: 0.6 });
+      dressForNight(GFX, name, m);
+      cache.set(name, m);
+      return m;
+    }
+    const glow = name === 'prop:glow', matte = name === 'prop:cloth' || name === 'prop:board' || name === 'prop:canopy' || name === 'prop:canopy-under';
+    m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: glow ? 0.4 : matte ? 0.88 : 0.5, metalness: glow || matte ? 0 : name === 'prop:steel' ? 0.55 : 0.6, ...(glow ? { emissive: new GFX.Color('#ffd890'), emissiveIntensity: 0.9 } : {}) });
+  } else if (name === 'tree:leafcard' || name === 'tree:needlecard') {
+    // Leaf cards: the engine's foliage atlas, cut out where it is clear; the tree's green from its vertex colours.
+    m = new GFX.MeshStandardMaterial({ name, vertexColors: true, map: foliageTexture(GFX, name === 'tree:leafcard' ? 'broad' : 'needle'), alphaTest: 0.45, roughness: 0.78, metalness: 0 });
   } else if (name.startsWith('tree:')) {
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: name === 'tree:bark' ? 0.95 : 0.82, metalness: 0 });
   } else if (name === 'water') {
@@ -24,8 +36,37 @@ export function materialFor(GFX, name, cache, painted) {
     // The builder lays textures in repeats; the painters' are drawn once.
     for (const t of [m.map, m.bumpMap]) if (t) t.wrapS = t.wrapT = GFX.RepeatWrapping;
   }
+  // The ground, the streets, the roofs and the plain walls are tiled over whole blocks: they hide the repeat (a
+  // facade's windows are meant to line up, so it keeps its grid).
+  if (/^(road|ground|surface):/.test(name) || /^wall:(stucco|block|corrugated|clapboard)$/.test(name)) m.antiTile = true;
+  // What of it glows at night (night.js).
+  dressForNight(GFX, name, m);
   cache.set(name, m);
   return m;
+}
+
+const MATERIALS = new Map();
+
+/**
+ * A tile's sign atlas as the material `sign:<key>` (the names its boards show, painted on the page), made before
+ * its meshes are; and let go of with the tile.
+ */
+export function signMaterial(GFX, key, canvas) {
+  const map = new GFX.CanvasTexture(canvas);
+  map.colorSpace = GFX.SRGBColorSpace;
+  map.anisotropy = 8;
+  const m = new GFX.MeshStandardMaterial({ name: `sign:${key}`, map, vertexColors: true, roughness: 0.55, metalness: 0 });
+  dressForNight(GFX, `sign:${key}`, m);
+  MATERIALS.set(`sign:${key}`, m);
+  return m;
+}
+export function dropMaterial(name) {
+  const m = MATERIALS.get(name);
+  if (!m) return;
+  MATERIALS.delete(name);
+  forgetGlow(m);
+  m.map?.dispose?.();
+  m.dispose?.();
 }
 
 /**
@@ -35,7 +76,9 @@ export function materialFor(GFX, name, cache, painted) {
  */
 export function cityGroup(GFX, parts, bounds, painted, full = null) {
   const group = new GFX.Group();
-  const cache = new Map();
+  // One material (and one set of textures) for each name across the whole city: downtown, every tile, the far city.
+  // Made apart for each, they were thousands of copies of the same few textures, more than a card holds.
+  const cache = MATERIALS;
   const lods = [];
   const add = (p) => {
     const geometry = new GFX.BufferGeometry();
@@ -44,6 +87,8 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
     geometry.setAttribute('uv', new GFX.BufferAttribute(p.uv, 2));
     geometry.setAttribute('color', new GFX.BufferAttribute(p.col, 3));
     geometry.computeBoundingSphere();
+    // A city is millions of triangles that never change: once on the card, the page lets go of its own copy.
+    for (const a of Object.values(geometry.attributes)) a.freeAfterUpload = true;
     const mesh = new GFX.Mesh(geometry, materialFor(GFX, p.material, cache, painted));
     if (p.lod) {
       // The cell's centre in tiles, and how far its corner is from it, for choosing by distance.
@@ -89,9 +134,20 @@ export function chooseLods(group, x, z) {
 }
 
 /** The physics world for the city: its solid triangles in tiles, counted from the north-west corner. */
-export function cityWorld(World, solid, bounds, trunks = []) {
-  const cols = Math.ceil((bounds.x1 - bounds.x0) / SCALE), rows = Math.ceil((bounds.z1 - bounds.z0) / SCALE);
-  const world = new World({ cols, rows });
+export function cityWorld(World, solid, bounds, trunks = [], reach = null) {
+  // The patch the world covers, in tiles from the corner: the map, or as far as its solid things reach (`reach`,
+  // [x0, z0, x1, z1] metres: a road whose middle is in it runs on past its edge).
+  if (reach === true) {
+    reach = [bounds.x0, bounds.z0, bounds.x1, bounds.z1];
+    for (let i = 0; i < solid.length; i += 3) {
+      reach[0] = Math.min(reach[0], solid[i]); reach[2] = Math.max(reach[2], solid[i]);
+      reach[1] = Math.min(reach[1], solid[i + 2]); reach[3] = Math.max(reach[3], solid[i + 2]);
+    }
+  }
+  const [rx0, rz0, rx1, rz1] = reach ?? [bounds.x0, bounds.z0, bounds.x1, bounds.z1];
+  const x0 = Math.floor((rx0 - bounds.x0) / SCALE) - 1, z0 = Math.floor((rz0 - bounds.z0) / SCALE) - 1;
+  const cols = Math.ceil((rx1 - bounds.x0) / SCALE) + 1 - x0, rows = Math.ceil((rz1 - bounds.z0) / SCALE) + 1 - z0;
+  const world = new World({ cols, rows, x0, z0 });
   const k = 1 / SCALE;
   for (let i = 0; i < solid.length; i += 9) {
     world.addTriangle(

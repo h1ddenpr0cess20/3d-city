@@ -76,12 +76,13 @@ const { scene } = stage;
 // The sky and the river: the engine's ocean, with a river's waves and a current, at the river's level.
 // `?sky=dawn|dusk|storm|night` for another time of day.
 const river = riverOf(0.32);
-const ocean = createOcean(GFX, { sea: { ...river.sea, wind: Math.PI }, sky: params.get('sky') ?? 'noon', reach: hasMetro ? 2500 : 700 });
+const ocean = createOcean(GFX, { sea: { ...river.sea }, sky: params.get('sky') ?? 'noon', reach: hasMetro ? 2500 : 700 });
 scene.add(ocean.group);
 ocean.dress(stage);
 ocean.group.position.y = (city.terrain.waterLevel ?? -1) / SCALE - 0.02;
-ocean.sea.run = river.run;
-// The flow, reversed from before: ripples west, current south.
+// A river's ripples do not run on their own: the current carries them, and nothing else moves the water.
+ocean.sea.run = 0;
+// The current: down the map (+z), the reverse of before.
 ocean.sea.current = [0, 0.55];
 
 await say('laying the streets…');

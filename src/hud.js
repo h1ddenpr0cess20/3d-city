@@ -91,10 +91,9 @@ export function createHud({ data, places, go, flags = () => [] }) {
   // The flags (flags.js answers F and L; these press them).
   const flagButton = el('button', { textContent: '⚑ Flag (F)', onclick: () => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })) });
   const flagsButton = el('button', { textContent: 'Flags (L)', onclick: () => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyL' })) });
-  const photoButton = el('button', { textContent: '📷 Photo (P)', onclick: () => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP' })) });
   const bar = el('div', { className: 'bar' }, placesButton);
   if (drawn) bar.append(mapButton);
-  bar.append(photoButton, flagButton, flagsButton);
+  bar.append(flagButton, flagsButton);
   document.getElementById('hud').append(bar);
 
   // The places: a panel of buttons.

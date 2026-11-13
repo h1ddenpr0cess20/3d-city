@@ -67,13 +67,6 @@
       .flagitem img { width: 160px; height: 100px; object-fit: cover; border-radius: 6px; cursor: pointer; }
       .flagitem small { opacity: 0.6; display: block; margin: 4px 0; }
       .flaglist .empty { opacity: 0.6; padding: 20px 0; }
-      .panel.photoform { width: 540px; }
-      .photopick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-      .photofile { max-width: 100%; }
-      .photorights { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; opacity: 0.85; }
-      .photostatus { min-height: 1.2em; font-size: 13px; color: #ffd23f; }
-      .flagactions .primary:disabled { opacity: 0.4; cursor: default; }
-      .flagbody input[type=text] { font: inherit; color: inherit; background: #0f1319; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; padding: 8px; }
       @media (max-width: 640px) { .mini, .minimap { width: 112px; height: 112px; } .gauge b { font-size: 26px; } #hud small { display: none; } }
       #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #0b0e14; transition: opacity .6s; text-align: center; }
       #loading.done { opacity: 0; pointer-events: none; }
@@ -82,7 +75,7 @@
   </head>
   <body>
     <div id="game"></div>
-    <div id="hud"><b>Grand Rapids, Michigan</b><small>arrows / WASD / hold to roll · Shift boost · Q E turn · scroll to zoom · T places · N map · P photo of a building · F flag · L flags · M mute · R back to start</small></div>
+    <div id="hud"><b>Grand Rapids, Michigan</b><small>arrows / WASD / hold to roll · Shift boost · Q E turn · scroll to zoom · T places · N map · F flag · L flags · M mute · R back to start</small></div>
     <div id="overlay"></div>
     <div id="loading"><div><b>Building Grand Rapids</b><span id="progress">reading the map…</span></div></div>
     <script type="module" src="/src/main.js"></script>

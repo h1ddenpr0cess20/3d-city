@@ -208,7 +208,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     if (!p.rings || p.subtype !== 'transit' || p.class !== 'parking') continue;
     // Calder Plaza is a garage's roof, and the map calls it parking; on top it is a plaza of pale concrete.
     if (inside(p.rings, VITESSE[0], VITESSE[1])) drape(builder, terrain, 'road:sidewalk', p.rings, { lift: 0.14, tile: 3, color: [1.04, 1.02, 0.98], most: 12 });
-    else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.14, tile: 2, color: [1, 1, 1], most: 12 });
+    else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.12, tile: 2, color: [1, 1, 1], most: 12 });
   }
   // Walls that hold the ground up.
   for (const w of data.infrastructure) {

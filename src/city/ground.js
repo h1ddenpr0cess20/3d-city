@@ -8,7 +8,7 @@ export { sampleLine };
 /**
  * The flat things laid over the ground (grass, streets, pavements, car parks,
  * crossings) as draped triangles: each point sits on the terrain, lifted by
- * the layer's `lift`, so one thing lies over another without flickering (the layers a few centimetres apart, which the depth buffer tells apart as the near plane goes out with the camera: lawns 0.05, car parks and ballast 0.07, pavements 0.09, streets 0.11 to 0.15, their centre lines and crossings 0.025 above: all flush, a few centimetres each, with no kerb wall between).
+ * the layer's `lift`, so one thing lies over another without flickering (the layers a few centimetres apart, which the depth buffer tells apart as the near plane goes out with the camera: lawns 0.08, car parks and ballast 0.12, pavements 0.16, streets 0.19 to 0.25, their centre lines and crossings 0.04 above (3 cm is the least a layer may stand over the one it lies on, or the paint flickers away): flush, with no kerb wall between).
  * Textures are laid in world space (`tile` metres to a repeat) so two pieces
  * of the same street line up wherever they meet.
  */
@@ -23,7 +23,7 @@ const uvAt = (p, tile) => [p[0] / tile, p[2] / tile];
 export const probes = { strips: null, walls: null, paint: null, banks: null, drapes: null, road: null };
 
 /** A polygon (outer ring, holes) draped over the terrain. */
-export function drape(builder, terrain, material, rings, { lift = 0.05, tile = 6, color = [1, 1, 1], most = 10, collide = false, snug = 0.03 } = {}) {
+export function drape(builder, terrain, material, rings, { lift = 0.08, tile = 6, color = [1, 1, 1], most = 10, collide = false, snug = 0.08 } = {}) {
   const mesh = subdivide(triangulate(rings), most);
   // (A lawn's extra lift on a slope stays under a street's, so on a bank the grass does not stand up through the asphalt beside it.)
   const over = terrain.over ? (x, z) => terrain.over(x, z, lift, snug) : (x, z) => terrain.heightAt(x, z) + lift;
@@ -170,7 +170,7 @@ function tube(builder, terrain, line) {
  * A painted line along a strip laid by `ribbon`: `f` of the way from its left edge to its right, `width` metres wide,
  * a little above it, solid or dashed (`dash`: [paint, gap] metres), and stopped `trim` metres short of each end.
  */
-function stripe(builder, { left, right }, f, { width = 0.15, color = [1.7, 1.7, 1.65], dash = null, trim = 0, lift = 0.025, clear = null } = {}) {
+function stripe(builder, { left, right }, f, { width = 0.15, color = [1.7, 1.7, 1.65], dash = null, trim = 0, lift = 0.04, clear = null } = {}) {
   const pts = left.map((l, i) => [l[0] + (right[i][0] - l[0]) * f, l[1] + (right[i][1] - l[1]) * f + lift, l[2] + (right[i][2] - l[2]) * f]);
   const s = [0];
   for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2]));
@@ -245,12 +245,12 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     // that meets it at the seam has no wall across it.
     if (road.ctx) {
       if (road.subtype === 'road' && !tunnelled(road) && !sky.has(road) && road.subclass !== 'crosswalk') {
-        laid.add(road, ribbon(GHOST, terrain, '', line, widthOf(road), { lift: order(road) === 2 ? 0.36 : 0.13, deckLift: order(road) === 2 ? 0.1 : 0, deck: decks.get(road) ?? null }));
+        laid.add(road, ribbon(GHOST, terrain, '', line, widthOf(road), { lift: order(road) === 2 ? 0.36 : 0.22, deckLift: order(road) === 2 ? 0.1 : 0, deck: decks.get(road) ?? null }));
       }
       continue;
     }
     if (road.subtype === 'rail') {
-      ribbon(builder, terrain, 'ground:ballast', line, 4, { lift: 0.07, tile: 2, color: [1, 1, 1] });
+      ribbon(builder, terrain, 'ground:ballast', line, 4, { lift: 0.12, tile: 2, color: [1, 1, 1] });
       continue;
     }
     if (road.subtype === 'water') continue;
@@ -269,7 +269,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
         const tx = nz * 0.22, tz = -nx * 0.22;
         // On the street it crosses: a bridge's deck where that is up off the ground.
         // On the road where there is one (a few centimetres over its surface); on bare ground, laid on it like a pavement.
-        const at = (x, z) => { const y = laid.top(x, z); return y !== null ? y + 0.03 : terrain.over(x, z, 0.11, 0.08); };
+        const at = (x, z) => { const y = laid.top(x, z); return y !== null ? y + 0.04 : terrain.over(x, z, 0.2, 0.08); };
         const corners = [[a[0] - tx, a[2] - tz], [a[0] + tx, a[2] + tz], [b[0] + tx, b[2] + tz], [b[0] - tx, b[2] - tz]].map(([x, z]) => [x, at(x, z), z]);
         builder.quad(stone, corners[0], corners[1], corners[2], corners[3], uvAt(corners[0], 3), uvAt(corners[1], 3), uvAt(corners[2], 3), uvAt(corners[3], 3), [1.5, 1.5, 1.45], [0, 1, 0]);
       }
@@ -280,7 +280,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
       // Flush with the street (a few centimetres under it, so where the two overlap or cross the street is what is
       // seen, and the ball rolls from one to the other without a step) and with the lawn.
       const edges = ribbon(builder, terrain, pavement, line, width, {
-        lift: 0.09, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08,
+        lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08,
       });
       laid.add(road, edges);
       if (probes.strips && edges) probes.strips.push({ road, ...edges, width, deck, walk: true });
@@ -296,7 +296,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     // A brick street that carries traffic (Wealthy, Cherry) runs on through its junctions, over the streets that meet
     // it; Monroe Center, once a pedestrian mall, lies under the streets that cross it.
     const minor = (brick && !through(road)) || road.class === 'service' || road.class === 'unknown';
-    const lift = brick && through(road) ? 0.15 : minor ? 0.11 : 0.13;
+    const lift = brick && through(road) ? 0.25 : minor ? 0.19 : 0.22;
     const edges = brick
       ? ribbon(builder, terrain, 'ground:pavers', line, width, { lift, tile: 1.6, color: [0.86, 0.66, 0.6], deck, collide: true, step: 3, snug: 0.08 })
       : ribbon(builder, terrain, asphalt, line, width, { lift, tile: 2, color: tone, deck, collide: true, step: wide ? 2.5 : 3, snug: wide ? 0.15 : 0.08 });
@@ -499,7 +499,7 @@ function junctions(builder, terrain, roads, decks, sky) {
     const top = bricked[0] ?? major ?? here[0];
     const brick = bricked.length > 0 || (!major && here.every(paved));
     const radius = Math.max(...(bricked.length ? bricked : here).map(widthOf)) / 2 * 1.04;
-    const lift = bricked.length ? 0.15 : major ? 0.13 : 0.11, seg = 18;
+    const lift = bricked.length ? 0.25 : major ? 0.22 : 0.19, seg = 18;
     const tone = top.class === 'service' || top.class === 'unknown' ? [0.85, 0.85, 0.88] : top.class === 'motorway' || top.class === 'trunk' ? [0.78, 0.78, 0.8] : [1, 1, 1];
     const material = brick ? 'ground:pavers' : 'road:asphalt', tile = brick ? 1.6 : 2, color = brick ? [0.86, 0.66, 0.6] : tone;
     const at = (px, pz) => (up !== null ? up : terrain.over(px, pz, lift));

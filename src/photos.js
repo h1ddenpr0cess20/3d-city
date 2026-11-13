@@ -100,7 +100,7 @@ export function createPhotos({ stage, pick, info }) {
         }),
       });
       const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error || 'The city could not take it just now.');
+      if (!r.ok) throw new Error(out.error || `The city could not take it just now (error ${r.status}).`);
       status.textContent = 'Thank you! It is in.';
       setTimeout(closeForm, 1400);
     } catch (err) {

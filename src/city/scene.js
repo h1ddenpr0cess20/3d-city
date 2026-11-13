@@ -25,8 +25,7 @@ export function materialFor(GFX, name, cache, painted) {
   } else if (name.startsWith('tree:')) {
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: name === 'tree:bark' ? 0.95 : 0.82, metalness: 0 });
   } else if (name === 'water') {
-    // The river's own water (the engine's ocean, shared: main.js `setRiverWater`) where it stands above the ocean's level.
-    m = RIVER ?? new GFX.MeshPhysicalMaterial({ name: 'water', color: new GFX.Color('#3a4f52'), roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, vertexColors: true });
+    m = new GFX.MeshPhysicalMaterial({ name: 'water', color: new GFX.Color('#3a4f52'), roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, vertexColors: true });
   } else if (name.startsWith('road:') || name.startsWith('ground:') || name.startsWith('wall:facade:') && painted[`facade-${name.slice(12)}`]) {
     const kind = name.startsWith('wall:facade:') ? `facade-${name.slice(12)}` : name.slice(name.indexOf(':') + 1);
     const def = SURFACES[kind];
@@ -47,10 +46,6 @@ export function materialFor(GFX, name, cache, painted) {
 }
 
 const MATERIALS = new Map();
-let RIVER = null;
-
-/** The material the river's reaches above the ocean's level are drawn with: the ocean's own water, shared. */
-export function setRiverWater(m) { RIVER = m; }
 
 /**
  * A tile's sign atlas as the material `sign:<key>` (the names its boards show, painted on the page), made before

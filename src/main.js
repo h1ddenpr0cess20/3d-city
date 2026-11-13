@@ -15,12 +15,11 @@ import { createBall, placeBall, rollSpin, stepBall, turn, World, Worlds } from '
 import { defineView, toGround } from 'madness-engine/view';
 import { createMarble, RADIUS } from 'madness-engine/heroes/marble';
 import { createOcean } from 'madness-engine/ocean';
-import { WATER_GLSL, WATER_WGSL } from 'madness-engine/ocean/shaders';
 import { riverOf } from 'madness-engine/river';
 import { MOODS } from 'madness-engine/moods';
 import { buildCity } from './city/world.js';
 import { fullTrees } from './city/trees.js';
-import { cityGroup, cityWorld, chooseLods, signMaterial, setRiverWater } from './city/scene.js';
+import { cityGroup, cityWorld, chooseLods, signMaterial } from './city/scene.js';
 import { paintAtlas } from './city/storefronts.js';
 import { createMetro } from './city/stream.js';
 import { SURFACES, paintSurfaces } from './city/surfaces.js';
@@ -82,39 +81,8 @@ scene.add(ocean.group);
 ocean.dress(stage);
 ocean.group.position.y = (city.terrain.waterLevel ?? -1) / SCALE - 0.02;
 ocean.sea.run = river.run;
-// The original flow (ripples east, current north), reversed: ripples west, current south.
+// The flow, reversed from before: ripples west, current south.
 ocean.sea.current = [0, 0.55];
-// The reaches that stand above the ocean's level (above the dam) are drawn with this same water, the ocean's own
-// shader and uniforms, laid on the mesh where it is (the camera-relative grid's point is the world's less the camera's).
-setRiverWater(new GFX.ShaderMaterial({
-  name: 'river', uniforms: ocean.water.material.uniforms, side: GFX.DoubleSide,
-  glsl: {
-    fragment: WATER_GLSL.fragment,
-    vertex: WATER_GLSL.vertex.replace(/void main\(\) \{[\s\S]*$/, `void main() {
-  vec4 at = modelMatrix * vec4(position, 1.0);
-  vec2 p = at.xz - cameraPosition.xz;
-  vec3 jac;
-  vec2 slope;
-  vec3 d = waves(p, 40.0, jac, slope);
-  vec4 world = vec4(at.x + d.x, at.y + d.y, at.z + d.z, 1.0);
-  vWorld = world.xyz;
-  vRest = p;
-  gl_Position = projectionMatrix * viewMatrix * world;
-}`),
-  },
-  wgsl: WATER_WGSL.replace(/@vertex fn vs[\s\S]*?\n\}\n/, `@vertex fn vs(@location(0) position: vec3f) -> Varyings {
-  let at = object.modelMatrix * vec4f(position, 1.0);
-  let p = at.xz - object.cameraPosition.xz;
-  let s = waves(p, 40.0);
-  let world = vec4f(at.x + s.o.x, at.y + s.o.y, at.z + s.o.z, 1.0);
-  var out: Varyings;
-  out.world = world.xyz;
-  out.rest = p;
-  out.position = object.projectionMatrix * object.viewMatrix * world;
-  return out;
-}
-`),
-}));
 
 await say('laying the streets…');
 const painted = await painting;

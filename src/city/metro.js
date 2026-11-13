@@ -8,6 +8,7 @@
 import { BASE } from './config.js';
 import { buildCity } from './world.js';
 import { Builder } from './builder.js';
+import { roadLockRoads } from './road-lock.js';
 
 /** What every tile shares: the grid, the ground's heights, the river's surface, the ocean's level, downtown's hole. */
 export function metroShared({ index, elevation, waterLevel, coreLevel, hole }) {
@@ -44,8 +45,9 @@ export function buildTile(data, i, j, shared) {
     if (z < z0) z0 = z; else if (z > z1) z1 = z;
   }
   const names = data.roads.filter((r) => r.name && r.subtype === 'road' && !r.ctx).map((r) => ({ name: r.name, line: r.line }));
+  const roadData = roadLockRoads(data.roads).map((r) => ({ class: r.class, subtype: r.subtype, width: r.width, line: r.line, bridge: Boolean(r.flags?.some((f) => f.values?.includes('is_bridge'))) }));
   return {
-    i, j, box, reach: [x0, z0, x1, z1],
+    i, j, box, roadData, reach: [x0, z0, x1, z1],
     parts: city.builder.finish(), solid, trunks: city.builder.trunks,
     trees: [...(city.builder.fullTrees ?? new Map())], names,
     signs: city.signs,

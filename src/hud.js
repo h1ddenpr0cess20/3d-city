@@ -91,9 +91,11 @@ export function createHud({ data, places, go, flags = () => [] }) {
   // The flags (flags.js answers F and L; these press them).
   const flagButton = el('button', { textContent: '⚑ Flag (F)', onclick: () => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })) });
   const flagsButton = el('button', { textContent: 'Flags (L)', onclick: () => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyL' })) });
+  const roadLockButton = el('button', { textContent: 'Road lock: Off', title: 'Keep the marble on the nearest drivable road' });
+  roadLockButton.setAttribute('aria-pressed', 'false');
   const bar = el('div', { className: 'bar' }, placesButton);
   if (drawn) bar.append(mapButton);
-  bar.append(flagButton, flagsButton);
+  bar.append(flagButton, flagsButton, roadLockButton);
   document.getElementById('hud').append(bar);
 
   // The places: a panel of buttons.
@@ -220,8 +222,16 @@ export function createHud({ data, places, go, flags = () => [] }) {
 
   let tick = 0;
   const ctx = mini.getContext('2d');
+  let roadLock = false;
+  roadLockButton.addEventListener('click', () => {
+    roadLock = !roadLock;
+    roadLockButton.textContent = `Road lock: ${roadLock ? 'On' : 'Off'}`;
+    roadLockButton.setAttribute('aria-pressed', String(roadLock));
+  });
+
   return {
     boostButton: 'boost',
+    get roadLock() { return roadLock; },
     /**
      * Each frame: the ball at (x, z) metres, `ahead` the way the camera looks ([dx, dz]), `mps` its speed in metres a
      * second, whether it is boosting, whether it waits for the ground under it, and the street it is on.

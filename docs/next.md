@@ -1,0 +1,96 @@
+# What is next, and how to pick it up
+
+Notes to come back to: work that is planned but not done, how to find what is broken, and how the pieces fit.
+Coordinates are metres from the middle of downtown (x east, z south), as `src/city` builds them.
+
+## 1. Tag every building with what it is (planned)
+
+So a later tool, or an AI turning this into a fictional city, can tell a house from an office block from a church.
+
+**Now:** the map (Overture) says what a building is for only about a quarter of them:
+
+| | buildings | no class | houses | garages | apartments | commercial / retail | other |
+|---|---|---|---|---|---|---|---|
+| downtown | 3,492 | 73% | 16% | 2% | 1% | 2% | the rest |
+| greater city | 161,288 | 76% | 18% | 3% | under 1% | under 1% | the rest |
+
+`styleOf` in `src/city/buildings.js` guesses a look for the rest from height and footprint, but the guess is not kept
+anywhere another tool can read.
+
+**Plan:** a step in `scripts/metro.py` (and the same for downtown's `public/data/buildings.json`) that writes, for
+every building, a `use` and where it came from:
+
+- `use`: one of `house`, `townhouse`, `apartments`, `office`, `shop`, `restaurant`, `bar`, `hotel`, `church`,
+  `school`, `university`, `hospital`, `civic`, `industrial`, `warehouse`, `garage`, `parking`, `shed`, `stadium`,
+  `station`, `mixed` (shops below, flats or offices above).
+- `useFrom`: `map` (Overture's class), `places` (the businesses inside it: `.cache/metro/places-place.parquet`, the
+  same that put the signs up), `landuse` (the land-use polygon it stands in: residential, commercial, industrial,
+  religious, education, ...), `shape` (size, height and form: a 9 m by 12 m two-storey block among houses is a house),
+  or `named` (a landmark in `src/city/looks.js`).
+- `useConfidence`: high for `map` and `named`, middling for `places` and `landuse`, low for `shape`.
+
+In that order: the map's class if it has one, else what the places inside say (a church, a school, a bar), else the
+land use round it, else the shape. Then `styleOf` reads `use` instead of guessing, and a test checks that every
+building has one.
+
+## 2. Junctions that block a turn (to fix)
+
+`node scripts/audit.mjs junctions core` rolls a ball into every junction along each street that meets there and out
+along each other; it writes `.cache/junctions.json`. Downtown, last run: 5,220 turns, **37 junctions** with a turn
+the ball cannot make. Kinds of them:
+
+- **Ramps meeting a street on its bridge** (Wealthy over US-131 at x -315 and -274, z 865; College Avenue and the
+  I-196 ramps at 880–905, -790 to -920): the ball falls off the corner between the ramp's deck and the bridge's.
+  The junction disc at deck height (`junctions` in `src/city/ground.js`) does not cover the corner where they meet
+  at an angle; the decks' edges may also stand parapets there.
+- **Michigan Street at Ionia and at Division** (-83, -713 and -12, -714): a wall 5–6 m in the way: a building or a
+  bridge's side across the turn.
+- **Pearl at Front and at Campau** (-742, -285 and -427, -267): a wall, and a fall, near the river bridges.
+- **Alleys and service drives that run into a building** in the map's data (a loading dock, a garage door): not a
+  bug in the code; leave them, or end such a drive at the wall.
+- **Steps of 0.3–1.5 m** where a street meets another on a slope (Hastings and Coit, College and Trowbridge, Scribner
+  and Bridge): the two ribbons lie at different heights at the junction.
+
+Also the gaps between a bridge's road and its pavement deck (`fill` in `src/city/ground.js`): slivers of half a
+metre are left where the pavement curves away from the road. Worth a check in `scripts/` of its own: step out from
+every raised street's edge and report where nothing solid lies between it and a pavement deck at its height.
+
+Run on the tiles too: `node scripts/audit.mjs junctions 7,4` (a tile), `... junctions all` (everything, slow).
+
+## 3. Flags (how to work through them)
+
+In the game, **F** (or the ⚑ Flag button) snips a box round anything wrong; **L** lists the flags. Each keeps the
+picture, the map point under the box and its corners, the street, the neighbourhood, the ball, the camera, the
+reasons ticked and a note. Under `npm run dev` they are written to `flags.json` at the root (see `vite.config.js`):
+commit it, or use **Copy for Claude** in the list, and say "work through the flags".
+
+## 4. The checks
+
+- `npm test`: 14 tests (city, metro, signs facing the street).
+- `npm run audit`: rolls a ball down every street and path of downtown and a spread of tiles; lists where it sticks or
+  falls and why (`.cache/audit.json`). Last: about 98% of 7,900 streets and paths clear; 135 problems, most of them
+  drives into buildings, short steps at bridge ramps, and paths between buildings narrower than the ball.
+- `npm run audit` with `junctions` first: every junction, as above.
+
+## 5. Data, and how to make it again
+
+- `npm run fetch` (`scripts/fetch.py`): downtown from Overture.
+- `python3 scripts/metro.py`: the greater city in 2 km tiles, then `far` (the far city), `map` (the minimap and the
+  places to go to), `green` (grass or paving, from the NAIP aerial photo), `places` (the businesses with signs,
+  downtown's into `public/data/places.json`). Each step can be run alone: `python3 scripts/metro.py places`.
+- Brick streets: the map's paving stones, and Wealthy Street from Eastern to Plymouth (`BRICK` in
+  `src/city/ground.js`).
+
+## 6. Places done by hand (and what they are guessed from)
+
+- Downtown landmarks: `src/city/looks.js` (looks by name or id), `src/city/landmarks.js` (Rosa Parks Circle, the art
+  museum, the Fords' grave), `src/city/venues.js` (Amway Stadium, the Acrisure Amphitheater), `src/city/market.js`
+  (the Downtown Market), `src/city/transit.js` (Rapid Central Station's canopy).
+- Guessed, worth checking against photos: the Pyramid Scheme's dark paint; the Fords' grave's form; the station
+  terminal's walls; where Wealthy's brick begins in Uptown (Eastern Avenue).
+
+## 7. Ideas not started
+
+- Night: the station canopy's coloured lights, the signs lit, the market's greenhouse glowing.
+- People and traffic: buses under the station canopy, cars on the streets.
+- The lakeshore: the map stops 45 km short of Grand Haven and Holland; `scripts/metro.py` would take a wider box.

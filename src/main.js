@@ -26,6 +26,7 @@ import { SURFACES, paintSurfaces } from './city/surfaces.js';
 import { SCALE } from './city/config.js';
 import { STADIUM, AMPHITHEATER } from './city/venues.js';
 import { createHud } from './hud.js';
+import { createFlags } from './flags.js';
 
 const STEP = 1 / 120;
 const params = new URLSearchParams(location.search);
@@ -146,7 +147,38 @@ const destinations = [
   { name: 'Acrisure Amphitheater', x: AMPHITHEATER[0] + 60, z: AMPHITHEATER[1] - 70, kind: 'neighbourhood' },
   ...(mapData?.places ?? []).filter((p) => p.name !== 'Downtown'),
 ];
-const hud = createHud({ data: mapData, places: destinations, go: (x, z) => teleport(x, z) });
+const hud = createHud({ data: mapData, places: destinations, go: (x, z) => teleport(x, z), flags: () => flags?.all ?? [] });
+
+// Flags: F to snip what is wrong, L to list them (flags.js).
+/** The map's point under a point of the page, in metres: the camera's ray marched down to the ground. */
+function toWorld(px, py) {
+  const r = stage.renderer.domElement.getBoundingClientRect();
+  const ndc = new GFX.Vector3(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1, 0.5).unproject(stage.camera);
+  const o = stage.camera.position, d = ndc.sub(o).normalize();
+  const at = (t) => [(o.x + d.x * t) * SCALE + city.bounds.x0, (o.y + d.y * t) * SCALE, (o.z + d.z * t) * SCALE + city.bounds.z0];
+  let last = 0;
+  for (let t = 0.25; t < 1500; t *= 1.04) {
+    const [x, y, z] = at(t);
+    if (y <= groundAt(x, z)) {
+      let lo = last, hi = t;
+      for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2, q = at(m); if (q[1] <= groundAt(q[0], q[2])) hi = m; else lo = m; }
+      const [qx, , qz] = at(hi);
+      return [qx, groundAt(qx, qz), qz];
+    }
+    last = t;
+  }
+  return null;
+}
+const flags = createFlags({
+  stage, GFX, scene, toWorld,
+  info: () => ({
+    street: streetName, area: hud.area,
+    ball: [ball.x * SCALE + city.bounds.x0, ball.y * SCALE, ball.z * SCALE + city.bounds.z0],
+    camera: { yaw: +stage.view.yaw.toFixed(3), pitch: +stage.view.pitch.toFixed(3), zoom: +stage.view.zoom.toFixed(2) },
+  }),
+  go: (f) => { teleport(f.point[0], f.point[2]); Object.assign(stage.view.aim, f.camera); Object.assign(stage.view, f.camera); stage.view.step(1, true); },
+  toScene: (x, y, z) => [(x - city.bounds.x0) / SCALE, y / SCALE, (z - city.bounds.z0) / SCALE],
+});
 
 const input = createInput(host, {
   presses: { ...PRESSES, KeyR: 'restart' },
@@ -208,8 +240,9 @@ stage.run((dt) => {
   stage.view.zoomBy(look.zoom);
   stage.view.step(dt);
 
-  const [ax, az] = hud.open ? [0, 0] : toGround(input.stick(), stage.view.yaw);
-  const boosting = input.boost() && !hud.open;
+  const still = hud.open || flags.busy;
+  const [ax, az] = still ? [0, 0] : toGround(input.stick(), stage.view.yaw);
+  const boosting = input.boost() && !still;
   accumulator = Math.min(accumulator + dt, STEP * 12);
   // Where the ground under the ball is not built yet, the ball waits for it.
   const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;

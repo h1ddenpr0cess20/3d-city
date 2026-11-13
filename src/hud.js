@@ -61,7 +61,7 @@ const el = (tag, props = {}, ...children) => {
  * `data`: the map, or null (downtown alone: no map, but the places and the speed still).
  * `places`: [{ name, x, z, kind }] to go to. `go(x, z)`: puts the ball there.
  */
-export function createHud({ data, places, go }) {
+export function createHud({ data, places, go, flags = () => [] }) {
   const root = document.getElementById('overlay');
   const drawn = data ? paint(data) : null;
   const [ex0, ez0] = data ? data.edge : [0, 0];
@@ -88,8 +88,12 @@ export function createHud({ data, places, go }) {
   // The buttons under the title.
   const placesButton = el('button', { textContent: 'Places (T)' });
   const mapButton = el('button', { textContent: 'Map (N)' });
+  // The flags (flags.js answers F and L; these press them).
+  const flagButton = el('button', { textContent: '⚑ Flag (F)', onclick: () => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })) });
+  const flagsButton = el('button', { textContent: 'Flags (L)', onclick: () => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyL' })) });
   const bar = el('div', { className: 'bar' }, placesButton);
   if (drawn) bar.append(mapButton);
+  bar.append(flagButton, flagsButton);
   document.getElementById('hud').append(bar);
 
   // The places: a panel of buttons.
@@ -167,6 +171,11 @@ export function createHud({ data, places, go }) {
       taken.push(box);
       ctx.strokeText(p.name, px, py - 5 * dpr); ctx.fillText(p.name, px, py - 5 * dpr);
     }
+    for (const f of flags()) {
+      const [fx, fy] = P(f.point[0], f.point[2]);
+      ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 12 * dpr); ctx.lineTo(fx + 8 * dpr, fy - 9 * dpr); ctx.lineTo(fx, fy - 6 * dpr); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     const [bx, by] = P(last.x, last.z);
     ctx.fillStyle = '#ff5a4f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * dpr;
     ctx.beginPath(); ctx.arc(bx, by, 6 * dpr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -235,6 +244,12 @@ export function createHud({ data, places, go }) {
       ctx.rotate(turn);
       ctx.scale(s, s);
       ctx.drawImage(drawn, -(x - ex0) / RES, -(z - ez0) / RES);
+      // The flags near, as yellow dots.
+      for (const f of flags()) {
+        const fx = (f.point[0] - x) / RES, fz = (f.point[2] - z) / RES;
+        ctx.fillStyle = '#ffd23f';
+        ctx.beginPath(); ctx.arc(fx, fz, 4 / s, 0, Math.PI * 2); ctx.fill();
+      }
       ctx.restore();
       // The ball, and the way it looks.
       ctx.fillStyle = 'rgba(255,255,255,0.18)';
@@ -245,6 +260,8 @@ export function createHud({ data, places, go }) {
       const R = mini.clientWidth / 2 || MINI, a = turn - Math.PI / 2, rr = R - 11;
       north.style.transform = `translate(${R + Math.cos(a) * rr - 7}px, ${R + Math.sin(a) * rr - 9}px)`;
     },
+    /** The neighbourhood the ball was last in. */
+    get area() { return area.textContent; },
     /** Whether a panel is open (the ball is not rolled from the keys while it is). */
     get open() { return open !== null; },
   };

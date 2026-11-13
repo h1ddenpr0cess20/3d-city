@@ -2,11 +2,12 @@
  * Rapid Central Station (Progressive AE, 2004), between Wealthy and Cherry beside US-131: the terminal, with its
  * green roof, on the west; and over the bus bays on the east a long canopy of white fabric on steel masts, in two
  * tiers that rise and fall between about 14 and 45 feet, meant for the rapids of the Grand River (the aerial photo
- * shows its crests running down its length, the two tiers out of step).
+ * shows its crests running down its length, the two tiers out of step). Set a little higher than the published
+ * figures, to read as the tall canopy it is beside the highway.
  */
 export const STATION = { terminal: '0e81276c-320e-4d44-bc10-e281b0c9e0df', canopy: 'e4bb3166-38f2-409a-9b52-8a30b80085ed' };
 
-const LOW = 4.3, HIGH = 13.7, WAVE = 42;
+const LOW = 6, HIGH = 15.5, WAVE = 42;
 
 /** The canopy over the bays, on the footprint the map gives it (its long axis is its length). */
 export function stationCanopy(builder, terrain, b) {
@@ -25,7 +26,7 @@ export function stationCanopy(builder, terrain, b) {
     const t = tier(v), phase = t ? Math.PI : 0;
     const s = 0.5 + 0.5 * Math.cos((2 * Math.PI * u) / WAVE + phase);
     // Across each tier the fabric sags from its masts' line to its edges.
-    const vt = t ? (v - wid / 2) / (wid / 2) : v / (wid / 2), sag = 1 - 0.35 * Math.pow(2 * vt - 1, 2);
+    const vt = t ? (v - wid / 2) / (wid / 2) : v / (wid / 2), sag = 1 - 0.15 * Math.pow(2 * vt - 1, 2);
     return ground + LOW + (HIGH - LOW) * s * sag;
   };
   const white = [0.96, 0.96, 0.94], under = [0.8, 0.8, 0.82], steel = [0.5, 0.52, 0.55];

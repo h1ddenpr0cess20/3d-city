@@ -5,6 +5,7 @@
  *     node scripts/audit.mjs                 # downtown and a spread of the greater city's tiles
  *     node scripts/audit.mjs core 7,4 5,9    # just these ('core' is downtown; i,j a tile)
  *     node scripts/audit.mjs all             # every tile (slow)
+ *     node scripts/audit.mjs junctions core  # every junction instead: in along each street that meets there, out along each other
  *
  * Writes .cache/audit.json with every problem found.
  */
@@ -26,6 +27,8 @@ const hasMetro = existsSync(new URL('../public/metro/index.json', import.meta.ur
 const shared = hasMetro ? metroShared({ index: read('metro/index.json'), elevation: read('metro/elevation.json'), waterLevel: read('metro/water-level.json'), coreLevel: -1, hole }) : null;
 
 let args = process.argv.slice(2);
+const JUNCTIONS = args[0] === 'junctions';
+if (JUNCTIONS) args = args.slice(1);
 if (!args.length) args = ['core', '7,4', '6,7', '8,6', '4,5', '3,3', '9,8', '5,9'];
 if (args[0] === 'all') args = ['core', ...shared.index.tiles.map((t) => `${t.i},${t.j}`)];
 
@@ -77,10 +80,77 @@ function blocker(p, x, z, y) {
   return 'unclear';
 }
 
+/**
+ * Every junction of a piece: where two or more streets (or ramps, or highways) end at one point. For each street in,
+ * the ball starts 14 m out along it and is steered to the junction and on 14 m out along each other street; a way
+ * through that it cannot make is a blocked turn. Returns the junctions with blocked turns.
+ */
+function junctions(p, worlds) {
+  const DRIVE = (r) => r.subtype === 'road' && !WALKS.has(r.class) && !tunnelled(r) && r.line.length >= 2;
+  const nodes = new Map();
+  for (const r of p.roads) {
+    if (!DRIVE(r)) continue;
+    for (const end of [0, 1]) {
+      const line = end ? [...r.line].reverse() : r.line;
+      const [x, z] = line[0], k = `${Math.round(x * 2)},${Math.round(z * 2)}`;
+      // The arm: 14 m out along the street from the junction (or its far end, if it is shorter).
+      const pts = sampleLine(line, 2);
+      let run = 0, arm = pts[pts.length - 1];
+      for (let i = 1; i < pts.length; i++) { run += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (run >= 14) { arm = pts[i]; break; } }
+      if (run < 6) continue;
+      if (!nodes.has(k)) nodes.set(k, { x, z, arms: [] });
+      nodes.get(k).arms.push({ r, arm, up: ['motorway', 'trunk'].includes(r.class) || JSON.stringify(r.flags ?? '').includes('is_bridge') || (r.level ?? []).some?.((l) => l.value > 0) });
+    }
+  }
+  const out = [];
+  let tried = 0;
+  for (const n of nodes.values()) {
+    if (n.arms.length < 2 || n.arms.every((a) => a.r.ctx) || (p.box && (n.x < p.box[0] || n.x > p.box[2] || n.z < p.box[1] || n.z > p.box[3]))) continue;
+    const blocked = [];
+    for (const a of n.arms) for (const b of n.arms) {
+      if (a === b) continue;
+      tried++;
+      const ball = createBall({ r: 0.36 });
+      const [sx, sz] = a.arm;
+      placeBall(ball, (sx - bounds.x0) / 4, p.ground(sx, sz) / 4 + (a.up ? 8 : 0.6), (sz - bounds.z0) / 4);
+      for (let k = 0; k < 40; k++) { worlds.settle(); stepBall(ball, worlds, 0, 0, 1 / 60, {}); }
+      const goals = [[n.x, n.z], b.arm];
+      let g = 0, ok = false;
+      for (let k = 0; k < 600; k++) {
+        const mx = ball.x * 4 + bounds.x0, mz = ball.z * 4 + bounds.z0;
+        const [tx, tz] = goals[g], d = Math.hypot(tx - mx, tz - mz);
+        if (d < (g ? 3.5 : 4)) { if (g) { ok = true; break; } g = 1; continue; }
+        worlds.settle();
+        stepBall(ball, worlds, (tx - mx) / d, (tz - mz) / d, 1 / 60, { topSpeed: 5 });
+        if (ball.y * 4 < p.ground(mx, mz) - 3) break;
+      }
+      if (!ok) {
+        const mx = ball.x * 4 + bounds.x0, mz = ball.z * 4 + bounds.z0;
+        blocked.push({ from: a.r.name ?? a.r.class, to: b.r.name ?? b.r.class, at: [Math.round(mx), Math.round(mz)], why: ball.y * 4 < p.ground(mx, mz) - 3 ? 'fell' : blocker(p, mx, mz, ball.y * 4 - 1.44) });
+      }
+    }
+    if (blocked.length) out.push({ where: p.key, at: [Math.round(n.x), Math.round(n.z)], arms: n.arms.map((a) => `${a.r.name ?? ''} (${a.r.class}${a.r.subclass ? '/' + a.r.subclass : ''})`.trim()), blocked });
+  }
+  return { out, tried };
+}
+
 const problems = [];
 for (const key of args) {
   const p = piece(key);
   if (!p) continue;
+  p.key = key;
+  if (JUNCTIONS) {
+    const worlds = new Worlds();
+    worlds.add(p.world);
+    for (const n of neighbours(key)) { const q = piece(n); if (q) worlds.add(q.world); }
+    const { out, tried } = junctions(p, worlds);
+    problems.push(...out);
+    const by = {};
+    for (const j of out) for (const b of j.blocked) { const k = b.why.split(' ')[0]; by[k] = (by[k] ?? 0) + 1; }
+    console.log(`${key}: ${tried} turns tried, ${out.length} junctions with a blocked turn`, JSON.stringify(by));
+    for (const k of [...built.keys()]) if (k !== 'core' && !args.slice(args.indexOf(key) + 1).some((a) => a === k || neighbours(a).includes(k))) built.delete(k);
+    continue;
+  }
   const worlds = new Worlds();
   worlds.add(p.world);
   for (const n of neighbours(key)) { const q = piece(n); if (q) worlds.add(q.world); }
@@ -126,9 +196,10 @@ for (const key of args) {
   // Let go of what no later piece needs.
   for (const k of [...built.keys()]) if (k !== 'core' && !args.slice(args.indexOf(key) + 1).some((a) => a === k || neighbours(a).includes(k))) built.delete(k);
 }
-const out = process.env.AUDIT_OUT ?? new URL('../.cache/audit.json', import.meta.url);
+const out = process.env.AUDIT_OUT ?? new URL(JUNCTIONS ? '../.cache/junctions.json' : '../.cache/audit.json', import.meta.url);
 mkdirSync(new URL('../.cache/', import.meta.url), { recursive: true });
 writeFileSync(out, JSON.stringify(problems, null, 1));
 const by = {};
-for (const o of problems) { const k = `${o.walk ? 'path' : 'road'} ${o.problem}${o.why ? ' (' + o.why.split(' ')[0] + ')' : ''}`; by[k] = (by[k] ?? 0) + 1; }
-console.log('all:', problems.length, JSON.stringify(by));
+if (JUNCTIONS) for (const j of problems) for (const b of j.blocked) { const k = b.why.split(' ')[0]; by[k] = (by[k] ?? 0) + 1; }
+else for (const o of problems) { const k = `${o.walk ? 'path' : 'road'} ${o.problem}${o.why ? ' (' + o.why.split(' ')[0] + ')' : ''}`; by[k] = (by[k] ?? 0) + 1; }
+console.log('all:', problems.length, JUNCTIONS ? 'junctions with a blocked turn' : '', JSON.stringify(by));

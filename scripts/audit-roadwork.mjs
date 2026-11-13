@@ -187,7 +187,6 @@ function check(key, box, roads, strips, walls, paint, banks, bridges, ground, dr
       if (s.walk) continue;
       let samples = 0, buried = 0, worst = 0, at = null;
       for (let i = 0; i + 1 < s.left.length; i++) {
-        if (s.raised[i] || s.raised[i + 1]) continue;
         const a = s.left[i], b = s.left[i + 1], c = s.right[i + 1], d = s.right[i];
         const l = Math.hypot(b[0] - a[0], b[2] - a[2]), nT = Math.max(1, Math.ceil(l / 1.5));
         for (let ti = 0; ti <= nT; ti++) for (let fi = 0; fi <= 4; fi++) {
@@ -284,7 +283,6 @@ function check(key, box, roads, strips, walls, paint, banks, bridges, ground, dr
       if (s.walk || !['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified'].includes(s.road.class)) continue;
       let samples = 0, hidden = 0, worst = 0, at = null;
       for (let i = 0; i + 1 < s.left.length; i++) {
-        if (s.raised[i] || s.raised[i + 1]) continue;
         const a = s.left[i], b = s.left[i + 1], c = s.right[i + 1], d = s.right[i];
         const l = Math.hypot(b[0] - a[0], b[2] - a[2]), nT = Math.max(1, Math.ceil(l / 2));
         for (let ti = 0; ti <= nT; ti++) for (let fi = 0; fi <= 4; fi++) {
@@ -292,7 +290,7 @@ function check(key, box, roads, strips, walls, paint, banks, bridges, ground, dr
           const x = lerp(lerp(a[0], d[0], f), lerp(b[0], c[0], f), t), z = lerp(lerp(a[2], d[2], f), lerp(b[2], c[2], f), t), y = lerp(lerp(a[1], d[1], f), lerp(b[1], c[1], f), t);
           samples++;
           const lawn = lawnAt(x, z);
-          if (lawn !== null && lawn > y - 0.01) { hidden++; if (lawn - y > worst) { worst = lawn - y; at = [x, z]; } }
+          if (lawn !== null && lawn > y - 0.01) { hidden++; if (lawn - y > worst) { worst = lawn - y; at = [x, z]; if (process.env.DEBUG_LAWN && worst > 0.2) console.log(s.left.map((l, k) => `${Math.round(l[0])},${Math.round(l[2])} L${r1(l[1])} g${r1(ground(l[0], l[2]))} R${r1(s.right[k][1])} g${r1(ground(s.right[k][0], s.right[k][2]))} ${s.raised[k] ? 'UP' : ''}`).join(' | ')); if (process.env.DEBUG_LAWN) console.log('lawn', r1(lawn), 'road', r1(y), 'ground', r1(ground(x, z)), 'raised', s.raised[i]); } }
           else if (lawn !== null && lawn > y - 0.01) { hidden++; }
         }
       }

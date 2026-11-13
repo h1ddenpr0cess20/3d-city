@@ -19,7 +19,7 @@ import { riverOf } from 'madness-engine/river';
 import { MOODS } from 'madness-engine/moods';
 import { buildCity } from './city/world.js';
 import { fullTrees } from './city/trees.js';
-import { cityGroup, cityWorld, chooseLods, signMaterial } from './city/scene.js';
+import { cityGroup, cityWorld, chooseLods, signMaterial, flowWater } from './city/scene.js';
 import { paintAtlas } from './city/storefronts.js';
 import { createMetro } from './city/stream.js';
 import { SURFACES, paintSurfaces } from './city/surfaces.js';
@@ -76,7 +76,7 @@ const { scene } = stage;
 // The sky and the river: the engine's ocean, with a river's waves and a current, at the river's level.
 // `?sky=dawn|dusk|storm|night` for another time of day.
 const river = riverOf(0.32);
-const ocean = createOcean(GFX, { sea: { ...river.sea }, sky: params.get('sky') ?? 'noon', reach: hasMetro ? 2500 : 700 });
+const ocean = createOcean(GFX, { sea: { ...river.sea, wind: -Math.PI / 2 }, sky: params.get('sky') ?? 'noon', reach: hasMetro ? 2500 : 700 });
 scene.add(ocean.group);
 ocean.dress(stage);
 ocean.group.position.y = (city.terrain.waterLevel ?? -1) / SCALE - 0.02;
@@ -267,6 +267,7 @@ console.log('ready in', Math.round(performance.now()), 'ms');
 
 stage.run((dt) => {
   ocean.update(dt);
+  flowWater(dt);
   clock += dt;
   if (Math.abs(nightAim - nightNow) > 1e-3) { nightNow += Math.sign(nightAim - nightNow) * Math.min(Math.abs(nightAim - nightNow), dt / 5); setNight(nightNow); }
   nightTick(clock);

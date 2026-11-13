@@ -25,7 +25,11 @@ export function materialFor(GFX, name, cache, painted) {
   } else if (name.startsWith('tree:')) {
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: name === 'tree:bark' ? 0.95 : 0.82, metalness: 0 });
   } else if (name === 'water') {
-    m = new GFX.MeshPhysicalMaterial({ name: 'water', color: new GFX.Color('#3a4f52'), roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, vertexColors: true });
+    // The same water as the engine's ocean (its noon colours, its ripples), for the reaches that stand above the ocean's
+    // level (above the dam): a ripple normal map, carried north by `flowWater`, as the ocean's current is.
+    const ripples = rippleMap(GFX);
+    m = new GFX.MeshPhysicalMaterial({ name: 'water', color: new GFX.Color('#0b4a5c'), roughness: 0.05, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, normalMap: ripples, normalScale: new GFX.Vector2(0.35, 0.35), vertexColors: true });
+    WATER.push(ripples);
   } else if (name.startsWith('road:') || name.startsWith('ground:') || name.startsWith('wall:facade:') && painted[`facade-${name.slice(12)}`]) {
     const kind = name.startsWith('wall:facade:') ? `facade-${name.slice(12)}` : name.slice(name.indexOf(':') + 1);
     const def = SURFACES[kind];
@@ -46,6 +50,40 @@ export function materialFor(GFX, name, cache, painted) {
 }
 
 const MATERIALS = new Map();
+const WATER = [];
+
+/** A tiling map of short ripples, running every way a little: what the river's still reaches are rippled with. */
+function rippleMap(GFX) {
+  const N = 128, data = new Uint8ClampedArray(N * N * 4), h = new Float32Array(N * N);
+  const waves = [[3, 1, 0.9], [2, 5, 0.7], [7, 2, 0.5], [4, 9, 0.4], [11, 6, 0.3], [9, 13, 0.25]];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let v = 0;
+    waves.forEach(([a, b, amp], i) => { v += amp * Math.sin(2 * Math.PI * ((a * x + b * y) / N) + i * 1.7); });
+    h[y * N + x] = v;
+  }
+  const at = (x, y) => h[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = (at(x + 1, y) - at(x - 1, y)) * 0.5, dy = (at(x, y + 1) - at(x, y - 1)) * 0.5;
+    const len = Math.hypot(dx, dy, 1), o = (y * N + x) * 4;
+    data[o] = (-dx / len * 0.5 + 0.5) * 255;
+    data[o + 1] = (-dy / len * 0.5 + 0.5) * 255;
+    data[o + 2] = (1 / len * 0.5 + 0.5) * 255;
+    data[o + 3] = 255;
+  }
+  const t = new GFX.DataTexture(data, N, N);
+  t.wrapS = t.wrapT = GFX.RepeatWrapping;
+  t.magFilter = GFX.LinearFilter;
+  t.minFilter = GFX.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Carries the ripples of the still reaches of the river north, at the ocean's current (metres a second), each frame. */
+export function flowWater(dt, speed = 2.2) {
+  // The map is laid one repeat to 8 m, with v running south: the pattern moves north as its offset grows.
+  for (const t of WATER) t.offset.y = (t.offset.y + speed / 8 * dt) % 1;
+}
 
 /**
  * A tile's sign atlas as the material `sign:<key>` (the names its boards show, painted on the page), made before

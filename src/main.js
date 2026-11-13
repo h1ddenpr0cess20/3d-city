@@ -27,6 +27,7 @@ import { SCALE } from './city/config.js';
 import { STADIUM, AMPHITHEATER } from './city/venues.js';
 import { createHud } from './hud.js';
 import { createFlags } from './flags.js';
+import { createRoadLock } from './city/road-lock.js';
 import { nightTick, setNight } from './city/night.js';
 
 const STEP = 1 / 120;
@@ -42,6 +43,10 @@ const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar,
 );
 // Downtown's bars, restaurants and shops, for their signs (scripts/metro.py `places`), if they have been fetched.
 const places = await get('places').catch(() => null);
+
+// The centerline index is shared by downtown and whichever greater-city tiles are currently loaded.
+const roadLock = createRoadLock({ radius: RADIUS * SCALE });
+roadLock.add('core', roads);
 
 // The ground's textures paint in workers while the city is built here.
 let paintedCount = 0;
@@ -270,12 +275,15 @@ stage.view.step(1, true);
 chooseLods(group, stage.target.x, stage.target.z);
 if (metro) {
   // A tile built under a ball that was waiting for it: the ball is put back on its ground.
-  metro.onTile = () => {
+  metro.onTile = (key, tile) => {
+    roadLock.add(`metro:${key}`, tile.roadData ?? []);
+    tile.roadData = null; // The compact line data is only needed while it is added to the index.
     const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;
     if (!metro.built(bx, bz)) return;
     const y = groundAt(bx, bz) / SCALE + RADIUS + 0.3;
     if (ball.y < y) { ball.y = y; ball.vy = 0; }
   };
+  metro.onDrop = (key) => roadLock.remove(`metro:${key}`);
   metro.update(spot.x, spot.z);
 }
 document.getElementById('loading').classList.add('done');
@@ -320,6 +328,15 @@ stage.run((dt) => {
   world.settle();
   while (accumulator >= STEP) {
     accumulator -= STEP;
+    // Apply a lateral spring only while grounded. It is independent of player steering and preserves forward momentum.
+    const wx = ball.x * SCALE + city.bounds.x0, wz = ball.z * SCALE + city.bounds.z0;
+    const correction = hud.roadLock && ball.grounded
+      ? roadLock.correction(wx, wz, ball.vx * SCALE, ball.vz * SCALE, ball.y * SCALE, groundAt(wx, wz))
+      : null;
+    if (correction) {
+      ball.vx += (correction.ax / SCALE) * STEP;
+      ball.vz += (correction.az / SCALE) * STEP;
+    }
     const hit = stepBall(ball, world, ax, az, STEP, boosting ? { topSpeed: 24, push: 42 } : { topSpeed: 12 });
     if (hit.impact > 3) {
       const k = Math.min(1, hit.impact / 12);
@@ -381,4 +398,4 @@ function look({ x, z, y = null, yaw = stage.view.yaw, pitch = stage.view.pitch, 
   metro?.update(x, z);
 }
 
-globalThis.city = { group, metro, teleport, look, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };
+globalThis.city = { group, metro, teleport, look, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, roadLock, start, SCALE, bounds: city.bounds };

@@ -110,24 +110,28 @@ export const widthOf = (road) => valueOf(road.width) ?? WIDTH[road.class] ?? 5;
 /** An enclosed walkway held up over the street: a floor, two walls and a roof of grey metal along `line`, seven metres up. For looking at, not for rolling on. */
 function tube(builder, terrain, line) {
   const pts = sampleLine(line, 4), side = sideways(pts);
-  const steel = [0.5, 0.54, 0.58], glass = [0.16, 0.22, 0.28];
+  const steel = [0.5, 0.54, 0.58], glass = [0.16, 0.22, 0.28], inside = [0.36, 0.37, 0.4];
   const at = (i, k, h) => [pts[i][0] + side[i][0] * k, terrain.heightAt(pts[i][0], pts[i][1]) + SKY + h, pts[i][1] + side[i][1] * k];
   const w = 1.7, top = 3.2, sill = 1.0, head = 2.5;
-  const face = (mat, i, k0, h0, k1, h1, color, n) => {
-    const a = at(i, k0, h0), b = at(i + 1, k0, h0), c = at(i + 1, k1, h1), d = at(i, k1, h1);
-    builder.quad(mat, a, b, c, d, [0, 0], [1, 0], [1, 1], [0, 1], color, n);
+  /**
+   * A panel of it, facing `n` outward (wound counter-clockwise seen from that side, whichever way round its corners
+   * come), and its inside facing in: the walkway is seen from the street and from within.
+   */
+  const panel = (a, b, c, d, color, n) => {
+    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const out = (e1[1] * e2[2] - e1[2] * e2[1]) * n[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * n[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * n[2] > 0;
+    const [p, q, r, t] = out ? [a, b, c, d] : [a, d, c, b];
+    builder.quad('prop:steel', p, q, r, t, [0, 0], [1, 0], [1, 1], [0, 1], color, n);
+    builder.quad('prop:steel', t, r, q, p, [0, 0], [1, 0], [1, 1], [0, 1], color === glass ? glass : inside, n.map((v) => -v));
   };
   for (let i = 0; i + 1 < pts.length; i++) {
     const nl = [side[i][0], 0, side[i][1]], nr = [-side[i][0], 0, -side[i][1]];
-    face('prop:steel', i, -w, 0, w, 0, steel, [0, -1, 0]); // underside
-    face('prop:steel', i, w, top, -w, top, steel, [0, 1, 0]); // roof
+    panel(at(i, -w, 0), at(i + 1, -w, 0), at(i + 1, w, 0), at(i, w, 0), steel, [0, -1, 0]); // underside
+    panel(at(i, w, top), at(i + 1, w, top), at(i + 1, -w, top), at(i, -w, top), steel, [0, 1, 0]); // roof
     for (const [k, n] of [[w, nl], [-w, nr]]) {
-      const a = at(i, k, 0), b = at(i + 1, k, 0), c = at(i + 1, k, sill), d = at(i, k, sill);
-      builder.quad('prop:steel', a, b, c, d, [0, 0], [1, 0], [1, 1], [0, 1], steel, n); // the solid band below the windows
-      const e = at(i, k, sill), f = at(i + 1, k, sill), g = at(i + 1, k, head), h = at(i, k, head);
-      builder.quad('prop:steel', e, f, g, h, [0, 0], [1, 0], [1, 1], [0, 1], glass, n); // the window
-      const j = at(i, k, head), m = at(i + 1, k, head), o = at(i + 1, k, top), q = at(i, k, top);
-      builder.quad('prop:steel', j, m, o, q, [0, 0], [1, 0], [1, 1], [0, 1], steel, n);
+      panel(at(i, k, 0), at(i + 1, k, 0), at(i + 1, k, sill), at(i, k, sill), steel, n); // the solid band below the windows
+      panel(at(i, k, sill), at(i + 1, k, sill), at(i + 1, k, head), at(i, k, head), glass, n); // the window
+      panel(at(i, k, head), at(i + 1, k, head), at(i + 1, k, top), at(i, k, top), steel, n);
     }
   }
 }

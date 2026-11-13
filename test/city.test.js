@@ -228,3 +228,28 @@ test("a shop's sign faces the street and reads left to right from it", async () 
     assert.ok((U[2] - U[0]) * ((P[3] - P[0]) * n[1] - (P[5] - P[2]) * n[0]) > 0, `reads left to right along ${n}`);
   }
 });
+
+test('a skywalk shows all four sides from outside: each panel wound to face out', async () => {
+  const { Builder } = await import('../src/city/builder.js');
+  const { lay } = await import('../src/city/ground.js');
+  const terrain = { heightAt: () => 0, over: (x, z, lift) => lift, rawAt: () => 0, waterLevel: null };
+  const road = { id: 'sky', subtype: 'road', class: 'footway', line: [[0, 0], [40, 0]] };
+  const b = new Builder();
+  lay(b, terrain, [road], { sky: new Set([road]) });
+  const steel = b.finish().filter((p) => p.material === 'prop:steel');
+  // Every triangle's winding agrees with the normal it was given; and outward ones face all four ways.
+  const facing = new Set();
+  for (const { pos: P, nor: N } of steel) for (let t = 0; t < P.length / 9; t++) {
+    const v = (i) => [P[t * 9 + i * 3], P[t * 9 + i * 3 + 1], P[t * 9 + i * 3 + 2]];
+    const [a, bb, c] = [v(0), v(1), v(2)], n = [N[t * 9], N[t * 9 + 1], N[t * 9 + 2]];
+    const e1 = bb.map((q, i) => q - a[i]), e2 = c.map((q, i) => q - a[i]);
+    const cross = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    assert.ok(cross[0] * n[0] + cross[1] * n[1] + cross[2] * n[2] > 0, 'wound as it faces');
+    // Outward (away from the walkway's middle line, z = 0, y = SKY + 1.6 or so).
+    const mid = [(a[0] + bb[0] + c[0]) / 3, (a[1] + bb[1] + c[1]) / 3, (a[2] + bb[2] + c[2]) / 3];
+    if (n[2] * mid[2] > 0.5) facing.add(n[2] > 0 ? 'south' : 'north');
+    if (n[1] > 0.5 && mid[1] > 5) facing.add('up');
+    if (n[1] < -0.5 && mid[1] < 8) facing.add('down');
+  }
+  for (const side of ['north', 'south', 'up', 'down']) assert.ok(facing.has(side), `a face toward the ${side}`);
+});

@@ -16,6 +16,7 @@
     "pull": "node scripts/pull.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0",
     "@vercel/blob": "^2.9.0",
     "earcut": "^3.2.4",
     "madness-engine": "github:h1ddenpr0cess20/madness-engine#claude/gracious-albattani-42nvl1",

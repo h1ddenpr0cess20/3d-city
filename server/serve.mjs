@@ -10,10 +10,11 @@ import { createServer } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { submissions, toDisk } from './submissions.js';
+import { submissions, toDisk, memoryLimits } from './submissions.js';
+import { defaultReviewer } from './review.js';
 
 const root = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
-const keep = submissions(toDisk(resolve(process.env.SUBMISSIONS_DIR ?? fileURLToPath(new URL('../submissions', import.meta.url)))));
+const keep = submissions(toDisk(resolve(process.env.SUBMISSIONS_DIR ?? fileURLToPath(new URL('../submissions', import.meta.url)))), memoryLimits(), defaultReviewer());
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.ktx2': 'image/ktx2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' };
 
 createServer((req, res) => {

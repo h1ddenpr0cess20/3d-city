@@ -3,6 +3,7 @@ import { SURFACES, texturesOf } from './surfaces.js';
 import { SCALE } from './config.js';
 import { CELL } from './builder.js';
 import { dressForNight, forgetGlow } from './night.js';
+import { foliageTexture } from 'madness-engine/textures/foliage';
 
 /** The material a part of the city is drawn with, from the name the builder gave it. */
 export function materialFor(GFX, name, cache, painted) {
@@ -18,6 +19,9 @@ export function materialFor(GFX, name, cache, painted) {
     }
     const glow = name === 'prop:glow', matte = name === 'prop:cloth' || name === 'prop:board' || name === 'prop:canopy' || name === 'prop:canopy-under';
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: glow ? 0.4 : matte ? 0.88 : 0.5, metalness: glow || matte ? 0 : name === 'prop:steel' ? 0.55 : 0.6, ...(glow ? { emissive: new GFX.Color('#ffd890'), emissiveIntensity: 0.9 } : {}) });
+  } else if (name === 'tree:leafcard' || name === 'tree:needlecard') {
+    // Leaf cards: the engine's foliage atlas, cut out where it is clear; the tree's green from its vertex colours.
+    m = new GFX.MeshStandardMaterial({ name, vertexColors: true, map: foliageTexture(GFX, name === 'tree:leafcard' ? 'broad' : 'needle'), alphaTest: 0.45, roughness: 0.78, metalness: 0 });
   } else if (name.startsWith('tree:')) {
     m = new GFX.MeshStandardMaterial({ name, vertexColors: true, roughness: name === 'tree:bark' ? 0.95 : 0.82, metalness: 0 });
   } else if (name === 'water') {

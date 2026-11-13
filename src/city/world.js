@@ -3,7 +3,7 @@ import { building, footOf } from './buildings.js';
 import { shopfronts, signs } from './storefronts.js';
 import { MARKET, downtownMarket } from './market.js';
 import { STATION, stationCanopy } from './transit.js';
-import { dress, drape, groundRoads, lay, skirt } from './ground.js';
+import { dress, drape, groundRoads, lay, skirt, widthOf } from './ground.js';
 import { Terrain } from './terrain.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
 import { skywalks } from './bridges.js';
@@ -52,6 +52,50 @@ function density(buildings, terrain, cell = 24, radius = 2) {
   return (x, z) => {
     const i = Math.max(0, Math.min(nx - 1, Math.floor((x - terrain.x0) / cell))), j = Math.max(0, Math.min(nz - 1, Math.floor((z - terrain.z0) / cell)));
     return blurred[j * nx + i];
+  };
+}
+
+/**
+ * How much of the ground round each point is open (not under a street, its pavements or a building), in `step` m
+ * cells over the terrain: the aerial photo's green is a share of everything in its cell, roofs and asphalt too, and
+ * read as it is it paves every cell a street runs through.
+ */
+function openness(data, terrain, step = 4) {
+  const nx = Math.ceil(terrain.width / step) + 1, nz = Math.ceil(terrain.depth / step) + 1, x0 = terrain.x0, z0 = terrain.z0;
+  const shut = new Uint8Array(nx * nz);
+  for (const road of data.roads) {
+    if (!road.line || road.line.length < 2) continue;
+    const r = widthOf(road) / 2 + 2, k = Math.ceil(r / step);
+    for (let s = 1; s < road.line.length; s++) {
+      const [ax, az] = road.line[s - 1], [bx, bz] = road.line[s], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 2));
+      for (let t = 0; t <= n; t++) {
+        const x = ax + ((bx - ax) * t) / n, z = az + ((bz - az) * t) / n;
+        const ci = Math.floor((x - x0) / step), cj = Math.floor((z - z0) / step);
+        for (let j = cj - k; j <= cj + k; j++) for (let i = ci - k; i <= ci + k; i++) {
+          if (i < 0 || j < 0 || i >= nx || j >= nz) continue;
+          if (Math.hypot(x0 + (i + 0.5) * step - x, z0 + (j + 0.5) * step - z) <= r) shut[j * nx + i] = 1;
+        }
+      }
+    }
+  }
+  for (const b of data.buildings) {
+    const ring = b.rings?.[0];
+    if (!ring) continue;
+    let a = Infinity, c = -Infinity, d = Infinity, e = -Infinity;
+    for (const [x, z] of ring) { a = Math.min(a, x); c = Math.max(c, x); d = Math.min(d, z); e = Math.max(e, z); }
+    for (let j = Math.max(0, Math.floor((d - z0) / step)); j <= Math.min(nz - 1, Math.floor((e - z0) / step)); j++) {
+      for (let i = Math.max(0, Math.floor((a - x0) / step)); i <= Math.min(nx - 1, Math.floor((c - x0) / step)); i++) {
+        if (inside(b.rings, x0 + (i + 0.5) * step, z0 + (j + 0.5) * step)) shut[j * nx + i] = 1;
+      }
+    }
+  }
+  /** The open share of the `size` m square round (x, z). */
+  return (x, z, size) => {
+    const h = size / 2, i0 = Math.max(0, Math.floor((x - h - x0) / step)), i1 = Math.min(nx - 1, Math.floor((x + h - x0) / step) - (((x + h - x0) / step) % 1 === 0 ? 1 : 0));
+    const j0 = Math.max(0, Math.floor((z - h - z0) / step)), j1 = Math.min(nz - 1, Math.floor((z + h - z0) / step) - (((z + h - z0) / step) % 1 === 0 ? 1 : 0));
+    let open = 0, all = 0;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { all++; if (!shut[j * nx + i]) open++; }
+    return all ? open / all : 1;
   };
 }
 
@@ -124,8 +168,30 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   const built = density(data.buildings, terrain);
   const green = data.green ? ((g) => (x, z) => (g.green[Math.max(0, Math.min(g.rows - 1, Math.floor((z - g.z0) / g.step)))]?.[Math.max(0, Math.min(g.cols - 1, Math.floor((x - g.x0) / g.step)))] ?? 0) / 100)(data.green) : null;
   const hole = tile?.hole;
+  // Paved where the open ground (what is not street or roof) is mostly not green: a yard, a lot the map has no shape
+  // for. Where a cell is nearly all street and roof, what is left of it (the verges, the gaps between) is lawn.
+  let paved = (x, z) => built(x, z) > 0.16;
+  if (green) {
+    const open = openness(data, terrain), size = data.green.step;
+    // A cell by itself: bare where its open ground is mostly not green. Paved only in a patch of such cells (a lot,
+    // a yard): one bare cell alone, among lawns, is a square of concrete that reads as a mistake, and is lawn.
+    const memo = new Map();
+    const bare = (ci, cj) => {
+      const k = ci * 100003 + cj;
+      if (!memo.has(k)) {
+        const cx = data.green.x0 + (ci + 0.5) * size, cz = data.green.z0 + (cj + 0.5) * size, o = open(cx, cz, size);
+        memo.set(k, o > 0.3 && green(cx, cz) / o < 0.25);
+      }
+      return memo.get(k);
+    };
+    paved = (x, z) => {
+      const ci = Math.floor((x - data.green.x0) / size), cj = Math.floor((z - data.green.z0) / size);
+      if (!bare(ci, cj)) return false;
+      return bare(ci - 1, cj) + bare(ci + 1, cj) + bare(ci, cj - 1) + bare(ci, cj + 1) >= 2;
+    };
+  }
   terrain.mesh(builder, {
-    grass: 'ground:turf', paved: 'road:concrete', built: green ? (x, z) => green(x, z) < 0.4 : (x, z) => built(x, z) > 0.16,
+    grass: 'ground:turf', paved: 'road:concrete', built: paved,
     skip: tile || reach ? (x, z) => x < own[0] || x > own[2] || z < own[1] || z > own[3] || (hole && x > hole[0] && x < hole[2] && z > hole[1] && z < hole[3]) : null,
   });
   if (alone && !tile) terrain.skirt(builder, 'ground:turf');

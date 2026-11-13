@@ -6,6 +6,7 @@
  *     node scripts/audit.mjs core 7,4 5,9    # just these ('core' is downtown; i,j a tile)
  *     node scripts/audit.mjs all             # every tile (slow)
  *     node scripts/audit.mjs junctions core  # every junction instead: in along each street that meets there, out along each other
+ *     node scripts/audit.mjs across core     # onto every street from the ground beside it, every 60 m, from each side
  *
  * Writes .cache/audit.json with every problem found.
  */
@@ -27,8 +28,8 @@ const hasMetro = existsSync(new URL('../public/metro/index.json', import.meta.ur
 const shared = hasMetro ? metroShared({ index: read('metro/index.json'), elevation: read('metro/elevation.json'), waterLevel: read('metro/water-level.json'), coreLevel: -1, hole }) : null;
 
 let args = process.argv.slice(2);
-const JUNCTIONS = args[0] === 'junctions';
-if (JUNCTIONS) args = args.slice(1);
+const JUNCTIONS = args[0] === 'junctions', ACROSS = args[0] === 'across';
+if (JUNCTIONS || ACROSS) args = args.slice(1);
 if (!args.length) args = ['core', '7,4', '6,7', '8,6', '4,5', '3,3', '9,8', '5,9'];
 if (args[0] === 'all') args = ['core', ...shared.index.tiles.map((t) => `${t.i},${t.j}`)];
 
@@ -134,11 +135,64 @@ function junctions(p, worlds) {
   return { out, tried };
 }
 
+/**
+ * Onto every street from the ground beside it: every 60 m, from 14 m out on each side, the ball is steered to the
+ * street's middle. One that cannot get there (a wall, a deck it cannot climb) is a place walled off. Starts that
+ * are themselves shut in (inside a building, among other roads' walls) are not counted.
+ */
+function across(p, worlds) {
+  const out = [];
+  let tried = 0;
+  for (const r of p.roads) {
+    if (r.ctx || r.subtype !== 'road' || WALKS.has(r.class) || tunnelled(r) || r.line.length < 2) continue;
+    const pts = sampleLine(r.line, 2);
+    for (let i = 5; i + 5 < pts.length; i += 30) {
+      const [x, z] = pts[i], [ax, az] = pts[i - 1], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az) || 1;
+      if (p.box && (x < p.box[0] || x > p.box[2] || z < p.box[1] || z > p.box[3])) continue;
+      const nx = -(bz - az) / l, nz = (bx - ax) / l;
+      for (const side of [1, -1]) {
+        const sx = x + nx * side * 14, sz = z + nz * side * 14;
+        const ball = createBall({ r: 0.36 });
+        placeBall(ball, (sx - bounds.x0) / 4, p.ground(sx, sz) / 4 + 0.6, (sz - bounds.z0) / 4);
+        for (let k = 0; k < 40; k++) { worlds.settle(); stepBall(ball, worlds, 0, 0, 1 / 60, {}); }
+        // Shut in where it starts (under a deck, in a building): not this street's doing.
+        if (Math.abs(ball.y * 4 - 1.44 - p.ground(sx, sz)) > 1.2) continue;
+        let ok = false, moved = 0;
+        for (let k = 0; k < 420; k++) {
+          const mx = ball.x * 4 + bounds.x0, mz = ball.z * 4 + bounds.z0, d = Math.hypot(x - mx, z - mz);
+          if (d < 2.5) { ok = true; break; }
+          worlds.settle();
+          stepBall(ball, worlds, (x - mx) / d, (z - mz) / d, 1 / 60, { topSpeed: 5 });
+          if (k === 60) moved = Math.hypot(mx - sx, mz - sz);
+        }
+        if (moved < 1) continue;
+        tried++;
+        if (ok) continue;
+        const mx = ball.x * 4 + bounds.x0, mz = ball.z * 4 + bounds.z0;
+        out.push({ where: p.key, road: `${r.class}${r.subclass ? '/' + r.subclass : ''}`, name: r.name ?? '', at: [Math.round(x), Math.round(z)], ball: [Math.round(mx), Math.round(mz)], why: blocker(p, mx, mz, ball.y * 4 - 1.44) });
+      }
+    }
+  }
+  return { out, tried };
+}
+
 const problems = [];
 for (const key of args) {
   const p = piece(key);
   if (!p) continue;
   p.key = key;
+  if (ACROSS) {
+    const worlds = new Worlds();
+    worlds.add(p.world);
+    for (const n of neighbours(key)) { const q = piece(n); if (q) worlds.add(q.world); }
+    const { out, tried } = across(p, worlds);
+    problems.push(...out);
+    const by = {};
+    for (const o of out) { const k = `${o.road.split('/')[0]} ${o.why.split(' ')[0]}`; by[k] = (by[k] ?? 0) + 1; }
+    console.log(`${key}: ${tried} tries onto a street, ${out.length} walled off`, JSON.stringify(by));
+    for (const k of [...built.keys()]) if (k !== 'core' && !args.slice(args.indexOf(key) + 1).some((a) => a === k || neighbours(a).includes(k))) built.delete(k);
+    continue;
+  }
   if (JUNCTIONS) {
     const worlds = new Worlds();
     worlds.add(p.world);
@@ -196,10 +250,11 @@ for (const key of args) {
   // Let go of what no later piece needs.
   for (const k of [...built.keys()]) if (k !== 'core' && !args.slice(args.indexOf(key) + 1).some((a) => a === k || neighbours(a).includes(k))) built.delete(k);
 }
-const out = process.env.AUDIT_OUT ?? new URL(JUNCTIONS ? '../.cache/junctions.json' : '../.cache/audit.json', import.meta.url);
+const out = process.env.AUDIT_OUT ?? new URL(JUNCTIONS ? '../.cache/junctions.json' : ACROSS ? '../.cache/across.json' : '../.cache/audit.json', import.meta.url);
 mkdirSync(new URL('../.cache/', import.meta.url), { recursive: true });
 writeFileSync(out, JSON.stringify(problems, null, 1));
 const by = {};
 if (JUNCTIONS) for (const j of problems) for (const b of j.blocked) { const k = b.why.split(' ')[0]; by[k] = (by[k] ?? 0) + 1; }
+else if (ACROSS) for (const o of problems) { const k = `${o.road.split('/')[0]} ${o.why.split(' ')[0]}`; by[k] = (by[k] ?? 0) + 1; }
 else for (const o of problems) { const k = `${o.walk ? 'path' : 'road'} ${o.problem}${o.why ? ' (' + o.why.split(' ')[0] + ')' : ''}`; by[k] = (by[k] ?? 0) + 1; }
-console.log('all:', problems.length, JUNCTIONS ? 'junctions with a blocked turn' : '', JSON.stringify(by));
+console.log('all:', problems.length, JUNCTIONS ? 'junctions with a blocked turn' : ACROSS ? 'walled off' : '', JSON.stringify(by));

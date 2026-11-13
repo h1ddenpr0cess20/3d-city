@@ -569,6 +569,36 @@ export function groundRoads(roads, decks, within = null) {
 }
 
 /**
+ * An embankment from a deck's edge `seg` (two points) down to the ground, outward (away from the deck's middle),
+ * at about 1 in 2.6 (1 in 1.4 where something stands at its foot), turfed, drawn and rolled on.
+ */
+function bank(builder, terrain, seg, across, blocked) {
+  const [l, r] = across;
+  const mid = [(l[0] + r[0]) / 2, (l[2] + r[2]) / 2];
+  const foot = (p) => {
+    let ox = p[0] - mid[0], oz = p[2] - mid[1];
+    const ol = Math.hypot(ox, oz) || 1;
+    ox /= ol; oz /= ol;
+    const h = Math.max(0, p[1] - terrain.heightAt(p[0], p[2]));
+    let w = Math.max(1, h * 2.6);
+    if (blocked && blocked(p[0] + ox * w, p[2] + oz * w, 0.5)) w = Math.max(1, h * 1.4);
+    const x = p[0] + ox * w, z = p[2] + oz * w;
+    return [x, terrain.heightAt(x, z) - 0.05, z];
+  };
+  const [a, b] = seg, c = foot(b), d = foot(a);
+  // Wound to face up whichever way the edge runs.
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+  const ny = uz * vx - ux * vz;
+  const n = [uy * vz - uz * vy, ny, ux * vy - uy * vx], nl = Math.hypot(...n) || 1;
+  const quad = ny > 0 ? [a, b, c, d] : [a, d, c, b];
+  const N = n.map((v) => (v * Math.sign(ny || 1)) / nl);
+  const uv = (q) => [q[0] / 1.5, q[2] / 1.5];
+  builder.quad('ground:turf', ...quad, ...quad.map(uv), [0.95, 1, 0.9], N);
+  builder.collide(quad[0], quad[1], quad[2]);
+  builder.collide(quad[0], quad[2], quad[3]);
+}
+
+/**
  * Round a bridge's deck, wherever it stands above the ground: a girder face under its edges and the deck's
  * underside, a parapet (for a road; an unseen rail, for a footbridge), and, under it, either piers, where it is
  * high enough to pass beneath (the viaducts, and over a street or the river), or a solid retaining wall down to
@@ -590,7 +620,24 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
     }
     const girder = walk ? 0.7 : 1.5;
     for (let i = 0; i + 1 < n; i++) {
-      if (!high(i) || !high(i + 1)) continue;
+      if (!high(i) || !high(i + 1)) {
+        // A little off the ground (a ramp's foot, a deck coming down): banked up to it on both sides, so its edge is
+        // not a lip the ball cannot climb; but not where another surface carries on past it.
+        if (!walk && terrain && Math.max(lift(i), lift(i + 1)) > 0.3 && !under(i) && !under(i + 1)) {
+          for (const [edge, other] of [[left, right], [right, left]]) {
+            if (bridges.joined) {
+              const out = (k) => {
+                const ox = edge[k][0] - other[k][0], oz = edge[k][2] - other[k][2], ol = Math.hypot(ox, oz) || 1;
+                return [edge[k][0] + ox / ol * 0.9, edge[k][2] + oz / ol * 0.9, edge[k][1]];
+              };
+              const [ax, az, ay] = out(i), [bx, bz, by] = out(i + 1);
+              if (bridges.joined(ax, az, ay, bridge.road) || bridges.joined(bx, bz, by, bridge.road)) continue;
+            }
+            bank(builder, terrain, [edge[i], edge[i + 1]], [left[i], right[i]], blocked);
+          }
+        }
+        continue;
+      }
       // The underside, seen from beneath: the deck's soffit, a girder's depth down.
       const down = (p, d) => [p[0], p[1] - d, p[2]];
       builder.quad(concrete, down(left[i], girder), down(right[i], girder), down(right[i + 1], girder), down(left[i + 1], girder), [0, 0], [1, 0], [1, 1], [0, 1], soffit, [0, -1, 0]);
@@ -617,6 +664,12 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
           continue;
         }
         const opens = under(i) || under(i + 1);
+        // Too low to pass under, over nothing: not a wall but a bank of earth, sloping down to the ground as a
+        // highway's embankment does, that the ball can roll up and over onto the road (no parapet).
+        if (!opens && terrain) {
+          bank(builder, terrain, [edge[i], edge[i + 1]], [left[i], right[i]], blocked);
+          continue;
+        }
         const drop = (k) => (opens ? girder : Math.max(girder, edge[k][1] - deck.ground[k] + 0.3));
         skirt(builder, concrete, seg, [drop(i), drop(i + 1)], { tile: 3, color: pale, flip, collide: !opens });
         // The parapet: a concrete barrier, faced both ways, that keeps the ball on the deck.

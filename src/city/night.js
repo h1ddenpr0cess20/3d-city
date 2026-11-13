@@ -18,6 +18,7 @@ const LIT = { shop: 0.8, office: 0.38, curtain: 0.35, precast: 0.38, terracotta:
 const glowing = [];
 let level = 0;
 const canopy = [];
+let warned = false;
 
 /** Where a facade's texture is glass: its dark, cool pixels, as a warm emissive map (black where it is wall). */
 function windowsOf(GFX, map, kind) {
@@ -63,6 +64,11 @@ const glow = (m, day, night) => { glowing.push({ m, day, night }); m.emissiveInt
 /** Dresses a new material for the night, by its name: what of it glows, and how much by day and by night. */
 export function dressForNight(GFX, name, m) {
   if (name.startsWith('wall:facade:')) {
+    // An engine without emissive maps would light the whole wall: no windows at all is better (run `npm install`).
+    if (!('emissiveMap' in m) || !('emissiveScatter' in m)) {
+      if (!warned) { warned = true; console.warn('city: the engine has no emissive maps; run `npm install` for lit windows at night'); }
+      return;
+    }
     const kind = name.slice(12);
     const map = windowsOf(GFX, m.map, kind);
     if (!map) return;

@@ -2,7 +2,7 @@ import { Mesher } from 'madness-engine/mesher';
 import { Builder, CELL } from './builder.js';
 import { WALKS } from './bridges.js';
 import { widthOf } from './ground.js';
-import { birch, oak, pine } from 'madness-engine/flora';
+import { leafy, spruce } from 'madness-engine/flora';
 import { unit } from './geometry.js';
 
 /**
@@ -14,9 +14,11 @@ import { unit } from './geometry.js';
 
 /** What each model is, as it is drawn: its crown's radius and its height, in its own tiles. */
 const MODEL = {
-  oak: { make: oak, R: 0.5, H: 1.4, variants: 6 },
-  birch: { make: birch, R: 0.3, H: 1.5, variants: 3 },
-  pine: { make: pine, R: 0.5, H: 1.6, variants: 3 },
+  oak: { make: (m, o) => leafy(m, { ...o, form: 'oak' }), R: 0.5, H: 1.33, variants: 4 },
+  maple: { make: (m, o) => leafy(m, { ...o, form: 'maple' }), R: 0.46, H: 1.4, variants: 4 },
+  elm: { make: (m, o) => leafy(m, { ...o, form: 'elm' }), R: 0.52, H: 1.38, variants: 3 },
+  birch: { make: (m, o) => leafy(m, { ...o, form: 'birch' }), R: 0.27, H: 1.46, variants: 3 },
+  pine: { make: spruce, R: 0.52, H: 1.62, variants: 3 },
 };
 
 const templates = new Map();
@@ -35,7 +37,7 @@ function template(kind, hi, variant) {
 const srgbToLinear = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 
 /** The material a model's part is drawn with: bark, leaves or needles. */
-const materialOf = (name) => (name === 'needle' ? 'tree:needle' : name.startsWith('leaf') ? 'tree:leaf' : 'tree:bark');
+const materialOf = (name) => (name === 'leafCard' ? 'tree:leafcard' : name === 'needleCard' ? 'tree:needlecard' : name === 'needle' ? 'tree:needle' : name.startsWith('leaf') ? 'tree:leaf' : 'tree:bark');
 
 function stamp(builder, { model, variant, x, y, z, yaw, sxz, sy, tint }, hi) {
   for (const [name, part] of Object.entries(template(model, hi, variant))) {
@@ -91,7 +93,9 @@ export function plant(builder, terrain, trees, { near = null, blocked = null } =
     const seed = `${x},${z}`;
     const close = near ? Math.hypot(x - near[0], z - near[1]) : Infinity;
     // Tall and narrow, or in the park the photographs show birches in: a birch.
-    let model = kind === 1 ? 'pine' : (h / (2 * rad) > 1.9 || (close < 90 && unit(`${seed}b`) < 0.55)) ? 'birch' : 'oak';
+    // The rest of the broadleaves: oaks and maples most, and some elms (the vase-shaped street trees).
+    const f = unit(`${seed}f`);
+    let model = kind === 1 ? 'pine' : (h / (2 * rad) > 1.9 || (close < 90 && unit(`${seed}b`) < 0.55)) ? 'birch' : f < 0.42 ? 'oak' : f < 0.82 ? 'maple' : 'elm';
     const variant = Math.floor(unit(seed) * MODEL[model].variants);
     const m = MODEL[model];
     const sxz = Math.max(rad, 1.3) / m.R, sy = Math.min(h, 30) / m.H;

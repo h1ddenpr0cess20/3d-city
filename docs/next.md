@@ -24,7 +24,7 @@ every building, a `use` and where it came from:
   `school`, `university`, `hospital`, `civic`, `industrial`, `warehouse`, `garage`, `parking`, `shed`, `stadium`,
   `station`, `mixed` (shops below, flats or offices above).
 - `useFrom`: `map` (Overture's class), `places` (the businesses inside it: `.cache/metro/places-place.parquet`, the
-  same that put the signs up), `landuse` (the land-use polygon it stands in: residential, commercial, industrial,
+  same that put the signs up; `.cache/metro-<bounds>/places-place.parquet`), `landuse` (the land-use polygon it stands in: residential, commercial, industrial,
   religious, education, ...), `shape` (size, height and form: a 9 m by 12 m two-storey block among houses is a house),
   or `named` (a landmark in `src/city/looks.js`).
 - `useConfidence`: high for `map` and `named`, middling for `places` and `landuse`, low for `shape`.
@@ -71,6 +71,10 @@ commit it, or use **Copy for Claude** in the list, and say "work through the fla
   falls and why (`.cache/audit.json`). Last: about 98% of 7,900 streets and paths clear; 135 problems, most of them
   drives into buildings, short steps at bridge ramps, and paths between buildings narrower than the ball.
 - `npm run audit` with `junctions` first: every junction, as above.
+- `node scripts/audit.mjs across core 7,4`: onto every street from the ground beside it (every 60 m, both sides);
+  where the ball is walled off (`.cache/across.json`). Downtown went from 194 to 100 when low decks got earth banks
+  instead of walls (`bank` in `src/city/ground.js`); most left are alleys and drives behind garages, and viaducts
+  too high to climb.
 
 ## 5. Data, and how to make it again
 
@@ -94,4 +98,5 @@ commit it, or use **Copy for Claude** in the list, and say "work through the fla
 - Night (done: **O** or the ☾ button, or `?sky=night`; `src/city/night.js`): next would be headlights, lit
   skywalks, and the bridges' lights on the river.
 - People and traffic: buses under the station canopy, cars on the streets.
-- The lakeshore: the map stops 45 km short of Grand Haven and Holland; `scripts/metro.py` would take a wider box.
+- The lakeshore: the map (since widened to Hudsonville, Ada, Byron Center and Belmont: `WEST, SOUTH, EAST, NORTH` in
+  `scripts/metro.py`, 18 by 18 tiles) still stops some 35 km short of Grand Haven and Holland.

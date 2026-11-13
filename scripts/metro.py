@@ -40,7 +40,9 @@ RELEASE = '2026-10-21.0'
 BUCKET = 'overturemaps-us-west-2/release/' + RELEASE
 # The middle the downtown map counts from (scripts/fetch.py), and the metro round it.
 LON0, LAT0 = -85.668, 42.964
-WEST, SOUTH, EAST, NORTH = -85.80, 42.86, -85.52, 43.06
+# A few miles past the edges of the city on every side: Jenison and Hudsonville's edge, Rockford's south, Ada,
+# Caledonia's north, Byron Center.
+WEST, SOUTH, EAST, NORTH = -85.87, 42.81, -85.45, 43.11
 KX = 111320 * math.cos(math.radians(LAT0))
 KZ = 110574
 HERE = os.path.dirname(__file__)
@@ -48,6 +50,8 @@ DATA = os.path.join(HERE, '..', 'public', 'data')
 OUT = os.path.join(HERE, '..', 'public', 'metro')
 CACHE = os.path.join(HERE, '..', '.cache')
 TILE = 2000
+# What is fetched for the area, kept by its bounds (a wider area fetches afresh).
+MCACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.cache', f'metro-{WEST}_{SOUTH}_{EAST}_{NORTH}')
 CONTEXT = 250  # how far round a tile the neighbours' roads are given, metres
 
 fs = s3fs.S3FileSystem(anon=True, client_kwargs={'region_name': 'us-west-2'})
@@ -63,7 +67,7 @@ def region():
 
 
 def read(theme, kind, columns):
-    path = os.path.join(CACHE, 'metro', f'{theme}-{kind}.parquet')
+    path = os.path.join(MCACHE, f'{theme}-{kind}.parquet')
     import pyarrow.parquet as pq
     if os.path.exists(path):
         return pq.read_table(path).to_pylist()
@@ -397,7 +401,8 @@ PLACES = [
     ('Woodland Mall', -85.5730, 42.9100), ('RiverTown Crossings', -85.7730, 42.8790), ('Ford Airport', -85.5300, 42.8810),
 ]
 DIVISIONS = {'East Grand Rapids', 'Grandville', 'Kentwood', 'Standale', 'Walker', 'Wyoming', 'Alpine', 'Comstock Park',
-             'Forest Hills', 'Jenison', 'Northview', 'Godwin Heights'}
+             'Forest Hills', 'Jenison', 'Northview', 'Godwin Heights', 'Hudsonville', 'Ada', 'Cascade', 'Byron Center',
+             'Belmont', 'Plainfield', 'Georgetown', 'Gaines', 'Cutlerville', 'Rockford', 'Comstock Park'}
 
 
 def mapfile():
@@ -475,7 +480,7 @@ def green():
     index = json.load(open(os.path.join(OUT, 'index.json')))
     R = 6378137.0
     merc = lambda lon, lat: (math.radians(lon) * R, math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)) * R)
-    path = os.path.join(CACHE, 'metro', 'aerial.png')
+    path = os.path.join(MCACHE, 'aerial.png')
     PIXEL = 4.0  # mercator metres a pixel: about 3 m on the ground here
     x0, y1 = merc(WEST, NORTH)
     x1, y0 = merc(EAST, SOUTH)

@@ -12,9 +12,11 @@
     "fetch": "python3 scripts/fetch.py",
     "audit": "node scripts/audit.mjs",
     "serve": "node server/serve.mjs",
-    "brief": "node scripts/brief.mjs"
+    "brief": "node scripts/brief.mjs",
+    "pull": "node scripts/pull.mjs"
   },
   "dependencies": {
+    "@vercel/blob": "^2.9.0",
     "earcut": "^3.2.4",
     "madness-engine": "github:h1ddenpr0cess20/madness-engine#claude/gracious-albattani-42nvl1",
     "vite": "^7.3.8"

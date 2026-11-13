@@ -69,10 +69,13 @@ commit it, or use **Copy for Claude** in the list, and say "work through the fla
 **P** (or the 📷 Photo button) lets a visitor click a building and send a photo of the real one, with what is different.
 Each lands in `submissions/<id>/` (`photo.jpg`, `view.jpg` of what the city looked like on their screen, `meta.json`
 with the map point, the downtown building's id and name, street and area). The dev server takes them at `/__submit`;
-on the web, `npm run build && npm run serve` serves `dist/` and the same endpoint (`server/serve.mjs`), or build with
-`VITE_SUBMIT_URL` pointing at your own. `npm run brief` writes `submissions/BRIEF.md`; hand that to an AI ("work through
+on Vercel, `api/submit.js` keeps them in a **private Vercel Blob store** (Storage → create a private Blob store →
+connect it to the project; that adds `BLOB_READ_WRITE_TOKEN`), and `vercel env pull .env.local && npm run pull` brings
+them down to `submissions/`. Elsewhere, `npm run build && npm run serve` serves `dist/` and the endpoint
+(`server/serve.mjs`), or build with `VITE_SUBMIT_URL` pointing at your own. `npm run brief` writes `submissions/BRIEF.md`; hand that to an AI ("work through
 submissions/BRIEF.md"). `submissions/` is git-ignored: the photos are visitors', so keep them out of the repository.
-Submissions are capped at 12 per visitor address per hour and 12 MB each.
+Submissions are capped at 12 per visitor address per hour (per server instance, so looser on Vercel) and 12 MB each
+(Vercel itself takes 4.5 MB a request; the page shrinks photos to fit).
 
 ## 4. The checks
 

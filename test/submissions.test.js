@@ -4,14 +4,14 @@ import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { submissions } from '../server/submissions.js';
+import { submissions, toDisk } from '../server/submissions.js';
 
 const jpeg = (n = 2000) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(n, 7)]).toString('base64')}`;
 const good = () => ({ photo: jpeg(), view: jpeg(), point: [10.04, 2, -5], building: { id: 'abc', name: 'Test Tower', height: 40, floors: 9 }, street: 'Monroe Ave', area: 'Downtown', improve: ['Color'], note: 'Red brick', credit: 'Sam', rights: true });
 
 async function withServer(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'subs-'));
-  const server = createServer(submissions(dir));
+  const server = createServer(submissions(toDisk(dir)));
   await new Promise((r) => server.listen(0, r));
   try { await fn(`http://127.0.0.1:${server.address().port}`, dir); } finally { server.close(); }
 }
@@ -44,3 +44,16 @@ test('a visitor cannot send a flood', () => withServer(async (url) => {
   for (let i = 0; i < 14; i++) last = (await post(url, good())).status;
   assert.equal(last, 429);
 }));
+
+test('a store that fails gives a polite 500, and a parsed body works', async () => {
+  const handler = submissions(async () => { throw new Error('disk on fire'); });
+  const out = {};
+  const res = { setHeader() {}, end(b) { out.body = JSON.parse(b); } };
+  await handler({ method: 'POST', headers: {}, socket: {}, body: good() }, res);
+  assert.equal(res.statusCode, 500);
+  assert.doesNotMatch(out.body.error, /fire/);
+  const kept = [];
+  await submissions(async (id, files) => { kept.push(Object.keys(files)); })({ method: 'POST', headers: {}, socket: {}, body: good() }, res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(kept[0], ['photo.jpg', 'view.jpg', 'meta.json']);
+});

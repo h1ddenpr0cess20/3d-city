@@ -1,12 +1,13 @@
 /**
- * Where visitors' building photos land (src/photos.js posts them here). Each submission becomes a folder:
+ * Where visitors' building photos land (src/photos.js posts them here). Each submission becomes a folder (on disk, or
+ * the same paths in a private Vercel Blob store, api/submit.js):
  *
  *     submissions/<id>/photo.jpg   the visitor's photo
  *     submissions/<id>/view.jpg    what the city looked like on their screen when they marked the building
  *     submissions/<id>/meta.json   where it is (metres from the middle of downtown), which building, what to improve
  *
  * `npm run brief` gathers them into submissions/BRIEF.md, for handing to an AI. Used by the dev server
- * (vite.config.js) and by `npm run serve` (server/serve.mjs).
+ * (vite.config.js) and by `npm run serve` (server/serve.mjs); on Vercel, `npm run pull` fetches them first.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -47,34 +48,57 @@ export function clean(body) {
   };
 }
 
-/** A request handler (Node's `(req, res)`) that keeps what is posted to it under `dir`. */
-export function submissions(dir) {
-  const seen = new Map(); // address -> times of its recent submissions
+/** Keeps a submission's files in a folder under `dir`: `put(id, { 'photo.jpg': Buffer, ... })`. */
+export function toDisk(dir) {
+  return async (id, files) => {
+    const folder = join(dir, id);
+    mkdirSync(folder, { recursive: true });
+    for (const [name, bytes] of Object.entries(files)) writeFileSync(join(folder, name), bytes);
+  };
+}
+
+/**
+ * A request handler (Node's `(req, res)`) that hands what is posted to `put` (see `toDisk`; api/submit.js keeps them in
+ * a private Vercel Blob store). Works with a body still to be read, or one the host has already parsed (Vercel does).
+ */
+export function submissions(put) {
+  const seen = new Map(); // address -> times of its recent submissions (per server instance)
   const reply = (res, status, body) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); };
-  return (req, res) => {
+  const read = (req) => new Promise((resolve, reject) => {
+    if (req.body !== undefined && req.body !== null) {
+      const b = req.body;
+      return resolve(Buffer.isBuffer(b) ? b : Buffer.from(typeof b === 'string' ? b : JSON.stringify(b)));
+    }
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > MAX_BODY) reject(Object.assign(new Error('That photo is too large.'), { status: 413 })); else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', () => reject(Object.assign(new Error('The upload was cut off.'), { status: 400 })));
+  });
+  return async (req, res) => {
     if (req.method !== 'POST') return reply(res, 405, { error: 'POST a submission here.' });
-    const who = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
+    const who = String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? '').split(',')[0].trim();
     const now = Date.now(), recent = (seen.get(who) ?? []).filter((t) => now - t < 3600e3);
     if (recent.length >= PER_HOUR) return reply(res, 429, { error: 'That is a lot of photos. Please try again in a while.' });
-    const chunks = [];
-    let size = 0, over = false;
-    req.on('data', (c) => { size += c.length; if (size > MAX_BODY) { over = true; chunks.length = 0; } else if (!over) chunks.push(c); });
-    req.on('end', () => {
-      if (over) return reply(res, 413, { error: 'That photo is too large.' });
-      try {
-        const { photoBytes, viewBytes, meta } = clean(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-        const id = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${randomBytes(3).toString('hex')}`;
-        const folder = join(dir, id);
-        mkdirSync(folder, { recursive: true });
-        writeFileSync(join(folder, 'photo.jpg'), photoBytes);
-        if (viewBytes) writeFileSync(join(folder, 'view.jpg'), viewBytes);
-        writeFileSync(join(folder, 'meta.json'), `${JSON.stringify({ id, at: new Date().toISOString(), ...meta }, null, 1)}\n`);
-        seen.set(who, [...recent, now]);
-        reply(res, 200, { ok: true, id });
-      } catch (err) {
-        reply(res, 400, { error: err instanceof SyntaxError ? 'That was not a submission.' : String(err.message) });
-      }
-    });
-    req.on('error', () => reply(res, 400, { error: 'The upload was cut off.' }));
+    let raw;
+    try { raw = await read(req); } catch (err) { return reply(res, err.status ?? 400, { error: err.message }); }
+    if (raw.length > MAX_BODY) return reply(res, 413, { error: 'That photo is too large.' });
+    let made;
+    try { made = clean(JSON.parse(raw.toString('utf8'))); } catch (err) {
+      return reply(res, 400, { error: err instanceof SyntaxError ? 'That was not a submission.' : String(err.message) });
+    }
+    const id = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${randomBytes(3).toString('hex')}`;
+    try {
+      await put(id, {
+        'photo.jpg': made.photoBytes,
+        ...(made.viewBytes ? { 'view.jpg': made.viewBytes } : {}),
+        'meta.json': Buffer.from(`${JSON.stringify({ id, at: new Date().toISOString(), ...made.meta }, null, 1)}\n`),
+      });
+    } catch (err) {
+      console.error('submission not kept:', err);
+      return reply(res, 500, { error: 'The city could not keep it just now. Please try again later.' });
+    }
+    seen.set(who, [...recent, now]);
+    reply(res, 200, { ok: true, id });
   };
 }

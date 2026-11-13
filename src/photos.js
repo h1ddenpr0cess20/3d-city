@@ -16,13 +16,16 @@ const el = (tag, props = {}, ...children) => {
 };
 
 /** A photo file as a JPEG data URL no more than `side` pixels across (phone photos are huge, and turned by EXIF). */
-async function shrink(file, side = 1600, quality = 0.85) {
+async function shrink(file) {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const k = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
-  const c = el('canvas', { width: Math.round(bitmap.width * k), height: Math.round(bitmap.height * k) });
-  c.getContext('2d').drawImage(bitmap, 0, 0, c.width, c.height);
-  bitmap.close?.();
-  return c.toDataURL('image/jpeg', quality);
+  // Small enough to post (Vercel takes 4.5 MB a request, and the base64 is a third bigger): lower the quality, then the size.
+  for (const [side, quality] of [[1600, 0.85], [1600, 0.7], [1200, 0.7], [900, 0.6]]) {
+    const k = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    const c = el('canvas', { width: Math.round(bitmap.width * k), height: Math.round(bitmap.height * k) });
+    c.getContext('2d').drawImage(bitmap, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/jpeg', quality);
+    if (url.length < 3.2e6 || side === 900) { bitmap.close?.(); return url; }
+  }
 }
 
 /**

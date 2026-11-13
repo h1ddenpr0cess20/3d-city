@@ -93,7 +93,18 @@ commit it, or use **Copy for Claude** in the list, and say "work through the fla
 - Guessed, worth checking against photos: the Pyramid Scheme's dark paint; the Fords' grave's form; the station
   terminal's walls; where Wealthy's brick begins in Uptown (Eastern Avenue).
 
-## 7. Ideas not started
+## 7. Street photos (started, on hold)
+
+`scripts/streetview.py` reads walls from Mapillary's street photos (CC BY-SA; a token for graph.mapillary.com, and
+the image host scontent-ord5-1.xx.fbcdn.net, are saved on the cloud environment): it projects each building's walls
+into the photos that face them and reads their colour and how much is brick; `scripts/streetview_sheets.py` lays
+each building's best crop out on contact sheets to look through. Where it stopped: the aim is roughly right but the
+dashcam photos' position and heading are a few metres and degrees off, so a box can take in the sky or the next
+building; downtown is 18,000 photos (thinned to the newest per 6 m and heading). Not applied to the city yet
+(`apply`, and `buildings.js` would read `b.photo`). The plan for downtown was to look through the sheets by eye and set
+each important building's look in `src/city/looks.js`.
+
+## 8. Ideas not started
 
 - Night (done: **O** or the ☾ button, or `?sky=night`; `src/city/night.js`): next would be headlights, lit
   skywalks, and the bridges' lights on the river.

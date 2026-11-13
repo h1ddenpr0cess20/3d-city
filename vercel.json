@@ -1,0 +1,3 @@
+{
+  "rewrites": [{ "source": "/__submit", "destination": "/api/submit" }]
+}

@@ -27,6 +27,8 @@ import { SCALE } from './city/config.js';
 import { STADIUM, AMPHITHEATER } from './city/venues.js';
 import { createHud } from './hud.js';
 import { createFlags } from './flags.js';
+import { createPhotos } from './photos.js';
+import { inside } from './city/geometry.js';
 import { nightTick, setNight } from './city/night.js';
 
 const STEP = 1 / 120;
@@ -181,6 +183,33 @@ const flags = createFlags({
   toScene: (x, y, z) => [(x - city.bounds.x0) / SCALE, y / SCALE, (z - city.bounds.z0) / SCALE],
 });
 
+// Photos: P to click a building and send a photo of the real one (photos.js).
+/** The downtown building under a point of the page: the camera's ray marched until it is inside one's footprint below its roof. */
+let boxes = null;
+function pickBuilding(px, py) {
+  boxes ??= buildings.map((b) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of b.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    return [x0, x1, z0, z1];
+  });
+  const r = stage.renderer.domElement.getBoundingClientRect();
+  const ndc = new GFX.Vector3(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1, 0.5).unproject(stage.camera);
+  const o = stage.camera.position, d = ndc.sub(o).normalize();
+  for (let t = 0.25; t < 1500; t *= 1.015) {
+    const x = (o.x + d.x * t) * SCALE + city.bounds.x0, y = (o.y + d.y * t) * SCALE, z = (o.z + d.z * t) * SCALE + city.bounds.z0;
+    const ground = groundAt(x, z);
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i], [x0, x1, z0, z1] = boxes[i];
+      if (x < x0 || x > x1 || z < z0 || z > z1 || y > ground + (b.height ?? 10) + 1 || !inside(b.rings, x, z)) continue;
+      return { point: [x, ground, z].map((v) => Math.round(v * 10) / 10), building: { id: b.id, name: b.name, height: b.height, floors: b.floors } };
+    }
+    if (y <= ground) break;
+  }
+  const g = toWorld(px, py);
+  return g ? { point: g.map((v) => Math.round(v * 10) / 10), building: null } : null;
+}
+const photos = createPhotos({ stage, pick: pickBuilding, info: () => ({ street: streetName, area: hud.area, camera: { yaw: +stage.view.yaw.toFixed(3), pitch: +stage.view.pitch.toFixed(3), zoom: +stage.view.zoom.toFixed(2) } }) });
+
 const input = createInput(host, {
   presses: { ...PRESSES, KeyR: 'restart' },
   // Shift or Space (or the pad's right trigger, or the on-screen button) to go faster.
@@ -287,7 +316,7 @@ stage.run((dt) => {
   stage.view.zoomBy(look.zoom);
   stage.view.step(dt);
 
-  const still = hud.open || flags.busy;
+  const still = hud.open || flags.busy || photos.busy;
   const [ax, az] = still ? [0, 0] : toGround(input.stick(), stage.view.yaw);
   const boosting = input.boost() && !still;
   accumulator = Math.min(accumulator + dt, STEP * 12);

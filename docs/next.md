@@ -64,6 +64,19 @@ picture, the map point under the box and its corners, the street, the neighbourh
 reasons ticked and a note. Under `npm run dev` they are written to `flags.json` at the root (see `vite.config.js`):
 commit it, or use **Copy for Claude** in the list, and say "work through the flags".
 
+### Photos from visitors
+
+**P** (or the 📷 Photo button) lets a visitor click a building and send a photo of the real one, with what is different.
+Each lands in `submissions/<id>/` (`photo.jpg`, `view.jpg` of what the city looked like on their screen, `meta.json`
+with the map point, the downtown building's id and name, street and area). The dev server takes them at `/__submit`;
+on Vercel, `api/submit.js` keeps them in a **private Vercel Blob store** (Storage → create a private Blob store →
+connect it to the project; that adds `BLOB_READ_WRITE_TOKEN`), and `vercel env pull .env.local && npm run pull` brings
+them down to `submissions/`. Elsewhere, `npm run build && npm run serve` serves `dist/` and the endpoint
+(`server/serve.mjs`), or build with `VITE_SUBMIT_URL` pointing at your own. `npm run brief` writes `submissions/BRIEF.md`; hand that to an AI ("work through
+submissions/BRIEF.md"). `submissions/` is git-ignored: the photos are visitors', so keep them out of the repository.
+Submissions are capped at 12 per visitor address per hour (per server instance, so looser on Vercel) and 12 MB each
+(Vercel itself takes 4.5 MB a request; the page shrinks photos to fit).
+
 ## 4. The checks
 
 - `npm test`: 14 tests (city, metro, signs facing the street).

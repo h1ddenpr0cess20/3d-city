@@ -77,12 +77,12 @@ const { scene } = stage;
 // The sky and the river: the engine's ocean, with a river's waves and a current, at the river's level.
 // `?sky=dawn|dusk|storm|night` for another time of day.
 const river = riverOf(0.32);
-const ocean = createOcean(GFX, { sea: { ...river.sea, wind: Math.PI / 2 }, sky: params.get('sky') ?? 'noon', reach: hasMetro ? 2500 : 700 });
+const ocean = createOcean(GFX, { sea: { ...river.sea, wind: Math.PI }, sky: params.get('sky') ?? 'noon', reach: hasMetro ? 2500 : 700 });
 scene.add(ocean.group);
 ocean.dress(stage);
 ocean.group.position.y = (city.terrain.waterLevel ?? -1) / SCALE - 0.02;
 ocean.sea.run = river.run;
-// The water runs the way the ripples do, down the map (+z): this is the way that reads as the river's flow.
+// The original flow (ripples east, current north), reversed: ripples west, current south.
 ocean.sea.current = [0, 0.55];
 // The reaches that stand above the ocean's level (above the dam) are drawn with this same water, the ocean's own
 // shader and uniforms, laid on the mesh where it is (the camera-relative grid's point is the world's less the camera's).

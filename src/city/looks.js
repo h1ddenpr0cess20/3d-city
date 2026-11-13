@@ -29,6 +29,9 @@ export const LOOKS = {
   // Heartside's entertainment district. The Pyramid Scheme (68 Commerce, the old Maxi's): a two-storey brick block at
   // Commerce and Oakes, painted dark, its windows black, the bar and the stage behind them.
   'Pyramid Scheme': { wall: 'historic', tint: '#6a6466', base: { wall: 'shop', h: 4.4, tint: '#d8d2cc' }, cornice: { h: 0.9, d: 0.5, tint: '#2a2628' }, penthouse: false },
+  // Rapid Central Station's terminal (Progressive AE, 2004; its canopy is transit.js's): brick and a great deal of
+  // glass, glazed to the bus bays on the east, its roof planted.
+  '0e81276c-320e-4d44-bc10-e281b0c9e0df': { wall: 'historic', tint: '#b87a62', base: { wall: 'glass-blue', h: 5 }, glass: { toward: [1, 0], wall: 'glass-blue', spread: 0.6 }, cornice: { h: 0.6, d: 0.5, tint: '#d8dcdf' }, penthouse: false },
   // The Downtown Market's hall (market.js builds the rest): red-brown brick over a ground floor of glass, a dark steel edge.
   'Grand Rapids Downtown Market': { wall: 'historic', tint: '#b8745e', base: { wall: 'glass-dark', h: 4.6 }, cornice: { h: 0.6, d: 0.4, tint: '#3a3f44' }, penthouse: false },
   // Pearl and Monroe: the Amway Grand Plaza (the old Pantlind, 1913: dark red-brown brick over a pale stone base,

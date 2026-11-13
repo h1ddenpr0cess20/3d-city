@@ -69,6 +69,29 @@ function block(builder, material, x, z, ax, az, w, d, y0, y1, color, { collide =
   if (lid) builder.quad(material, P(1, 1, y1), P(1, -1, y1), P(-1, -1, y1), P(-1, 1, y1), [0, 0], [1, 0], [1, 1], [0, 1], color, [0, 1, 0]);
 }
 
+/**
+ * Where President and Mrs. Ford are buried, on the museum's grounds at its south-east point, above the river (the
+ * map's place for it): a low curved wall of granite round paving, open to the river, their two stones before it.
+ * Small enough that the paths up to it go on round it.
+ */
+export const FORD_GRAVE = [-745, -426];
+export function fordGrave(builder, terrain) {
+  const [cx, cz] = FORD_GRAVE;
+  const g = terrain.heightAt(cx, cz) + 0.1;
+  const granite = [0.62, 0.6, 0.58], R = 5.2, seg = 12;
+  // The wall: an arc round the west, open east to the river, rising toward its middle.
+  for (let i = 0; i < seg; i++) {
+    const a0 = Math.PI * (0.62 + 0.76 * (i / seg)), a1 = Math.PI * (0.62 + 0.76 * ((i + 1) / seg)), am = (a0 + a1) / 2;
+    const x = cx + Math.cos(am) * R, z = cz + Math.sin(am) * R;
+    const h = 0.9 + 0.8 * Math.sin(Math.PI * (i + 0.5) / seg);
+    const w = 2 * R * Math.sin((a1 - a0) / 2) + 0.05;
+    block(builder, 'wall:block', x, z, -Math.sin(am), Math.cos(am), w, 0.7, g - 0.3, g + h, granite, { collide: true });
+  }
+  // The paving inside it and the two stones, side by side, facing the river.
+  block(builder, 'wall:block', cx, cz, 0, 1, 7, 7, g - 0.2, g + 0.06, [0.78, 0.76, 0.72]);
+  for (const dz of [-0.9, 0.9]) block(builder, 'wall:block', cx - 2.2, cz + dz, 0, 1, 1.5, 0.8, g + 0.06, g + 0.28, [0.42, 0.4, 0.4]);
+}
+
 /** Rosa Parks Circle: the plaza, its rings of steps, the stage, the stars, the masts and the tables. */
 export function rosaParks(builder, terrain) {
   const { centre: C, radius: R, rings, tread, rise, stage: S } = ROSA_PARKS;

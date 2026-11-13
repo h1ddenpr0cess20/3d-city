@@ -9,7 +9,7 @@ import { skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
 import { inHeritageHill } from './heritage.js';
-import { ROSA_PARKS, STAGE_ID, VITESSE, inRosaParks, museumDomes, museumPorch, rosaParks, vitesse } from './landmarks.js';
+import { ROSA_PARKS, STAGE_ID, VITESSE, fordGrave, inRosaParks, museumDomes, museumPorch, rosaParks, vitesse } from './landmarks.js';
 import { SITES, acrisureAmphitheater, amwayStadium, inVenue, levelVenues, onVenue } from './venues.js';
 
 /** What a patch of land-use is laid as: the engine's floor surface and a tint. */
@@ -194,6 +194,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     rosaParks(builder, terrain);
     museumPorch(builder, terrain, data.buildings);
     museumDomes(builder, terrain, data.buildings, data.lidar);
+    fordGrave(builder, terrain);
     vitesse(builder, terrain);
     amwayStadium(builder, terrain);
     acrisureAmphitheater(builder, terrain);

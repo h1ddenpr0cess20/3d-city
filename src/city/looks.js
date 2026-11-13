@@ -61,8 +61,9 @@ export const LOOKS = {
   'Grand Rapids Art Museum': { wall: 'concrete', tint: '#ffffff', glass: { toward: [-1, -0.4], wall: 'glass-dark' }, cornice: false, penthouse: false },
   // DeVos Place: a long wall of glass to the river, pale precast to the city.
   'DeVos Place Convention Center': { wall: 'precast', tint: '#f4f0e8', glass: { toward: [-1, 0], wall: 'glass-blue' }, cornice: { h: 0.6, d: 0.3, tint: '#cfcac0' }, penthouse: false },
-  // The Ford Museum: white concrete, a great wall of glass to the river (east).
-  'Gerald R. Ford Presidential Museum': { wall: 'concrete', tint: '#ffffff', glass: { toward: [1, 0.2], wall: 'glass-dark' }, cornice: false, penthouse: false },
+  // The Ford Museum (Marvin DeWinter, 1981): two storeys on a triangle, steel and white precast, its long east side a
+  // wall of glass three hundred feet long to the river and the city; a deep white fascia round its flat roof.
+  'Gerald R. Ford Presidential Museum': { wall: 'precast', tint: '#fbfbf8', glass: { toward: [1, 0.04], wall: 'glass-blue', spread: 0.85 }, cornice: { h: 1.7, d: 1.0, tint: '#f6f6f3' }, penthouse: false },
   // The Public Museum: buff brick and glass on the river, and the planetarium's dome (landmarks.js).
   'Grand Rapids Public Museum': { wall: 'historic', tint: BUFF, glass: { toward: [1, 0], wall: 'glass-blue' }, cornice: { h: 0.6, d: 0.3, tint: '#d8d0c0' }, penthouse: false },
   'Calder Plaza Building': { wall: 'precast', tint: '#e8e2d6' },

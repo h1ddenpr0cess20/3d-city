@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { submissions } from './server/submissions.js';
 
 /** Where the flags made while rolling round (src/flags.js) are kept under `npm run dev`: flags.json at the root. */
 const FLAGS = fileURLToPath(new URL('./flags.json', import.meta.url));
@@ -30,8 +31,14 @@ function flagStore() {
   };
 }
 
+/** Visitors' building photos (src/photos.js) are kept under submissions/ while the dev server runs; `npm run brief` gathers them. */
+function photoStore() {
+  const keep = submissions(fileURLToPath(new URL('./submissions', import.meta.url)));
+  return { name: 'photo-store', configureServer(server) { server.middlewares.use('/__submit', keep); } };
+}
+
 export default {
   base: './',
   build: { target: 'es2022', chunkSizeWarningLimit: 4000 },
-  plugins: [flagStore()],
+  plugins: [flagStore(), photoStore()],
 };

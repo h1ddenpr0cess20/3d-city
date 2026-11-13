@@ -8,6 +8,7 @@
  */
 
 const ENDPOINT = import.meta.env.VITE_SUBMIT_URL || './__submit';
+const CAPTCHA = import.meta.env.VITE_TURNSTILE_SITE_KEY; // Cloudflare Turnstile's site key, if the check is on
 const IMPROVE = ['Wall material', 'Color', 'Windows', 'Shop front / entrance', 'Roof', 'Shape / size', 'Height', 'Signs', 'Missing details'];
 const el = (tag, props = {}, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -63,6 +64,10 @@ export function createPhotos({ stage, pick, info }) {
   const note = el('textarea', { placeholder: 'What is different about the real building? (brick, glass, a green roof, a corner shop…)', rows: 3, maxLength: 1500 });
   const credit = el('input', { type: 'text', placeholder: 'Your name, if you would like a credit (optional)', maxLength: 80 });
   const rights = el('input', { type: 'checkbox' });
+  // A field only a bot fills in: off the page, out of the tab order.
+  const trap = el('input', { type: 'text', name: 'website', tabIndex: -1, autocomplete: 'off', ariaHidden: 'true', className: 'photobait' });
+  const check = el('div', { className: 'photocheck' });
+  let opened = 0, captcha = '', widget = null;
   const status = el('div', { className: 'photostatus' });
   const send = el('button', { className: 'primary', textContent: 'Send photo', disabled: true });
   const form = el('div', { className: 'panel flagform photoform' },
@@ -71,6 +76,7 @@ export function createPhotos({ stage, pick, info }) {
       where, view,
       el('label', { className: 'photopick' }, 'Your photo of it: ', file), preview,
       el('div', {}, 'What should change in the city?'), chips, note, credit,
+      trap, check,
       el('label', { className: 'photorights' }, rights, ' I took this photo (or it is mine to share), and it may be used to improve the city.'),
       status,
       el('div', { className: 'flagactions' }, send, el('button', { textContent: 'Cancel', onclick: () => closeForm() }))));
@@ -97,6 +103,7 @@ export function createPhotos({ stage, pick, info }) {
         body: JSON.stringify({
           photo, view: draft.view, point: draft.point, building: draft.building, street: draft.street, area: draft.area, camera: draft.camera,
           improve: draft.improve, note: note.value, credit: credit.value, rights: rights.checked,
+          website: trap.value, took: Date.now() - opened, captcha,
         }),
       });
       const out = await r.json().catch(() => ({}));
@@ -106,6 +113,7 @@ export function createPhotos({ stage, pick, info }) {
     } catch (err) {
       status.textContent = String(err.message).startsWith('Failed') ? 'Could not reach the city. Check your connection and try again.' : String(err.message);
     }
+    captcha = ''; if (CAPTCHA && widget != null) window.turnstile?.reset(widget);
     delete send.dataset.busy; ready();
   });
   function openForm(d) {
@@ -115,7 +123,15 @@ export function createPhotos({ stage, pick, info }) {
     const b = d.building;
     where.textContent = `${b?.name || (b ? 'This building' : 'This spot')}${d.street ? ` · ${d.street}` : ''}${d.area ? ` · ${d.area}` : ''}`;
     chips.replaceChildren(...IMPROVE.map((r) => el('button', { textContent: r, onclick: (e) => { const i = draft.improve.indexOf(r); if (i < 0) draft.improve.push(r); else draft.improve.splice(i, 1); e.target.classList.toggle('on', i < 0); } })));
+    opened = Date.now(); trap.value = ''; captcha = '';
+    if (CAPTCHA) showCheck();
     form.classList.add('on');
+  }
+  /** Cloudflare Turnstile's box, if a site key was built in. */
+  function showCheck() {
+    const draw = () => { if (widget != null) window.turnstile.reset(widget); else widget = window.turnstile.render(check, { sitekey: CAPTCHA, theme: 'dark', callback: (t) => { captcha = t; } }); };
+    if (window.turnstile) draw();
+    else if (!document.getElementById('turnstile')) document.head.append(el('script', { id: 'turnstile', src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', async: true, onload: draw }));
   }
   function closeForm() { form.classList.remove('on'); draft = null; }
 

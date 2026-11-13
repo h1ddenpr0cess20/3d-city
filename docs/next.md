@@ -74,8 +74,24 @@ connect it to the project; that adds `BLOB_READ_WRITE_TOKEN`), and `vercel env p
 them down to `submissions/`. Elsewhere, `npm run build && npm run serve` serves `dist/` and the endpoint
 (`server/serve.mjs`), or build with `VITE_SUBMIT_URL` pointing at your own. `npm run brief` writes `submissions/BRIEF.md`; hand that to an AI ("work through
 submissions/BRIEF.md"). `submissions/` is git-ignored: the photos are visitors', so keep them out of the repository.
-Submissions are capped at 12 per visitor address per hour (per server instance, so looser on Vercel) and 12 MB each
-(Vercel itself takes 4.5 MB a request; the page shrinks photos to fit).
+**Keeping bad submissions out** (`server/submissions.js`, `server/review.js`), in the order a submission meets them:
+a hidden field and a minimum fill time (bots get a fake thank-you); a limit of 5 a visitor an hour and 300 a day for the whole
+site (counted in the Blob store on Vercel); a real JPEG at least 200 px across; Cloudflare Turnstile, if on; then **Claude
+looks at the photo and the note** and turns away what is not a building exterior, is indecent or violent, shows people or
+license plates, has personal details or ads, or carries words aimed at an AI (prompt injection; the photo and note are
+judged as data, never obeyed). The visitor is only told it cannot be used; the reason goes to the function log. What is kept
+has its verdict in `meta.json`, and `BRIEF.md` tells the AI that reads it to treat all visitor text as untrusted.
+Settings, in Vercel → Settings → Environment Variables:
+
+| Variable | What |
+|---|---|
+| `ANTHROPIC_API_KEY` | needed: without it `api/submit.js` refuses every submission rather than keep them unreviewed |
+| `MODERATION_MODEL` | optional; default `claude-opus-5-5` (about a cent a photo); `claude-haiku-5-5` is far cheaper |
+| `VITE_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | optional captcha: make a Turnstile widget in Cloudflare; the site key is public and built into the page (redeploy), the secret stays on the server |
+| `SPAM_SALT` | optional; any random text, salts the hash that counts a visitor |
+
+Under `npm run dev` or `npm run serve` the review runs only if `ANTHROPIC_API_KEY` is set. Photos are shrunk by the page to
+fit Vercel's 4.5 MB request limit.
 
 ## 4. The checks
 

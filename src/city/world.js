@@ -200,15 +200,15 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
   for (const l of layers) {
     const [material, color] = LAND[l.subtype] ?? LAND[l.class] ?? [];
-    if (material) drape(builder, terrain, material, l.rings, { lift: 0.08, tile: material === 'ground:turf' ? 1.5 : material === 'ground:pavers' ? 1.6 : 2, color, most: 12 });
+    if (material) drape(builder, terrain, material, l.rings, { lift: 0.05, tile: material === 'ground:turf' ? 1.5 : material === 'ground:pavers' ? 1.6 : 2, color, most: 12 });
   }
   // The riverfront round the amphitheater, where the city's yard was: lawn (the Green Ribbon along the river).
-  if (!tile) drape(builder, terrain, 'ground:turf', [SITES[1]], { lift: 0.1, tile: 1.5, color: [0.92, 1.02, 0.86], most: 12 });
+  if (!tile) drape(builder, terrain, 'ground:turf', [SITES[1]], { lift: 0.06, tile: 1.5, color: [0.92, 1.02, 0.86], most: 12 });
   for (const p of data.infrastructure) {
     if (!p.rings || p.subtype !== 'transit' || p.class !== 'parking') continue;
     // Calder Plaza is a garage's roof, and the map calls it parking; on top it is a plaza of pale concrete.
-    if (inside(p.rings, VITESSE[0], VITESSE[1])) drape(builder, terrain, 'road:sidewalk', p.rings, { lift: 0.14, tile: 3, color: [1.04, 1.02, 0.98], most: 12 });
-    else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.14, tile: 2, color: [1, 1, 1], most: 12 });
+    if (inside(p.rings, VITESSE[0], VITESSE[1])) drape(builder, terrain, 'road:sidewalk', p.rings, { lift: 0.08, tile: 3, color: [1.04, 1.02, 0.98], most: 12 });
+    else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.07, tile: 2, color: [1, 1, 1], most: 12 });
   }
   // Walls that hold the ground up.
   for (const w of data.infrastructure) {

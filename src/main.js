@@ -256,6 +256,28 @@ function setPlayer(id) {
 }
 setPlayer(PLAYERS[initialPlayer] ? initialPlayer : 'marble');
 
+// Bake the others in the background, so choosing one later is not a stall: once the city is up, each is built in a task
+// of its own, then shown for two frames far under the ground (not culled) so its shaders and textures are made and sent
+// to the GPU now and not at the first frame it is chosen.
+function bake() {
+  const todo = Object.keys(PLAYERS).filter((id) => !avatars.has(id));
+  const next = () => {
+    const id = todo.shift();
+    if (!id) return;
+    const built = PLAYERS[id].make(GFX);
+    avatars.set(id, built);
+    built.group.position.set(0, -4000, 0);
+    built.group.traverse((o) => { o.frustumCulled = false; });
+    scene.add(built.group);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (avatar !== built) scene.remove(built.group);  // not if it was chosen meanwhile
+      built.group.position.set(0, 0, 0);
+      setTimeout(next, 250);
+    }));
+  };
+  setTimeout(next, 1500);
+}
+
 // ———————————————— flying over the city (B)
 // The camera and a point of its own, free of the ground and of the ball: W A S D (and the arrows) go the way the camera
 // looks, X and Z (or the arrows on the screen) up and down, Shift faster; landing (B again) puts the player down there.
@@ -437,6 +459,7 @@ if (metro) {
 }
 document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
+bake();
 
 stage.run((dt) => {
   {
@@ -499,6 +522,7 @@ stage.run((dt) => {
     world.settle();
     const sp = hud.drive ? def.drive : def.speeds;
     const speeds = boosting ? { topSpeed: sp.boost, push: sp.push } : (sp.pushWalk ? { topSpeed: sp.walk, push: sp.pushWalk } : { topSpeed: sp.walk });
+    if (sp.drag) speeds.drag = sp.drag;
     while (accumulator >= STEP) {
       accumulator -= STEP;
       vyBefore = ball.vy;

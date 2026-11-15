@@ -63,6 +63,13 @@ function person(make, { tint } = {}) {
   };
 }
 
+/**
+ * A person on foot is not a ball: let go of the keys and they stop within a step or two, not roll on. The ground drags hard
+ * (`drag` a second) and the push is the top speed times that, so the top speed is still the one reached.
+ */
+const FOOT_DRAG = 14;
+const FEET = { walk: 2.2, boost: 5.5, push: 5.5 * FOOT_DRAG, pushWalk: 2.2 * FOOT_DRAG, drag: FOOT_DRAG };
+
 export const PLAYERS = {
   marble: {
     label: 'Marble', blurb: 'The glass marble with the spark inside. Fast, and it flies off a ramp.',
@@ -98,12 +105,12 @@ export const PLAYERS = {
   },
   human: {
     label: 'Human', blurb: 'A man in a t-shirt and jeans, on foot: he walks, runs and jumps.',
-    radius: PERSON_RADIUS, speeds: { walk: 2.2, boost: 5.5, push: 14 }, drive: { walk: 2.2, boost: 5.5, push: 14 }, view: 0.45,
+    radius: PERSON_RADIUS, speeds: FEET, drive: FEET, view: 0.45,
     make: person((GFX) => createHuman(GFX)),
   },
   robot: {
     label: 'Robot', blurb: 'The white resin robot with the blue eyes. Same legs, more gloss.',
-    radius: PERSON_RADIUS, speeds: { walk: 2.2, boost: 5.5, push: 14 }, drive: { walk: 2.2, boost: 5.5, push: 14 }, view: 0.45,
+    radius: PERSON_RADIUS, speeds: FEET, drive: FEET, view: 0.45,
     make: person((GFX) => createRobot(GFX, { color: 'white', trim: 'black', frame: 'titanium', accent: '#39d0ff' })),
   },
 };

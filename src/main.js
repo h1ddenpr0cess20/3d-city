@@ -512,7 +512,7 @@ stage.run((dt) => {
     px = flight.x; py = flight.y; pz = flight.z; pvx = flight.vx; pvz = flight.vz;
     accumulator = 0;
     spinRate[0] = spinRate[2] = 0;
-    avatar.update(dt, { x: px, y: py, z: pz, vx: pvx, vz: pvz, vy: dir * FLY.climb / SCALE, grounded: false, flying: true, q, boosting, radius: def.radius, vyBefore: 0 });
+    avatar.update(dt, { x: px, y: py, z: pz, vx: pvx, vz: pvz, ix: ax, iz: az, vy: dir * FLY.climb / SCALE, grounded: false, flying: true, q, boosting, radius: def.radius, vyBefore: 0 });
     roll?.set({ gain: 0, filter: 160 });
   } else {
     accumulator = Math.min(accumulator + dt, STEP * 12);
@@ -522,11 +522,18 @@ stage.run((dt) => {
     world.settle();
     const sp = hud.drive ? def.drive : def.speeds;
     const speeds = boosting ? { topSpeed: sp.boost, push: sp.push } : (sp.pushWalk ? { topSpeed: sp.walk, push: sp.pushWalk } : { topSpeed: sp.walk });
-    if (sp.drag) speeds.drag = sp.drag;
     while (accumulator >= STEP) {
       accumulator -= STEP;
       vyBefore = ball.vy;
-      const hit = stepBall(ball, world, ax, az, STEP, speeds);
+      if (sp.walker) {
+        // On foot: the keys set the speed (eased over a stride), not a push on a rolling ball; in the air, a little control.
+        const top = boosting ? sp.boost : sp.walk, len = Math.min(1, Math.hypot(ax, az));
+        const tx = len ? ax / Math.hypot(ax, az) * len * top : 0, tz = len ? az / Math.hypot(ax, az) * len * top : 0;
+        const rate = (ball.grounded ? 40 : 6) * STEP;
+        const dx = tx - ball.vx, dz = tz - ball.vz, d = Math.hypot(dx, dz);
+        if (d <= rate) { ball.vx = tx; ball.vz = tz; } else { ball.vx += dx / d * rate; ball.vz += dz / d * rate; }
+      }
+      const hit = stepBall(ball, world, sp.walker ? 0 : ax, sp.walker ? 0 : az, STEP, sp.walker ? { push: 0, airPush: 0, drag: 0, topSpeed: 99 } : speeds);
       if (hud.drive) holdToRoad();
       if (hit.impact > 3) {
         const k = Math.min(1, hit.impact / 12);
@@ -542,7 +549,7 @@ stage.run((dt) => {
     }
     if (ball.grounded) rollSpin(ball, spinRate);
     turn(q, spinRate, dt);
-    avatar.update(dt, { x: ball.x, y: ball.y, z: ball.z, vx: ball.vx, vz: ball.vz, vy: ball.vy, grounded: ball.grounded, flying: false, q, boosting, radius: ball.r, vyBefore });
+    avatar.update(dt, { x: ball.x, y: ball.y, z: ball.z, vx: ball.vx, vz: ball.vz, vy: ball.vy, grounded: ball.grounded, flying: false, q, boosting, radius: ball.r, vyBefore, ix: ax, iz: az });
     roll?.set({ gain: ball.grounded && playerId !== 'human' && playerId !== 'robot' ? Math.min(0.25, Math.hypot(ball.vx, ball.vz) * 0.025) : 0, filter: 160 + Math.hypot(ball.vx, ball.vz) * 85 });
     px = ball.x; py = ball.y; pz = ball.z; pvx = ball.vx; pvz = ball.vz;
   }

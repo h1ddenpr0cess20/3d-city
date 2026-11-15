@@ -43,17 +43,17 @@ function person(make, { tint } = {}) {
       update(dt, st) {
         const mps = Math.hypot(st.vx, st.vz) * SCALE;
         // Face the way they go (not when standing still), turning quickly but not instantly.
-        if (mps > 0.6) {
-          const want = Math.atan2(st.vx, st.vz);
-          yaw += wrap(want - yaw) * Math.min(1, dt * 10);
+        if (st.ix || st.iz) {
+          const want = Math.atan2(st.ix, st.iz);
+          yaw += wrap(want - yaw) * Math.min(1, dt * 14);
         }
         air = st.grounded ? 0 : air + dt;
         // Walk to about 3 m/s, run beyond; the stride quickens with the speed (a walk is a stride a 2 m/s, a run at 5).
         let clip = 'idle', rate = 1;
         if (st.flying) clip = 'leap';
-        else if (air > 0.18) clip = 'jump';
-        else if (mps > 3.2) { clip = 'run'; rate = Math.max(0.6, Math.min(3.4, mps / 5)); }
-        else if (mps > 0.4) { clip = 'walk'; rate = Math.max(0.6, Math.min(2.4, mps / 2)); }
+        else if (air > 0.3 && st.vy > -4) clip = 'jump';
+        else if (mps > 5.5) { clip = 'run'; rate = Math.max(0.6, Math.min(3.4, mps / 5)); }
+        else if (mps > 0.4) { clip = 'walk'; rate = Math.max(0.5, Math.min(2.4, mps / 2.4)); }
         time += dt * (clip === 'idle' ? 1 : rate);
         who.pose({ clip, t: clip === 'jump' || clip === 'leap' ? 0.42 : time, time, speed: 1 });
         group.position.set(st.x, st.y - (st.radius ?? PERSON_RADIUS), st.z);
@@ -64,11 +64,10 @@ function person(make, { tint } = {}) {
 }
 
 /**
- * A person on foot is not a ball: let go of the keys and they stop within a step or two, not roll on. The ground drags hard
- * (`drag` a second) and the push is the top speed times that, so the top speed is still the one reached.
+ * A person on foot is not a ball: the keys set how fast they go (`walker`), they get to speed and stop within a stride,
+ * face the way they are told and are not rolled on by slopes. Walk about 4 m/s (a brisk walk, the city is big), run 8.
  */
-const FOOT_DRAG = 14;
-const FEET = { walk: 2.2, boost: 5.5, push: 5.5 * FOOT_DRAG, pushWalk: 2.2 * FOOT_DRAG, drag: FOOT_DRAG };
+const FEET = { walk: 1, boost: 2, push: 0, walker: true };
 
 export const PLAYERS = {
   marble: {

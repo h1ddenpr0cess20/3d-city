@@ -1,6 +1,6 @@
 /**
  * The shops, bars and restaurants of the greater city (Overture's places: scripts/metro.py `places`), each with its
- * name on a board over its door and an awning under it, on the wall of its building that faces the street; and the
+ * name on a board over its door (and, for Yesterdog alone, an awning under it), on the wall of its building that faces the street; and the
  * buildings they are in dressed as the old commercial blocks of a neighborhood's main street: painted brick over
  * a row of shop windows, a cornice along the top.
  *
@@ -168,14 +168,18 @@ export function signs(builder, terrain, boards, key, footOf) {
       builder.quad('prop:board', a, b, c, d, [0, 0], [1, 0], [1, 1], [0, 1], frame, [0, up, 0]);
       builder.quad('prop:board', d, c, b, a, [0, 0], [1, 0], [1, 1], [0, 1], frame, [0, up, 0]);
     }
-    // The awning under it: cloth on a frame, out over the pavement and down a little.
+    // The awning under it: cloth on a frame, out over the pavement and down a little. Only Yesterdog has one (and its
+    // umbrellas and valance, below); every other board stands on its own on the wall.
+    const awned = AWNED.test(s.name);
     const awning = AWNINGS[Math.floor(unit(`${s.name}awning`) * AWNINGS.length) % AWNINGS.length];
     const a0 = foot + 3.35, a1 = foot + 2.7, reach = 1.4, pad = 0.15;
     const al = s.t0 - pad, ar = s.t1 + pad;
-    const top0 = p(al, 0.02, a0), top1 = p(ar, 0.02, a0), low1 = p(ar, reach, a1), low0 = p(al, reach, a1);
-    const slope = [nx * 0.42, 0.91, nz * 0.42];
-    builder.quad('prop:cloth', top0, top1, low1, low0, [0, 0], [1, 0], [1, 1], [0, 1], awning, slope);
-    builder.quad('prop:cloth', low0, low1, top1, top0, [0, 0], [1, 0], [1, 1], [0, 1], awning.map((v) => v * 0.6), slope.map((v) => -v));
+    if (awned) {
+      const top0 = p(al, 0.02, a0), top1 = p(ar, 0.02, a0), low1 = p(ar, reach, a1), low0 = p(al, reach, a1);
+      const slope = [nx * 0.42, 0.91, nz * 0.42];
+      builder.quad('prop:cloth', top0, top1, low1, low0, [0, 0], [1, 0], [1, 1], [0, 1], awning, slope);
+      builder.quad('prop:cloth', low0, low1, top1, top0, [0, 0], [1, 0], [1, 1], [0, 1], awning.map((v) => v * 0.6), slope.map((v) => -v));
+    }
     // A bar's or a club's blade: its name again, up the wall on a sign standing out over the pavement, read from
     // along the street either way.
     if ((s.kind === 'drink' || s.kind === 'venue') && s.L > 0) {
@@ -193,7 +197,7 @@ export function signs(builder, terrain, boards, key, footOf) {
       builder.quad('prop:steel', p(at, 0.02, b1 + 0.05), p(at, w1, b1 + 0.05), p(at, w1, b1 + 0.12), p(at, 0.02, b1 + 0.12), [0, 0], [1, 0], [1, 1], [0, 1], [0.2, 0.2, 0.22], n);
     }
     // A restaurant's or a bar's tables out on a wide pavement, under umbrellas.
-    if ((s.kind === 'food' || s.kind === 'drink') && s.room > 10.5) {
+    if (awned && (s.kind === 'food' || s.kind === 'drink') && s.room > 10.5) {
       const mid = (s.t0 + s.t1) / 2, cloth = UMBRELLAS[Math.floor(unit(`${s.name}umbrella`) * UMBRELLAS.length) % UMBRELLAS.length];
       for (const dt of s.t1 - s.t0 > 4 ? [-1.5, 1.5] : [0]) {
         const [cx, , cz] = p(mid + dt, 2.3, 0);
@@ -202,11 +206,15 @@ export function signs(builder, terrain, boards, key, footOf) {
       }
     }
     // Its valance: a band hanging at the front.
-    const [vl, vr] = flip ? [ar, al] : [al, ar];
-    builder.quad('prop:cloth', p(vl, reach, a1 - 0.25), p(vr, reach, a1 - 0.25), p(vr, reach, a1), p(vl, reach, a1), [0, 0], [1, 0], [1, 1], [0, 1], awning, n);
+    if (awned) {
+      const [vl, vr] = flip ? [ar, al] : [al, ar];
+      builder.quad('prop:cloth', p(vl, reach, a1 - 0.25), p(vr, reach, a1 - 0.25), p(vr, reach, a1), p(vl, reach, a1), [0, 0], [1, 0], [1, 1], [0, 1], awning, n);
+    }
   }
 }
 
+/** The businesses that keep their awnings and umbrellas. */
+const AWNED = /yesterdog/i;
 const UMBRELLAS = [[0.92, 0.9, 0.85], [0.55, 0.08, 0.08], [0.1, 0.3, 0.16], [0.08, 0.12, 0.3], [0.8, 0.5, 0.1]];
 
 /** A table under an umbrella at (x, z), on ground at y: a post, a round top, an eight-sided canopy, two stools. */

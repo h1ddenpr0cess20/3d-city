@@ -42,11 +42,35 @@ test('a use that the map and the businesses agree on is not a guess: churches, s
   }
 });
 
-test('styles read `use`: a shop is a shop, a garage a garage, a house a house, whatever the map called it', () => {
+test('styles read `use`: each kind of building has a look of its own, whatever the map called it', () => {
   assert.equal(kindOf({ use: 'shop', class: 'house' }), 'retail');
   assert.equal(kindOf({ class: 'house' }), 'house');
-  assert.equal(styleOf({ id: 'a', use: 'house' }, 7, 120).wall, 'house');
-  assert.equal(styleOf({ id: 'b', use: 'garage' }, 3, 40).plain, 'stucco');
-  assert.equal(styleOf({ id: 'c', use: 'warehouse' }, 8, 4000).plain, 'corrugated');
-  assert.equal(styleOf({ id: 'd', use: 'shop' }, 7, 300).base, 'shop');
+  const look = (use, h = 7, area = 200, id = 'x') => JSON.stringify(styleOf({ id, use }, h, area));
+  // Two buildings of one kind are alike in kind; of two kinds, not.
+  const kinds = ['house', 'townhouse', 'apartments', 'shop', 'restaurant', 'bar', 'office', 'hotel', 'church', 'school', 'university', 'hospital', 'civic', 'industrial', 'warehouse', 'garage', 'shed', 'parking'];
+  const seen = new Map();
+  for (const use of kinds) {
+    const s = look(use, use === 'office' || use === 'hotel' ? 20 : use === 'garage' || use === 'shed' ? 3 : 8, 300);
+    assert.ok(!seen.has(s), `${use} looks as ${seen.get(s)}`);
+    seen.set(s, use);
+  }
+  assert.equal(styleOf({ id: 'a', use: 'church' }, 12, 500).wall, 'sandstone');
+  assert.equal(styleOf({ id: 'c', use: 'warehouse' }, 8, 4000).plain, 'block');
+  assert.equal(styleOf({ id: 'c', use: 'industrial' }, 8, 4000).plain, 'corrugated');
+  assert.equal(styleOf({ id: 'd', use: 'shop' }, 8, 300).base, 'shop');
+  assert.equal(styleOf({ id: 'e', use: 'garage' }, 3, 40).plain, 'block');
+  // With no `use` a building is styled by its class, as before.
+  assert.ok(styleOf({ id: 'f', class: 'house' }, 7, 120).wall);
+});
+
+test('no small square building is a house: a lot of them are detached garages', () => {
+  const area = (r) => { const p = r[0]; let a = 0; for (let i = 0; i < p.length - 1; i++) a += p[i][0] * p[i + 1][1] - p[i + 1][0] * p[i][1]; return Math.abs(a) / 2; };
+  let garages = 0, small = 0;
+  for (const b of buildings()) {
+    const a = area(b.rings);
+    // (Where the map itself says house, it is left as the map has it.)
+    if (a < 45) { small++; if (b.useFrom !== 'map' && b.useFrom !== 'named') assert.notEqual(b.use, 'house', `${b.id}: a ${a.toFixed(0)} m² house`); }
+    if (b.use === 'garage') garages++;
+  }
+  assert.ok(small > 0 && garages > 0);
 });

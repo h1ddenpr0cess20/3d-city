@@ -69,12 +69,63 @@ export function heightOf(b) {
   return 14;
 }
 
+/**
+ * How each kind of building looks, from its `use` (scripts/uses.py): a house in clapboard under a hip roof, flats in
+ * brick, a shop with a shop front, a bar in dark paint, a church in sandstone under shingles, a school in buff brick,
+ * a hospital in white precast over a glass lobby, a warehouse in grey block, a factory in corrugated steel, and so on.
+ * Null where `use` says nothing the looks below do not (they then go by height and form).
+ */
+export function styleByUse(use, h, area, r) {
+  switch (use) {
+    case 'house':
+      if (h > 11) return { wall: 'brick', roof: 'flat' };
+      if (r < 0.14) return { plain: 'clapboard', roof: 'hip' };
+      return area < 330 ? { wall: 'house', roof: 'hip' } : { wall: 'brick', roof: 'flat' };
+    case 'townhouse': return { wall: 'brick', tint: r < 0.5 ? '#cf9474' : '#bf8a70', roof: 'flat' };
+    case 'apartments':
+      if (h >= 13) return { wall: r < 0.5 ? 'precast' : 'terracotta', roof: 'flat', cornice: { h: 0.5, d: 0.25, tint: '#bdb8b0' } };
+      return { wall: 'brick', tint: r < 0.4 ? '#b09484' : r < 0.7 ? '#dcc9b0' : '#cf9474', roof: 'flat' };
+    case 'shop':
+      return h < 6 ? { wall: 'shop', roof: 'flat' } : { base: 'shop', wall: 'brick', roof: 'flat' };
+    case 'restaurant':
+      return h < 6 ? { wall: 'shop', tint: '#f2c8b0', roof: 'flat' } : { base: { wall: 'shop', h: 4.4, tint: '#f2c8b0' }, wall: 'brick', roof: 'flat' };
+    case 'bar':
+      return h < 6 ? { wall: 'shop', tint: '#7a6a62', roof: 'flat' } : { base: { wall: 'shop', h: 4.4, tint: '#7a6a62' }, wall: 'brick', roof: 'flat' };
+    case 'mixed':
+      return { base: 'shop', wall: h >= 13 ? 'office' : 'brick', roof: 'flat' };
+    case 'office':
+      return h >= 13 ? { wall: r < 0.4 ? 'precast' : r < 0.7 ? 'curtain' : 'office', roof: 'flat' } : { wall: 'office', roof: 'flat' };
+    case 'hotel':
+      return h >= 13 ? { wall: 'glass-bronze', tint: '#ffffff', roof: 'flat' } : { wall: 'limestone', roof: 'flat', cornice: { h: 0.8, d: 0.4, tint: '#e8e0d0' } };
+    case 'church':
+      return { wall: 'sandstone', tint: '#d4c8bc', roof: area < 1200 ? 'hip' : 'flat', cornice: { h: 0.7, d: 0.35, tint: '#cfc6b4' } };
+    case 'school':
+      return { wall: 'brick', tint: '#e6c8a6', roof: 'flat', cornice: { h: 0.6, d: 0.3, tint: '#d8d0c0' } };
+    case 'university':
+      return { wall: 'limestone', roof: 'flat', cornice: { h: 0.8, d: 0.4, tint: '#e8e0d0' } };
+    case 'hospital':
+      return { wall: 'precast', tint: '#ffffff', base: { wall: 'glass-blue', h: 4 }, roof: 'flat' };
+    case 'civic':
+      return { wall: 'limestone', roof: 'flat', cornice: { h: 0.9, d: 0.5, tint: '#e8e0d0' } };
+    case 'industrial': return { plain: 'corrugated', tint: '#a8b4c0', roof: 'flat' };
+    case 'warehouse': return { plain: 'block', tint: '#b4b0a8', roof: 'flat' };
+    case 'garage': return { plain: 'block', roof: area < 140 ? 'hip' : 'flat' };
+    case 'shed': return { plain: 'clapboard', roof: area < 140 ? 'hip' : 'flat' };
+    case 'parking': return { wall: 'garage', roof: 'flat' };
+    case 'stadium': return { wall: 'concrete', roof: 'flat' };
+    case 'station': return { wall: 'precast', roof: 'flat' };
+    default: return null;
+  }
+}
+
 /** How the walls of a building look: a facade, or a plain wall; the roof's kind. */
 export function styleOf(b, h, area) {
   const cls = kindOf(b);
   if (DECKS.has(cls) && h >= 6) return { wall: 'garage', roof: 'flat' };
   const r = unit(`${b.id ?? b.name ?? area}style`);
   if (h >= 38) return { wall: r < 0.6 ? 'curtain' : 'precast', roof: 'flat' };
+  const by = b.use && styleByUse(b.use, h, area, r);
+  if (by) return by;
   if (HOMEY.has(cls) && h <= 11 && area < 330) return { wall: 'house', roof: 'hip' };
   if (HOMEY.has(cls) && h <= 11) return { wall: 'brick', roof: 'flat' };
   if (OFFICEY.has(cls) && h >= 13) return { wall: r < 0.4 ? 'precast' : r < 0.65 ? 'curtain' : r < 0.75 ? 'terracotta' : 'office', roof: 'flat' };
@@ -166,7 +217,7 @@ function raise(builder, polygon, { bottom, top, base, style, seed, h, hipRect = 
 
   const wallBands = [];
   const tintOf = (kind, t, salt) => (t ? linear(t) : pick((FACADE[kind] ?? PLAIN[kind]).tints, seed + salt));
-  const upper = style.wall ? { kind: style.wall, tint: tintOf(style.wall, style.tint, '') } : { kind: style.plain ?? 'stucco', plain: true, tint: tintOf(style.plain ?? 'stucco', null, '') };
+  const upper = style.wall ? { kind: style.wall, tint: tintOf(style.wall, style.tint, '') } : { kind: style.plain ?? 'stucco', plain: true, tint: tintOf(style.plain ?? 'stucco', style.tint, '') };
   // The lowest storeys: shop fronts, a stone base or a glass lobby, where the building reaches the ground.
   const ground = style.base === 'shop' ? { wall: 'shop', h: FACADE.shop.storey } : style.base;
   if (ground && base) {

@@ -255,6 +255,8 @@ def shape_use(area, h, floors=None):
         return 'shed'
     if area <= 70 and h <= 4.8:
         return 'garage'
+    if area <= 45:
+        return 'garage' if h <= 7.5 else 'shed'
     if area <= 400 and h <= 11:
         return 'house'
     if area <= 400:
@@ -290,13 +292,23 @@ def from_places(b, area, h, floors, pts):
     return kinds[0]
 
 
-def from_parcel(klass, area, h, floors, rank, dwellings):
+def from_parcel(klass, area, h, floors, rank, dwellings, near_house=False):
     """What the assessor's class says of a building on the parcel, read with its form and whether it is the main building."""
     big = area >= 400 or (h or 0) >= 11
     out = rank > 0  # not the biggest building of its parcel: an outbuilding
     if klass in ('401', '403'):
-        if out and area <= 90:
-            return 'garage' if area >= 18 and (h or 0) <= 5.5 else 'shed'
+        # A detached garage: small, low or under a pitched roof (the lidar reads a gable's ridge, 5 to 7 m), and either one
+        # of several on the lot, or alone by a house (the house on the next lot, or the map has not got it).
+        if area < 18:
+            return 'shed'
+        if out and area <= 110 and (h or 0) <= 7.5:
+            return 'garage'
+        if out and area <= 110:
+            return 'shed'
+        if area <= 50:
+            return 'garage' if (h or 0) <= 7.5 else 'shed'
+        if area <= 75 and (h or 0) <= 5.5 and near_house:
+            return 'garage'
         if big and ((h or 0) >= 9 or area >= 600):
             return 'apartments'
         return 'house'
@@ -411,8 +423,19 @@ def tag(buildings, parcels_, landuse, places, named_keys):
         for r, i in enumerate(ids):
             rank[i] = r
 
+    # A small building with a house near it (within 25 m, a bigger one): a garage, the map's class aside.
+    areas = [area_of(b['rings']) for b in buildings]
+    near = [False] * len(buildings)
+    small = [i for i, a in enumerate(areas) if a <= 110]
+    if small:
+        tree2 = STRtree(polys)
+        for si, bi in zip(*tree2.query([polys[i] for i in small], predicate='dwithin', distance=25)):
+            i = small[si]
+            if bi != i and areas[bi] >= 110 and areas[bi] > areas[i] * 1.6:
+                near[i] = True
+
     for bi, b in enumerate(buildings):
-        area, h, floors = area_of(b['rings']), height_of(b), b.get('floors')
+        area, h, floors = areas[bi], height_of(b), b.get('floors')
         name = b.get('name')
         hh = h or (3.5 if area < 60 else 7)
         use = src = conf = None
@@ -430,6 +453,9 @@ def tag(buildings, parcels_, landuse, places, named_keys):
                 src, conf = 'map', 'high'
         pr = par[bi]
         klass = pr[0] if pr else None
+        # The map calls it a house, but it is a small one beside the real house on its lot: a detached garage.
+        if use == 'house' and src == 'map' and klass in ('401', '403') and area <= 70 and (h or 3.5) <= 7.5 and (rank.get(bi, 0) > 0 or near[bi]) and name is None:
+            use, src, conf = ('garage' if area >= 18 else 'shed'), 'parcel', 'mid'
         if not use and inside[bi]:
             use = from_places(b, area, hh, floors, inside[bi])
             # a salon in a house is still a house
@@ -438,7 +464,7 @@ def tag(buildings, parcels_, landuse, places, named_keys):
             if use:
                 src, conf = 'places', 'mid'
         if not use and pr:
-            use = from_parcel(klass, area, hh, floors, rank.get(bi, 0), pr[2])
+            use = from_parcel(klass, area, hh, floors, rank.get(bi, 0), pr[2], near[bi])
             if use:
                 src, conf = 'parcel', 'mid'
         if not use and ground[bi]:

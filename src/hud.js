@@ -61,7 +61,7 @@ const el = (tag, props = {}, ...children) => {
  * `data`: the map, or null (downtown alone: no map, but the places and the speed still).
  * `places`: [{ name, x, z, kind }] to go to. `go(x, z)`: puts the ball there.
  */
-export function createHud({ data, places, go, flags = () => [] }) {
+export function createHud({ data, places, go, flags = () => [], onDrive = () => {} }) {
   const root = document.getElementById('overlay');
   const drawn = data ? paint(data) : null;
   const [ex0, ez0] = data ? data.edge : [0, 0];
@@ -91,9 +91,18 @@ export function createHud({ data, places, go, flags = () => [] }) {
   // The flags (flags.js answers F and L; these press them).
   const flagButton = el('button', { textContent: '⚑ Flag (F)', onclick: () => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })) });
   const flagsButton = el('button', { textContent: 'Flags (L)', onclick: () => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyL' })) });
+  // Drive: keeps the player on the roads (drive.js; main.js holds it there); V presses it.
+  const driveButton = el('button', { textContent: '🚗 Drive: off (V)', title: 'Keep to the roads: no flying off the kerb', ariaPressed: 'false', onclick: () => setDrive(!driving) });
+  let driving = false;
+  function setDrive(on) {
+    driving = Boolean(on);
+    driveButton.textContent = `🚗 Drive: ${driving ? 'on' : 'off'} (V)`;
+    driveButton.setAttribute('aria-pressed', String(driving));
+    onDrive(driving);
+  }
   const bar = el('div', { className: 'bar' }, placesButton);
   if (drawn) bar.append(mapButton);
-  bar.append(flagButton, flagsButton);
+  bar.append(driveButton, flagButton, flagsButton);
   document.getElementById('hud').append(bar);
 
   // The places: a panel of buttons.
@@ -139,6 +148,7 @@ export function createHud({ data, places, go, flags = () => [] }) {
     if (e.target instanceof HTMLInputElement) return;
     if (e.code === 'KeyT') show('places');
     else if (e.code === 'KeyN') show('map');
+    else if (e.code === 'KeyV') setDrive(!driving);
     else if (e.code === 'Escape' && open) close();
   });
 
@@ -222,6 +232,10 @@ export function createHud({ data, places, go, flags = () => [] }) {
   const ctx = mini.getContext('2d');
   return {
     boostButton: 'boost',
+    /** Whether drive mode (keeping to the roads) is on. */
+    get drive() { return driving; },
+    setDrive,
+    bar,
     /**
      * Each frame: the ball at (x, z) metres, `ahead` the way the camera looks ([dx, dz]), `mps` its speed in metres a
      * second, whether it is boosting, whether it waits for the ground under it, and the street it is on.

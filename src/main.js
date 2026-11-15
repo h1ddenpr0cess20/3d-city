@@ -28,6 +28,8 @@ import { STADIUM, AMPHITHEATER } from './city/venues.js';
 import { createHud } from './hud.js';
 import { createFlags } from './flags.js';
 import { nightTick, setNight } from './city/night.js';
+import { createDrive } from './drive.js';
+import { driveRoads } from './city/ground.js';
 
 const STEP = 1 / 120;
 const params = new URLSearchParams(location.search);
@@ -142,6 +144,34 @@ const start = [sx, sy, sz];
 
 const ball = createBall({ r: RADIUS });
 placeBall(ball, ...start);
+
+// Drive mode (V): the player is kept on the roads (drive.js). The roads of downtown, and of each tile as it is built.
+const drive = createDrive();
+drive.add('core', driveRoads(roads));
+const metresOf = () => [ball.x * SCALE + city.bounds.x0, ball.z * SCALE + city.bounds.z0];
+/** Puts the player on the nearest road, if there is one near. */
+function snapToRoad() {
+  const [wx, wz] = metresOf();
+  const at = drive.nearest(wx, wz, 400);
+  if (!at || at.d < 1) return;
+  const [tx, tz] = toTiles(at.x, at.z);
+  placeBall(ball, tx, groundAt(at.x, at.z) / SCALE + RADIUS + 0.3, tz);
+  ball.vx = ball.vz = 0;
+}
+/** After a step of the physics: back onto the road if it has gone off it, and no flying. */
+function holdToRoad() {
+  const [wx, wz] = metresOf();
+  const fix = drive.keep(wx, wz, RADIUS * SCALE * 0.7);
+  if (fix) {
+    const [tx, tz] = toTiles(fix.x, fix.z);
+    ball.x = tx; ball.z = tz;
+    // What carried it out is taken from its speed; the rest goes on along the kerb.
+    const out = ball.vx * fix.nx + ball.vz * fix.nz;
+    if (out > 0) { ball.vx -= out * fix.nx; ball.vz -= out * fix.nz; }
+  }
+  // Over a crest or off a ramp it comes back down at once: what goes up is cut.
+  if (!ball.grounded && ball.vy > 0) ball.vy *= 0.15;
+}
 const { marble, spin } = createMarble(GFX);
 scene.add(marble);
 const q = [0, 0, 0, 1], spinRate = [0, 0, 0];
@@ -164,7 +194,7 @@ const destinations = [
   { name: 'Acrisure Amphitheater', x: AMPHITHEATER[0] + 60, z: AMPHITHEATER[1] - 70, kind: 'neighbourhood' },
   ...(mapData?.places ?? []).filter((p) => p.name !== 'Downtown'),
 ];
-const hud = createHud({ data: mapData, places: destinations, go: (x, z) => teleport(x, z), flags: () => flags?.all ?? [] });
+const hud = createHud({ data: mapData, places: destinations, go: (x, z) => teleport(x, z), flags: () => flags?.all ?? [], onDrive: (on) => { if (on) snapToRoad(); } });
 
 // Flags: F to snip what is wrong, L to list them (flags.js).
 /** The map's point under a point of the page, in metres: the camera's ray marched down to the ground. */
@@ -270,12 +300,15 @@ stage.view.step(1, true);
 chooseLods(group, stage.target.x, stage.target.z);
 if (metro) {
   // A tile built under a ball that was waiting for it: the ball is put back on its ground.
-  metro.onTile = () => {
+  metro.onTile = (key, tile) => {
+    drive.add(key, tile.drive ?? []);
+    if (hud.drive) snapToRoad();
     const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;
     if (!metro.built(bx, bz)) return;
     const y = groundAt(bx, bz) / SCALE + RADIUS + 0.3;
     if (ball.y < y) { ball.y = y; ball.vy = 0; }
   };
+  metro.onDrop = (key) => drive.remove(key);
   metro.update(spot.x, spot.z);
 }
 document.getElementById('loading').classList.add('done');
@@ -320,7 +353,9 @@ stage.run((dt) => {
   world.settle();
   while (accumulator >= STEP) {
     accumulator -= STEP;
-    const hit = stepBall(ball, world, ax, az, STEP, boosting ? { topSpeed: 24, push: 42 } : { topSpeed: 12 });
+    const speeds = hud.drive ? (boosting ? { topSpeed: 14, push: 36 } : { topSpeed: 7 }) : (boosting ? { topSpeed: 24, push: 42 } : { topSpeed: 12 });
+    const hit = stepBall(ball, world, ax, az, STEP, speeds);
+    if (hud.drive) holdToRoad();
     if (hit.impact > 3) {
       const k = Math.min(1, hit.impact / 12);
       audio.burst({ length: 0.07, freq: 500 + 700 * k, gain: 0.3 * k });
@@ -381,4 +416,4 @@ function look({ x, z, y = null, yaw = stage.view.yaw, pitch = stage.view.pitch, 
   metro?.update(x, z);
 }
 
-globalThis.city = { group, metro, teleport, look, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };
+globalThis.city = { drive, hud, group, metro, teleport, look, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };

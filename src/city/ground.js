@@ -137,6 +137,14 @@ const valueOf = (rules) => (Array.isArray(rules) && rules.length ? rules[0].valu
 
 export const widthOf = (road) => valueOf(road.width) ?? WIDTH[road.class] ?? 5;
 
+/**
+ * The roads a vehicle may be on, for drive mode (src/drive.js): the streets laid on the ground and on bridges, with
+ * their widths. Not the pavements and paths, the neighbours' (`ctx`), or those under the ground.
+ */
+export const driveRoads = (roads) => roads
+  .filter((r) => r.subtype === 'road' && !r.ctx && r.line?.length > 1 && !WALKS.has(r.class) && r.class !== 'fill' && r.subclass !== 'crosswalk' && !tunnelled(r))
+  .map((r) => ({ line: r.line, width: widthOf(r) }));
+
 /** An enclosed walkway held up over the street: a floor, two walls and a roof of grey metal along `line`, seven metres up. For looking at, not for rolling on. */
 function tube(builder, terrain, line) {
   const pts = sampleLine(line, 4), side = sideways(pts);

@@ -1,7 +1,7 @@
 import { storefrontLook } from './storefronts.js';
 import { areaOf, boundingRectangle, inside, open, triangulate, unit } from './geometry.js';
 import { linear } from './builder.js';
-import { CORE, LOOKS, coreLook } from './looks.js';
+import { CORE, LOOKS, coreLook, kindOf } from './looks.js';
 import { heritageHouse, isHeritageHouse } from './heritage.js';
 
 /**
@@ -61,8 +61,8 @@ export function heightOf(b) {
   if (b.height) return b.height;
   if (b.floors) return b.floors * 3.6;
   const area = areaOf(b.rings[0]);
-  const byClass = { house: 7, detached: 7, residential: 8, apartments: 14, dormitory: 14, garage: 3.2, garages: 3.2, parking: 9, shed: 3, garage_: 3, retail: 6, commercial: 9, office: 18, industrial: 8, warehouse: 8, hospital: 16, university: 14, school: 9, church: 10, hotel: 24, civic: 12, roof: 3, outbuilding: 3, service: 6 };
-  if (byClass[b.class]) return byClass[b.class];
+  const byClass = { house: 7, detached: 7, residential: 8, apartments: 14, dormitory: 14, garage: 3.2, garages: 3.2, parking: 9, shed: 3, garage_: 3, retail: 6, commercial: 9, office: 18, industrial: 8, warehouse: 8, hospital: 16, university: 14, school: 9, church: 10, hotel: 24, civic: 12, roof: 3, outbuilding: 3, service: 6, terrace: 9, transportation: 6, retail: 6 };
+  if (byClass[kindOf(b)]) return byClass[kindOf(b)];
   if (area < 60) return 3.5;
   if (area < 250) return 7;
   if (area < 700) return 10;
@@ -71,7 +71,7 @@ export function heightOf(b) {
 
 /** How the walls of a building look: a facade, or a plain wall; the roof's kind. */
 export function styleOf(b, h, area) {
-  const cls = b.class || b.subtype;
+  const cls = kindOf(b);
   if (DECKS.has(cls) && h >= 6) return { wall: 'garage', roof: 'flat' };
   const r = unit(`${b.id ?? b.name ?? area}style`);
   if (h >= 38) return { wall: r < 0.6 ? 'curtain' : 'precast', roof: 'flat' };

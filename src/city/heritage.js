@@ -1,5 +1,6 @@
 import { linear } from './builder.js';
 import { areaOf, boundingRectangle, unit } from './geometry.js';
+import { kindOf } from './looks.js';
 
 /**
  * Heritage Hill: the hill east of downtown (Lafayette to Union, Michigan Street south), one of the largest urban
@@ -29,7 +30,7 @@ const STYLES = ['queen', 'queen', 'queen', 'italianate', 'colonial', 'foursquare
 export function isHeritageHouse(b, h, area) {
   const [x, z] = b.rings[0][0];
   if (!inHeritageHill(x, z) || b.rings.length > 1) return false;
-  const cls = b.class || b.subtype;
+  const cls = kindOf(b);
   if (cls && !['house', 'detached', 'residential', 'semidetached_house', 'apartments'].includes(cls)) return false;
   if (area < 55 || area > 700 || h > 18) return false;
   const r = boundingRectangle(b.rings[0]);

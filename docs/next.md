@@ -3,35 +3,43 @@
 Notes to come back to: work that is planned but not done, how to find what is broken, and how the pieces fit.
 Coordinates are metres from the middle of downtown (x east, z south), as `src/city` builds them.
 
-## 1. Tag every building with what it is (planned)
+## 1. Every building is tagged with what it is (done)
 
 So a later tool, or an AI turning this into a fictional city, can tell a house from an office block from a church.
+`python3 scripts/metro.py uses` (`scripts/uses.py`; last step of a full run) writes into every building of the tiles and
+of downtown's `public/data/buildings.json`:
 
-**Now:** the map (Overture) says what a building is for only about a quarter of them:
+- `use`: `house`, `townhouse`, `apartments`, `office`, `shop`, `restaurant`, `bar`, `hotel`, `church`, `school`,
+  `university`, `hospital`, `civic`, `industrial`, `warehouse`, `garage`, `parking`, `shed`, `stadium`, `station`, or
+  `mixed` (shops below, flats or offices above).
+- `useFrom`, tried in this order: `named` (a landmark in `src/city/looks.js`), `map` (Overture's class), `places` (the
+  businesses with a sign inside it), `parcel` (the assessor's property class of the lot it stands on), `landuse` (the
+  land-use polygon), `shape` (size, height, form).
+- `useConfidence`: `high` for named and map, `mid` for places, parcel and landuse, `low` for shape.
 
-| | buildings | no class | houses | garages | apartments | commercial / retail | other |
-|---|---|---|---|---|---|---|---|
-| downtown | 3,492 | 73% | 16% | 2% | 1% | 2% | the rest |
-| greater city | 161,288 | 76% | 18% | 3% | under 1% | under 1% | the rest |
+The map says what a building is for only about a fifth of them; the parcels did the rest. Last run, 233,793 buildings:
+named 53, map 46,018 (19.7%), places 1,584, parcel 185,786 (79.5%), landuse 47, shape 305 (0.1%).
 
-`styleOf` in `src/city/buildings.js` guesses a look for the rest from height and footprint, but the guess is not kept
-anywhere another tool can read.
+**The parcels** (public; fetched once into `.cache/`, which is not committed):
 
-**Plan:** a step in `scripts/metro.py` (and the same for downtown's `public/data/buildings.json`) that writes, for
-every building, a `use` and where it came from:
+- Kent County (everything but Ottawa's side): the "Kent County Parcels" geodatabase on the county's GIS portal
+  (`gis.kentcountymi.gov/agisportal`, item `ce7d5df4608846deaef15c16bb155362`). Its description lists only parcel number and
+  address, but it carries `PROPERTYCLASS`. The county's REST parcel services want a token; the download does not.
+- Ottawa County (Georgetown, Hudsonville, Jenison's side): `gis.miottawa.org/.../HostedServices/ParcelsPublic`, `PropertyClass`.
+- The City of Grand Rapids' `Parcels_DecadeBuilt_NeighbClass` (`services2.arcgis.com/L81TiOwAPO1ZvU9b`): dwellings per
+  parcel, which tells flats from a shop on a commercial lot. It has zoning and year built too, not used yet.
+- Michigan's property classes: 401 residential, 407 residential condo, 402 vacant; 201 commercial, 207 condo, 202 vacant;
+  301 industrial, 307, 302; 101 agricultural, 102 vacant. 001, 002, 006, 601, 602 (retired splits, reference and
+  development parcels) say nothing and are skipped.
 
-- `use`: one of `house`, `townhouse`, `apartments`, `office`, `shop`, `restaurant`, `bar`, `hotel`, `church`,
-  `school`, `university`, `hospital`, `civic`, `industrial`, `warehouse`, `garage`, `parking`, `shed`, `stadium`,
-  `station`, `mixed` (shops below, flats or offices above).
-- `useFrom`: `map` (Overture's class), `places` (the businesses inside it: `.cache/metro/places-place.parquet`, the
-  same that put the signs up; `.cache/metro-<bounds>/places-place.parquet`), `landuse` (the land-use polygon it stands in: residential, commercial, industrial,
-  religious, education, ...), `shape` (size, height and form: a 9 m by 12 m two-storey block among houses is a house),
-  or `named` (a landmark in `src/city/looks.js`).
-- `useConfidence`: high for `map` and `named`, middling for `places` and `landuse`, low for `shape`.
-
-In that order: the map's class if it has one, else what the places inside say (a church, a school, a bar), else the
-land use round it, else the shape. Then `styleOf` reads `use` instead of guessing, and a test checks that every
+The class is coarse (commercial is a shop, an office or a warehouse), so a parcel's use is read with the building's
+shape, and with the others on the lot: the biggest building on a house's lot is the house, the rest its garages and sheds.
+`styleOf` and `heightOf` read `use` (through `kindOf` in `src/city/looks.js`), and `test/uses.test.js` checks that every
 building has one.
+
+**Left:** `mixed` (295) and `shop` over commercial parcels are guesses of the class: an office or a flat above a shop
+is not told apart. The city's year built and zoning, and the Overture places of other kinds (a church, a school, a
+clinic), would tell more. Kent's `GOVERNMENTALUNIT` is a code not yet turned into a municipality name.
 
 ## 2. Junctions that block a turn (to fix)
 
@@ -66,7 +74,7 @@ commit it, or use **Copy for Claude** in the list, and say "work through the fla
 
 ## 4. The checks
 
-- `npm test`: 14 tests (city, metro, signs facing the street).
+- `npm test`: 19 tests (city, metro, signs facing the street, every building has a use).
 - `npm run audit`: rolls a ball down every street and path of downtown and a spread of tiles; lists where it sticks or
   falls and why (`.cache/audit.json`). Last: about 98% of 7,900 streets and paths clear; 135 problems, most of them
   drives into buildings, short steps at bridge ramps, and paths between buildings narrower than the ball.

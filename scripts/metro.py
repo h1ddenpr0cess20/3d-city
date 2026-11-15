@@ -21,12 +21,19 @@ them, and both sides know where it goes.
   up with downtown's own grid, so the ground meets at the edge exactly.
 - `water-level.json`: the river's surface over the area, smoothed (it falls
   some ten metres from Ada to Grandville, over the dams and the rapids).
+- `python3 scripts/metro.py uses` (scripts/uses.py): tags every building, tiles and downtown, with its `use`, where that
+  came from (`useFrom`) and how sure (`useConfidence`), from the map's class, the businesses in it, the assessors' parcels
+  and the land use round it. Run last; it needs the other steps' files and the parcels (fetched once into .cache/).
 - `t<i>_<j>.json`: a tile's buildings (footprints outside downtown, cut at its
   edge), roads (each segment in the tile its middle is in; `ctx` marks the
   neighbours' segments near it, for knowing where a road goes and not drawn),
   water, land use and walls.
 """
 import gzip, json, math, os, re, sys, time, urllib.request
+if sys.argv[1:] == ['uses']:  # reads the files the other steps wrote: needs none of Overture's libraries
+    import uses
+    uses.main()
+    raise SystemExit
 import numpy as np
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
@@ -606,3 +613,5 @@ if __name__ == '__main__':
         places()
     else:
         main(), far(), mapfile(), green(), places()
+        import uses
+        uses.main()  # last: it reads the tiles' land use and places

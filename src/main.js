@@ -439,7 +439,7 @@ function lightLamps(x, z) {
   for (const l of lampLights) l.intensity = 5 * nightNow;
 }
 
-let accumulator = 0;
+let accumulator = 0, boostK = 1;
 /** A camera pinned somewhere by `city.look` (for looking round the city from the console), or null to follow the ball. */
 let pinned = null;
 stage.target.set(...start);
@@ -524,12 +524,14 @@ stage.run((dt) => {
     const sp = hud.drive ? def.drive : def.speeds;
     const speeds = boosting ? { topSpeed: sp.boost, push: sp.push } : (sp.pushWalk ? { topSpeed: sp.walk, push: sp.pushWalk } : { topSpeed: sp.walk });
     if (def.vehicle) {
-      // W / S are the throttle and the brake (and reverse), A / D steer; Space or Shift the handbrake. A vehicle held up
+      // W / S are the throttle and the brake (and reverse), A / D steer; Shift or Space the boost. A vehicle held up
       // by something loses its speed to it, as the ball does.
       const car = avatar.car, k = still ? { x: 0, y: 0 } : input.stick();
       const fwd = (ball.vx * Math.sin(car.heading) + ball.vz * Math.cos(car.heading)) * SCALE;
-      const held = Math.abs(car.speed) > 2 && fwd * Math.sign(car.speed) < Math.abs(car.speed) * 0.4;
-      car.update(dt, { throttle: Math.max(0, k.y), brake: Math.max(0, -k.y), steer: -Math.max(-1, Math.min(1, k.x)), handbrake: boosting || held });
+      const held = Math.abs(car.speed) > 2 && fwd * Math.sign(car.speed) < Math.abs(car.speed) * boostK * 0.4;
+      // Shift or Space is the boost: more shove from the engine and a higher top speed (eased in and out).
+      boostK += ((boosting ? 1.7 : 1) - boostK) * Math.min(1, dt * 1.5);
+      car.update(dt, { throttle: Math.max(0, k.y) * (boosting ? 2.2 : 1), brake: Math.max(0, -k.y), steer: -Math.max(-1, Math.min(1, k.x)), handbrake: held });
       // The camera comes round behind it (not while it is being turned by hand).
       if (Math.abs(car.speed) > 1.5 && !look.turn) {
         const want = car.heading + (car.speed > 0 ? Math.PI : 0), a = stage.view.aim;
@@ -542,7 +544,7 @@ stage.run((dt) => {
       vyBefore = ball.vy;
       if (def.vehicle) {
         if (ball.grounded) {
-          const v = avatar.car.speed / SCALE, h = avatar.car.heading;
+          const v = avatar.car.speed * boostK / SCALE, h = avatar.car.heading;
           ball.vx = Math.sin(h) * v; ball.vz = Math.cos(h) * v;
         }
       } else if (sp.walker) {

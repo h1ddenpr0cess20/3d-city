@@ -145,11 +145,11 @@ function vehicle(label, blurb, make, { length, width, view, top }) {
   };
 }
 
-PLAYERS.car = vehicle('Electric car', 'A compact electric hatchback: quick, tight in the turns. W/S drive, A/D steer, Space the handbrake.',
+PLAYERS.car = vehicle('Electric car', 'A compact electric hatchback: quick, tight in the turns. W gas, S brake and reverse, A/D steer, Shift boost.',
   (GFX, o) => createElectricCar(GFX, { ...o, paint: '#2c5fc8' }), { length: 4.14, width: 2.07, view: 0.9, top: 38 / SCALE });
-PLAYERS.bus = vehicle('Coach bus', 'The electric coach bus, 10.6 m long. W/S drive, A/D steer, Space the handbrake.',
+PLAYERS.bus = vehicle('Coach bus', 'The electric coach bus, 10.6 m long. W gas, S brake and reverse, A/D steer, Shift boost.',
   (GFX, o) => createElectricBus(GFX, o), { length: 10.61, width: 3.0, view: 1.5, top: 22 / SCALE });
-PLAYERS.freighter = vehicle('Freighter', 'The box truck: heavy, slow to turn. W/S drive, A/D steer, Space the handbrake.',
+PLAYERS.freighter = vehicle('Freighter', 'The box truck: heavy, slow to turn. W gas, S brake and reverse, A/D steer, Shift boost.',
   (GFX, o) => createFreighter(GFX, o), { length: 10.61, width: 3.0, view: 1.5, top: 22 / SCALE });
 
 /** The players in the order the menu lists them: [{ id, label, blurb }]. */

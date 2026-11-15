@@ -384,7 +384,7 @@ function fill(builder, bridges, laid) {
         let best = null;
         for (let gz = -1; gz <= 1; gz++) for (let gx = -1; gx <= 1; gx++) for (const q of grid.get(`${Math.floor(p[0] / CELLSIZE) + gx},${Math.floor(p[2] / CELLSIZE) + gz}`) ?? []) {
           const dx = q.x - p[0], dz = q.z - p[2], out = dx * ux + dz * uz, along = Math.abs(dx * uz - dz * ux);
-          if (out < 0.3 || out > 9 || along > 3 || Math.abs(q.y - p[1]) > 0.8) continue;
+          if (out < 0.3 || out > 9 || along > 3 || Math.abs(q.y - p[1]) > 1.6) continue;
           const half = Math.hypot(q.w.left[q.i][0] - q.w.right[q.i][0], q.w.left[q.i][2] - q.w.right[q.i][2]) / 2;
           const gap = out - half + 0.1;
           if (gap > 0.05 && (!best || gap < best.gap)) best = { gap, y: q.y };
@@ -395,11 +395,13 @@ function fill(builder, bridges, laid) {
         const a = reach[i], c = reach[i + 1];
         if (!a || !c) continue;
         const p = edge[i], q = edge[i + 1];
-        const pa = [p[0] + a.ux * a.gap, p[1], p[2] + a.uz * a.gap], qa = [q[0] + c.ux * c.gap, q[1], q[2] + c.uz * c.gap];
+        // Sloping from the road's edge up (or down) to the pavement's, which may stand a little off the road's own deck.
+        const pa = [p[0] + a.ux * a.gap, a.y, p[2] + a.uz * a.gap], qa = [q[0] + c.ux * c.gap, c.y, q[2] + c.uz * c.gap];
         // Wound to face up either side of the road.
         const [A, B, C, D] = flip ? [p, pa, qa, q] : [p, q, qa, pa];
         builder.quad('road:sidewalk', A, B, C, D, uvAt(A, 3), uvAt(B, 3), uvAt(C, 3), uvAt(D, 3), [0.92, 0.9, 0.86], [0, 1, 0]);
-        builder.collide(A, B, C); builder.collide(A, C, D);
+        // (Faced up whichever way the road runs: a face stops a ball only from the front, and these were wound down for one of the two sides.)
+        collideUp(builder, A, B, C); collideUp(builder, A, C, D);
         // Under it, the soffit, so the gap does not show the sky from below.
         builder.quad('surface:concrete', D, C, B, A, [0, 0], [1, 0], [1, 1], [0, 1], [0.58, 0.57, 0.55], [0, -1, 0]);
         // Known to the parapets: none along the road's edge here, nor along the pavement's.
@@ -407,6 +409,12 @@ function fill(builder, bridges, laid) {
       }
     }
   }
+}
+
+/** A collision triangle (a, b, c) wound to face up, whatever order it was given in. */
+function collideUp(builder, a, b, c) {
+  const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+  if (ny >= 0) builder.collide(a, b, c); else builder.collide(a, c, b);
 }
 
 /**
@@ -750,7 +758,9 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
           if (!lower) skirt(builder, concrete, seg, [girder, girder], { tile: 3, color: pale, flip, kind: 'girder' });
           // A footbridge's rail: drawn as a thin steel band where it is not the Blue Bridge's truss, and unseen to the ball.
           if (!blue || i < blue[0] || i > blue[1]) skirt(builder, 'prop:steel', seg, -1.05, { tile: 3, color: [0.22, 0.24, 0.26], flip });
+          // (A face stops a ball only from the front: faced both ways, the rail holds it from the deck as from the water.)
           skirt(builder, concrete, seg, -2.4, { flip, collide: true, draw: false, kind: 'footrail' });
+          skirt(builder, concrete, seg, -2.4, { flip: !flip, collide: true, draw: false });
           continue;
         }
         if (flush) {

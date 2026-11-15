@@ -752,8 +752,20 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
           }
         }
         if (bridges.joined) {
-          const [ax, az, ay] = past(i), [bx, bz, by] = past(i + 1), mx = (ax + bx) / 2, mz = (az + bz) / 2;
-          if (bridges.joined(ax, az, ay, bridge.road) || bridges.joined(bx, bz, by, bridge.road) || bridges.joined(mx, mz, (ay + by) / 2, bridge.road)) {
+          // Five points along the stretch, a little way out (and a little further), at a looser height: a ramp's mouth is
+          // narrower than a stretch of the edge, and meets it at a slope.
+          const [ax, az, ay] = past(i), [bx, bz, by] = past(i + 1);
+          let meets = false;
+          for (let t = 0; t <= 1 && !meets; t += 0.25) {
+            const px = ax + (bx - ax) * t, pz = az + (bz - az) * t, py = ay + (by - ay) * t;
+            meets = bridges.joined(px, pz, py, bridge.road, 3);
+            if (!meets) {
+              const ex = edge[i][0] + (edge[i + 1][0] - edge[i][0]) * t, ez = edge[i][2] + (edge[i + 1][2] - edge[i][2]) * t;
+              const ox = ex - (other[i][0] + (other[i + 1][0] - other[i][0]) * t), oz = ez - (other[i][2] + (other[i + 1][2] - other[i][2]) * t), ol = Math.hypot(ox, oz) || 1;
+              meets = bridges.joined(ex + ox / ol * 2.2, ez + oz / ol * 2.2, py, bridge.road, 3);
+            }
+          }
+          if (meets) {
             if (!lower) skirt(builder, concrete, seg, [girder, girder], { tile: 3, color: pale, flip, kind: 'girder' });
             crossed[flip ? 1 : 0].add(i);
             continue;

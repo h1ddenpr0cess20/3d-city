@@ -22,7 +22,11 @@ const RANK = { motorway: 0, trunk: 1, primary: 2, secondary: 3, tertiary: 4, unc
 const SKIP = new Set(['service', 'track', 'unknown', 'driveway', 'alley']);
 const FREE = new Set(['motorway', 'trunk']);
 const bridged = (r) => Array.isArray(r.flags) && r.flags.some((f) => f.values?.some((v) => v === 'is_bridge' || v === 'is_tunnel'));
-const isLink = (r) => /_link$/.test(r.class);
+/** A ramp: the map's `link` subclass of a freeway (or a `_link` class). */
+const isLink = (r) => r.subclass === 'link' || /_link$/.test(r.class);
+/** The route numbers of the freeways the map knows by name. */
+const ROUTES = [[/Gerald R\.? Ford Freeway/i, 'I-196'], [/Paul B\.? Henry/i, 'M-6'], [/Lake Michigan Drive/i, 'M-45'], [/Alpine Avenue/i, 'M-37']];
+const routeOf = (name) => ROUTES.find(([re]) => re.test(name ?? ''))?.[1] ?? null;
 
 let post;
 function postTemplate() {
@@ -37,6 +41,11 @@ export function streetSigns(builder, terrain, roads, buildings, base, key, bound
   const within = buildingIndex(buildings);
   const corridors = createDrive({ slack: 0 });
   corridors.add('roads', driveRoads(roads.filter((r) => !bridged(r)).map((r) => ({ ...r, ctx: false }))));
+
+  // The roads held up on bridges and overpasses: no post stands under one (its top would go up through the deck) or on
+  // one (it would be set into the ground beneath it, in the highway below).
+  const decks = createDrive({ slack: 0 });
+  decks.add('decks', driveRoads(roads.filter(bridged).map((r) => ({ ...r, ctx: false }))));
 
   // Every vertex of the streets: which roads leave it, and in which direction.
   const nodes = new Map();
@@ -59,17 +68,18 @@ export function streetSigns(builder, terrain, roads, buildings, base, key, bound
   }
 
   const placed = [];
-  const free = (x, z) => x >= bx0 && z >= bz0 && x < bx1 && z < bz1 && !corridors.inside(x, z, -0.4) && !within(x, z, 1.0);
+  const free = (x, z) => x >= bx0 && z >= bz0 && x < bx1 && z < bz1 && !corridors.inside(x, z, -0.4) && !decks.inside(x, z, -2.5) && !within(x, z, 1.0);
   for (const n of nodes.values()) {
     if (n.x < bx0 || n.z < bz0 || n.x >= bx1 || n.z >= bz1) continue;
     const ctx = n.arms.some((a) => a.r.ctx) && n.arms.every((a) => a.r.ctx);
     if (ctx) continue;
     // Interchange: a ramp meets a freeway here: a guide sign on the ramp's side of the freeway.
     const ramp = n.arms.find((a) => isLink(a.r));
-    const way = n.arms.find((a) => FREE.has(a.r.class));
+    const way = n.arms.find((a) => FREE.has(a.r.class) && !isLink(a.r));
     if (ramp && way) {
-      const name = ramp.r.name || way.r.name;
-      if (!name) continue;
+      // "EXIT" and where it goes: the ramp's own name, else the freeway's route number or name.
+      const to = ramp.r.name || routeOf(way.r.name) || way.r.name;
+      const name = to ? `EXIT · ${to}` : 'EXIT';
       // To the ramp's side of the freeway, past its shoulder: the sign faces along the freeway, both ways.
       const nx = -way.dz, nz = way.dx, side = Math.sign(ramp.dx * nx + ramp.dz * nz) || 1;
       const off = widthOf(way.r) / 2 + 4.5;
@@ -127,7 +137,7 @@ export function streetSigns(builder, terrain, roads, buildings, base, key, bound
 
   placed.forEach((p, pi) => {
     const y = terrain.heightAt(p.x, p.z);
-    builder.stamp('prop:steel', template, p.x, y, p.z, 0, 1, p.tall / 3.3, null, 'near');
+    for (const [name, part] of Object.entries(template)) builder.stamp(`prop:${name}`, part, p.x, y, p.z, 0, 1, p.tall / 3.3, null, 'near');
     builder.trunks.push([p.x, p.z, 0.08, y, y + p.tall]);
     p.blades.forEach((b, bi) => {
       const slot = slotFor[pi][bi], col = slot % SLOT.cols, row = Math.floor(slot / SLOT.cols);

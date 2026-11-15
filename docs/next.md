@@ -41,6 +41,27 @@ building has one.
 is not told apart. The city's year built and zoning, and the Overture places of other kinds (a church, a school, a
 clinic), would tell more. Kent's `GOVERNMENTALUNIT` is a code not yet turned into a municipality name.
 
+## 1b. What was added alongside (and what is left)
+
+- **Houses** (`src/city/houses.js`): the region's kinds (ranch, two-storey traditional with a garage door, Cape Cod, bungalow,
+  front-gabled cottage, Dutch gambrel, Foursquare), chosen by height, size and id, for every building tagged `house` whose
+  footprint is near a rectangle; L-shaped houses still get the generic box under a hip roof (a rectangle decomposition would
+  fix that). The Jenison Museum is a Heritage Hill Queen Anne with its tower (`FEATURED` in `buildings.js`).
+- **Detached garages**: a small building beside a house, or one of several on a lot, is `garage` (`scripts/uses.py`).
+- **Lamps** stand off every road (`scripts/audit-lamps.mjs` finds posts inside a street's width; none in downtown and the
+  tiles sampled; a test holds it). `node scripts/audit-lamps.mjs all` checks every tile.
+- **Bridges**: the gap between a bridge's road and its raised pavement was filled with collision wound facing down on one side,
+  so a ball fell through it (the physics ignores a face approached from behind): fixed; and river spans are straight from
+  bank to bank (the grade limit used to hold a deck up over the valley's far wall). `scripts/audit-bridge-edges.mjs` rolls a
+  ball at the edge along every raised bridge: street bridges 164 falls -> 25 (what is left: streets at the I-196 interchange
+  falling onto a lower ramp, and boost-speed pushes at the audit's coarse step). **Not done**: the highway viaducts and
+  their ramps (`motorway`, 376 falls): where a link runs beside the main deck, or a low stretch has an earth bank by design,
+  the audit counts a ball that rolls off as a fall.
+- **Awnings and patio umbrellas** only on Yesterdog (`AWNED` in `storefronts.js`).
+- **Drive mode** (V), **players** (H), **flyover** (B), **address travel** (G) and **waypoints**: see the README.
+  `src/players.js` is where another player goes (a `make(GFX)` that gives `{ group, update }`, a ball radius, speeds): the
+  electric vehicles from `feature/electric-coach-bus` are to be added there once it is on main.
+
 ## 2. Junctions that block a turn (to fix)
 
 `node scripts/audit.mjs junctions core` rolls a ball into every junction along each street that meets there and out
@@ -74,7 +95,7 @@ commit it, or use **Copy for Claude** in the list, and say "work through the fla
 
 ## 4. The checks
 
-- `npm test`: 19 tests (city, metro, signs facing the street, every building has a use).
+- `npm test`: 33 tests (city, metro, signs facing the street, every building has a use, drive mode, lamps off the roads, straight bridges, address search).
 - `npm run audit`: rolls a ball down every street and path of downtown and a spread of tiles; lists where it sticks or
   falls and why (`.cache/audit.json`). Last: about 98% of 7,900 streets and paths clear; 135 problems, most of them
   drives into buildings, short steps at bridge ramps, and paths between buildings narrower than the ball.

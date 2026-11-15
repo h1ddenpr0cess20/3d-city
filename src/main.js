@@ -156,6 +156,8 @@ const metresOf = () => [ball.x * SCALE + city.bounds.x0, ball.z * SCALE + city.b
 /** Puts the player on the nearest road, if there is one near. */
 function snapToRoad() {
   const [wx, wz] = metresOf();
+  // Already on a road or a lot: leave them where they are (this is called as each tile is built, mid-drive).
+  if (drive.inside(wx, wz, 0)) return;
   const at = drive.nearest(wx, wz, 400);
   if (!at || at.d < 1) return;
   const [tx, tz] = toTiles(at.x, at.z);

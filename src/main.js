@@ -13,7 +13,7 @@ import { createInput, PRESSES } from 'madness-engine/input';
 import { createStage } from 'madness-engine/stage';
 import { createBall, placeBall, rollSpin, stepBall, turn, World, Worlds } from 'madness-engine/physics';
 import { defineView, toGround } from 'madness-engine/view';
-import { createMarble, RADIUS } from 'madness-engine/heroes/marble';
+import { RADIUS } from 'madness-engine/heroes/marble';
 import { createOcean } from 'madness-engine/ocean';
 import { riverOf } from 'madness-engine/river';
 import { MOODS } from 'madness-engine/moods';
@@ -25,10 +25,14 @@ import { createMetro } from './city/stream.js';
 import { SURFACES, paintSurfaces } from './city/surfaces.js';
 import { SCALE } from './city/config.js';
 import { STADIUM, AMPHITHEATER } from './city/venues.js';
+import { FORD_GRAVE, ROSA_PARKS, VITESSE } from './city/landmarks.js';
+import { createBeacon } from './waypoint.js';
 import { createHud } from './hud.js';
 import { createFlags } from './flags.js';
 import { nightTick, setNight } from './city/night.js';
 import { createDrive } from './drive.js';
+import { PLAYERS, PLAYER_LIST } from './players.js';
+import { loadAddresses, search as searchAddresses } from './addresses.js';
 import { driveRoads } from './city/ground.js';
 
 const STEP = 1 / 120;
@@ -155,13 +159,13 @@ function snapToRoad() {
   const at = drive.nearest(wx, wz, 400);
   if (!at || at.d < 1) return;
   const [tx, tz] = toTiles(at.x, at.z);
-  placeBall(ball, tx, groundAt(at.x, at.z) / SCALE + RADIUS + 0.3, tz);
+  placeBall(ball, tx, groundAt(at.x, at.z) / SCALE + ball.r + 0.3, tz);
   ball.vx = ball.vz = 0;
 }
 /** After a step of the physics: back onto the road if it has gone off it, and no flying. */
 function holdToRoad() {
   const [wx, wz] = metresOf();
-  const fix = drive.keep(wx, wz, RADIUS * SCALE * 0.7);
+  const fix = drive.keep(wx, wz, ball.r * SCALE * 0.7);
   if (fix) {
     const [tx, tz] = toTiles(fix.x, fix.z);
     ball.x = tx; ball.z = tz;
@@ -172,8 +176,6 @@ function holdToRoad() {
   // Over a crest or off a ramp it comes back down at once: what goes up is cut.
   if (!ball.grounded && ball.vy > 0) ball.vy *= 0.15;
 }
-const { marble, spin } = createMarble(GFX);
-scene.add(marble);
 const q = [0, 0, 0, 1], spinRate = [0, 0, 0];
 
 let roll = null;
@@ -187,14 +189,136 @@ for (const event of ['pointerdown', 'keydown']) addEventListener(event, () => au
 const mapData = hasMetro ? await fetch(`${metroBase}map.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const destinations = [
   { name: 'Downtown', x: spot.x, z: spot.z, kind: 'neighbourhood' },
-  { name: 'Amway Stadium', x: STADIUM[0] + 75, z: STADIUM[1] - 60, kind: 'neighbourhood' },
+  { name: 'Amway Stadium', x: STADIUM[0] + 75, z: STADIUM[1] - 60, kind: 'landmark' },
   // Heartside's bars, clubs and restaurants, on Commerce and Ionia; the Downtown Market on Ionia.
   { name: 'Heartside (Pyramid Scheme)', x: -93, z: 318, kind: 'neighbourhood' },
-  { name: 'Downtown Market', x: -168, z: 1030, kind: 'neighbourhood' },
-  { name: 'Acrisure Amphitheater', x: AMPHITHEATER[0] + 60, z: AMPHITHEATER[1] - 70, kind: 'neighbourhood' },
+  { name: 'Downtown Market', x: -168, z: 1030, kind: 'landmark' },
+  { name: 'Acrisure Amphitheater', x: AMPHITHEATER[0] + 60, z: AMPHITHEATER[1] - 70, kind: 'landmark' },
+  ...landmarks(),
   ...(mapData?.places ?? []).filter((p) => p.name !== 'Downtown'),
 ];
-const hud = createHud({ data: mapData, places: destinations, go: (x, z) => teleport(x, z), flags: () => flags?.all ?? [], onDrive: (on) => { if (on) snapToRoad(); } });
+/** The landmarks to go to or set a waypoint at: downtown's buildings by name (the middle of their footprints), a few points of their own, Jenison's museum. */
+function landmarks() {
+  const centre = (name) => {
+    const b = buildings.find((q) => q.name === name && q.rings?.[0]);
+    if (!b) return null;
+    const r = b.rings[0];
+    return [r.reduce((a, p) => a + p[0], 0) / r.length, r.reduce((a, p) => a + p[1], 0) / r.length];
+  };
+  const blue = city.bridges.find((b) => b.blue);
+  const bluePoint = blue ? (({ left, right, blue: run }) => { const i = (run[0] + run[1]) >> 1; return [(left[i][0] + right[i][0]) / 2, (left[i][2] + right[i][2]) / 2]; })(blue) : null;
+  return [
+    ['Rosa Parks Circle', ROSA_PARKS.centre], ['La Grande Vitesse (Calder)', VITESSE], ['Blue Bridge', bluePoint],
+    ['Van Andel Arena', centre('Van Andel Arena')], ['DeVos Place', centre('DeVos Place Convention Center')],
+    ['Grand Rapids Art Museum', centre('Grand Rapids Art Museum')], ['Grand Rapids Public Museum', centre('Grand Rapids Public Museum')],
+    ['Gerald R. Ford Presidential Museum', centre('Gerald R. Ford Presidential Museum')], ["The Fords' grave", FORD_GRAVE],
+    ['Amway Grand Plaza Hotel', centre('Amway Grand Hotel')], ['JW Marriott', centre('JW Marriott Grand Rapids')],
+    ['Kent County Courthouse', centre('Kent County Courthouse')], ['City Hall', centre('Grand Rapids City Hall')],
+    ['Cathedral of Saint Andrew', centre('Cathedral of Saint Andrew')], ['Fountain Street Church', centre('Fountain Street Church')],
+    ['Grand Rapids Public Library', centre('Grand Rapids Public Library')],
+    ['Jenison Museum', [-9394, 6719]],
+  ].filter(([, at]) => at).map(([name, [x, z]]) => ({ name, x, z, kind: 'landmark' }));
+}
+const initialPlayer = PLAYERS[params.get('player')] ? params.get('player') : (() => { try { return localStorage.getItem('grand-rapids.player'); } catch { return null; } })();
+const hud = createHud({
+  data: mapData, places: destinations, go: (x, z) => teleport(x, z), flags: () => flags?.all ?? [],
+  onDrive: (on) => { if (on) snapToRoad(); },
+  players: PLAYER_LIST, player: PLAYERS[initialPlayer] ? initialPlayer : 'marble', onPlayer: (id) => setPlayer(id),
+  findAddress: async (text) => searchAddresses(await loadAddresses(`${import.meta.env.BASE_URL}data/addresses.json`), text),
+  goAddress: (r) => goToAddress(r),
+  onFly: (on) => (on ? takeOff() : touchDown()),
+  onClimb: (dir) => { climb = dir; },
+  onWaypoint: (w) => setWaypoint(w),
+});
+
+// ———————————————— the player
+// The physics is a ball; what is drawn on it is the marble, the granite rock, the man or the robot (players.js).
+const avatars = new Map();
+let playerId = null, avatar = null, vyBefore = 0;
+function setPlayer(id) {
+  if (!PLAYERS[id]) id = 'marble';
+  if (id === playerId) return;
+  const def = PLAYERS[id], old = playerId ? PLAYERS[playerId] : null;
+  if (avatar) scene.remove(avatar.group);
+  if (!avatars.has(id)) avatars.set(id, def.make(GFX));
+  avatar = avatars.get(id);
+  scene.add(avatar.group);
+  // The ball is the player's size, its bottom where it was; the camera comes in for a person, out for a marble.
+  const r0 = ball.r;
+  ball.r = def.radius;
+  ball.y += def.radius - r0;
+  if (old) stage.view.zoomBy(def.view / old.view);
+  else if (def.view !== 1) stage.view.zoomBy(def.view);
+  playerId = id;
+  try { localStorage.setItem('grand-rapids.player', id); } catch { /* a private window: not kept */ }
+  hud.setPlayer(id);
+  hud.toast(def.label);
+}
+setPlayer(PLAYERS[initialPlayer] ? initialPlayer : 'marble');
+
+// ———————————————— flying over the city (B)
+// The camera and a point of its own, free of the ground and of the ball: W A S D (and the arrows) go the way the camera
+// looks, X and Z (or the arrows on the screen) up and down, Shift faster; landing (B again) puts the player down there.
+let flight = null, climb = 0;
+const climbKeys = new Set();
+addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+  if (['KeyX', 'PageUp'].includes(e.code)) { climbKeys.add(1); climbKeys.delete(-1); }
+  else if (['KeyZ', 'PageDown'].includes(e.code)) { climbKeys.add(-1); climbKeys.delete(1); }
+});
+addEventListener('keyup', (e) => { if (['KeyX', 'PageUp'].includes(e.code)) climbKeys.delete(1); else if (['KeyZ', 'PageDown'].includes(e.code)) climbKeys.delete(-1); });
+addEventListener('blur', () => climbKeys.clear());
+const FLY = { speed: 60, boost: 200, climb: 45, floor: 6, ceiling: 1800 };
+function takeOff() {
+  const [wx, wz] = metresOf();
+  flight = { x: ball.x, y: Math.max(ball.y, groundAt(wx, wz) / SCALE) + 60 / SCALE, z: ball.z, vx: 0, vz: 0 };
+  pinned = null;
+  hud.toast('Flying: W A S D to go, X up, Z down, Shift for speed, B to land');
+}
+function touchDown() {
+  if (!flight) return;
+  const x = flight.x * SCALE + city.bounds.x0, z = flight.z * SCALE + city.bounds.z0;
+  flight = null;
+  teleport(x, z);
+  if (hud.drive) snapToRoad();
+}
+
+// ———————————————— waypoints
+// A place chosen on the list of places, from the address search or on the map (shift-click) becomes a waypoint: a beacon
+// of gold light over it you can see across the city, a diamond on the minimap and the map, and an arrow with the way
+// and the distance (hud.js). Reaching it clears it.
+const beacon = createBeacon(GFX);
+beacon.group.visible = false;
+scene.add(beacon.group);
+let waypoint = null, waypointTick = 0;
+function setWaypoint(item) {
+  waypoint = item ? { x: item.x, z: item.z, label: item.label ?? item.name } : null;
+  hud.setWaypoint(waypoint);
+  beacon.group.visible = Boolean(waypoint);
+  if (!waypoint) return;
+  const [tx, tz] = toTiles(waypoint.x, waypoint.z);
+  beacon.place(tx, groundAt(waypoint.x, waypoint.z) / SCALE, tz);
+  hud.toast(`Waypoint: ${waypoint.label}`);
+}
+
+// ———————————————— travel to an address (G)
+let pendingSnap = null;
+/** Goes to a place the address search found: the nearest street to it once the ground there is built. */
+function goToAddress(r) {
+  hud.toast(r.label, 5000);
+  if (flight) { [flight.x, flight.z] = toTiles(r.x, r.z); metro?.update(r.x, r.z); return; }
+  pendingSnap = { x: r.x, z: r.z, label: r.label, at: performance.now() };
+  teleport(r.x, r.z);
+}
+/** Each frame while travelling: once the tile is built, put the player on the street in front of the address. */
+function settleAtAddress() {
+  if (!pendingSnap) return;
+  const { x, z, at } = pendingSnap;
+  if (metro && !metro.built(x, z) && performance.now() - at < 30000) return;
+  const road = drive.nearest(x, z, 90);
+  pendingSnap = null;
+  if (road && road.d > 2) teleport(road.x, road.z);
+}
 
 // Flags: F to snip what is wrong, L to list them (flags.js).
 /** The map's point under a point of the page, in metres: the camera's ray marched down to the ground. */
@@ -305,7 +429,7 @@ if (metro) {
     if (hud.drive) snapToRoad();
     const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;
     if (!metro.built(bx, bz)) return;
-    const y = groundAt(bx, bz) / SCALE + RADIUS + 0.3;
+    const y = groundAt(bx, bz) / SCALE + ball.r + 0.3;
     if (ball.y < y) { ball.y = y; ball.vy = 0; }
   };
   metro.onDrop = (key) => drive.remove(key);
@@ -346,45 +470,79 @@ stage.run((dt) => {
   const still = hud.open || flags.busy;
   const [ax, az] = still ? [0, 0] : toGround(input.stick(), stage.view.yaw);
   const boosting = input.boost() && !still;
-  accumulator = Math.min(accumulator + dt, STEP * 12);
-  // Where the ground under the ball is not built yet, the ball waits for it.
-  const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;
-  if (metro && !metro.built(bx, bz)) accumulator = 0;
-  world.settle();
-  while (accumulator >= STEP) {
-    accumulator -= STEP;
-    const speeds = hud.drive ? (boosting ? { topSpeed: 14, push: 36 } : { topSpeed: 7 }) : (boosting ? { topSpeed: 24, push: 42 } : { topSpeed: 12 });
-    const hit = stepBall(ball, world, ax, az, STEP, speeds);
-    if (hud.drive) holdToRoad();
-    if (hit.impact > 3) {
-      const k = Math.min(1, hit.impact / 12);
-      audio.burst({ length: 0.07, freq: 500 + 700 * k, gain: 0.3 * k });
+  settleAtAddress();
+  const def = PLAYERS[playerId];
+  let px, py, pz, pvx = 0, pvz = 0;
+  if (flight) {
+    // Flying: no physics, the camera's own point goes where the stick says, and up and down as asked.
+    const sp = (boosting ? FLY.boost : FLY.speed) / SCALE;
+    const dir = still ? 0 : (climb || [...climbKeys][0] || 0);
+    flight.vx += (ax * sp - flight.vx) * Math.min(1, dt * 3);
+    flight.vz += (az * sp - flight.vz) * Math.min(1, dt * 3);
+    flight.x += flight.vx * dt; flight.z += flight.vz * dt;
+    const fx = flight.x * SCALE + city.bounds.x0, fz = flight.z * SCALE + city.bounds.z0;
+    flight.y = Math.max(groundAt(fx, fz) / SCALE + FLY.floor / SCALE, Math.min(FLY.ceiling / SCALE, flight.y + dir * (boosting ? 2.4 : 1) * FLY.climb / SCALE * dt));
+    if (metro) {
+      const [ex0, ez0, ex1, ez1] = metro.edge.map((v, i) => (v - (i % 2 ? city.bounds.z0 : city.bounds.x0)) / SCALE);
+      flight.x = Math.max(ex0 + 2, Math.min(ex1 - 2, flight.x)); flight.z = Math.max(ez0 + 2, Math.min(ez1 - 2, flight.z));
     }
+    px = flight.x; py = flight.y; pz = flight.z; pvx = flight.vx; pvz = flight.vz;
+    accumulator = 0;
+    spinRate[0] = spinRate[2] = 0;
+    avatar.update(dt, { x: px, y: py, z: pz, vx: pvx, vz: pvz, vy: dir * FLY.climb / SCALE, grounded: false, flying: true, q, boosting, radius: def.radius, vyBefore: 0 });
+    roll?.set({ gain: 0, filter: 160 });
+  } else {
+    accumulator = Math.min(accumulator + dt, STEP * 12);
+    // Where the ground under the ball is not built yet, the ball waits for it.
+    const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;
+    if (metro && !metro.built(bx, bz)) accumulator = 0;
+    world.settle();
+    const sp = hud.drive ? def.drive : def.speeds;
+    const speeds = boosting ? { topSpeed: sp.boost, push: sp.push } : (sp.pushWalk ? { topSpeed: sp.walk, push: sp.pushWalk } : { topSpeed: sp.walk });
+    while (accumulator >= STEP) {
+      accumulator -= STEP;
+      vyBefore = ball.vy;
+      const hit = stepBall(ball, world, ax, az, STEP, speeds);
+      if (hud.drive) holdToRoad();
+      if (hit.impact > 3) {
+        const k = Math.min(1, hit.impact / 12);
+        audio.burst({ length: 0.07, freq: 500 + 700 * k, gain: 0.3 * k });
+      }
+    }
+    if (ball.y < -8) placeBall(ball, ...start);
+    // The edge of everything: the ball is turned back at it.
+    if (metro) {
+      const [ex0, ez0, ex1, ez1] = metro.edge.map((v, i) => (v - (i % 2 ? city.bounds.z0 : city.bounds.x0)) / SCALE);
+      if (ball.x < ex0 + 2 || ball.x > ex1 - 2) { ball.x = Math.max(ex0 + 2, Math.min(ex1 - 2, ball.x)); ball.vx = -ball.vx * 0.3; }
+      if (ball.z < ez0 + 2 || ball.z > ez1 - 2) { ball.z = Math.max(ez0 + 2, Math.min(ez1 - 2, ball.z)); ball.vz = -ball.vz * 0.3; }
+    }
+    if (ball.grounded) rollSpin(ball, spinRate);
+    turn(q, spinRate, dt);
+    avatar.update(dt, { x: ball.x, y: ball.y, z: ball.z, vx: ball.vx, vz: ball.vz, vy: ball.vy, grounded: ball.grounded, flying: false, q, boosting, radius: ball.r, vyBefore });
+    roll?.set({ gain: ball.grounded && playerId !== 'human' && playerId !== 'robot' ? Math.min(0.25, Math.hypot(ball.vx, ball.vz) * 0.025) : 0, filter: 160 + Math.hypot(ball.vx, ball.vz) * 85 });
+    px = ball.x; py = ball.y; pz = ball.z; pvx = ball.vx; pvz = ball.vz;
   }
-  if (ball.y < -8) placeBall(ball, ...start);
-  // The edge of everything: the ball is turned back at it.
-  if (metro) {
-    const [ex0, ez0, ex1, ez1] = metro.edge.map((v, i) => (v - (i % 2 ? city.bounds.z0 : city.bounds.x0)) / SCALE);
-    if (ball.x < ex0 + 2 || ball.x > ex1 - 2) { ball.x = Math.max(ex0 + 2, Math.min(ex1 - 2, ball.x)); ball.vx = -ball.vx * 0.3; }
-    if (ball.z < ez0 + 2 || ball.z > ez1 - 2) { ball.z = Math.max(ez0 + 2, Math.min(ez1 - 2, ball.z)); ball.vz = -ball.vz * 0.3; }
-  }
-
-  marble.position.set(ball.x, ball.y, ball.z);
-  if (ball.grounded) rollSpin(ball, spinRate);
-  turn(q, spinRate, dt);
-  spin.quaternion.set(...q);
-  roll?.set({ gain: ball.grounded ? Math.min(0.25, Math.hypot(ball.vx, ball.vz) * 0.025) : 0, filter: 160 + Math.hypot(ball.vx, ball.vz) * 85 });
 
   const k = pinned ? 0 : 1 - Math.exp(-6 * dt);
-  stage.target.x += (ball.x - stage.target.x) * k;
-  stage.target.y += (ball.y - stage.target.y) * k;
-  stage.target.z += (ball.z - stage.target.z) * k;
+  stage.target.x += (px - stage.target.x) * k;
+  stage.target.y += (py - stage.target.y) * k;
+  stage.target.z += (pz - stage.target.z) * k;
+
+  if (waypoint) {
+    beacon.update(dt);
+    // The ground under it as the tiles there are built; and arrival.
+    if (waypointTick++ % 45 === 0) beacon.setGround(groundAt(waypoint.x, waypoint.z) / SCALE);
+    if (Math.hypot(px * SCALE + city.bounds.x0 - waypoint.x, pz * SCALE + city.bounds.z0 - waypoint.z) < 22) {
+      hud.toast(`Arrived: ${waypoint.label}`, 4500);
+      setWaypoint(null);
+    }
+  }
 
   lastLook += dt;
-  const mx = ball.x * SCALE + city.bounds.x0, mz = ball.z * SCALE + city.bounds.z0;
+  const mx = px * SCALE + city.bounds.x0, mz = pz * SCALE + city.bounds.z0;
   if (lastLook > 0.5) { lastLook = 0; streetName = nameNear(mx, mz); }
   const ahead = toGround({ x: 0, y: 1 }, stage.view.yaw);
-  hud.update({ x: mx, z: mz, ahead, mps: Math.hypot(ball.vx, ball.vz) * SCALE, boosting: boosting && Math.hypot(ax, az) > 0.1, wait: Boolean(metro && !metro.built(mx, mz)), streetName });
+  hud.update({ x: mx, z: mz, ahead, mps: Math.hypot(pvx, pvz) * SCALE, boosting: boosting && Math.hypot(ax, az) > 0.1, wait: Boolean(metro && !flight && !metro.built(mx, mz)), streetName });
 });
 
 /** For the console, and for a test to drive. */
@@ -394,7 +552,7 @@ function teleport(x, z) {
   pinned = null;
   // The tiles there are asked for now; until the one under the ball is built, the ball waits over the far ground.
   metro?.update(x, z);
-  placeBall(ball, tx, groundAt(x, z) / SCALE + RADIUS + 0.5, tz);
+  placeBall(ball, tx, groundAt(x, z) / SCALE + ball.r + 0.5, tz);
   stage.target.set(ball.x, ball.y, ball.z);
   stage.view.step(1, true);
   streetName = nameNear(x, z);
@@ -416,4 +574,4 @@ function look({ x, z, y = null, yaw = stage.view.yaw, pitch = stage.view.pitch, 
   metro?.update(x, z);
 }
 
-globalThis.city = { drive, hud, group, metro, teleport, look, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };
+globalThis.city = { drive, hud, setWaypoint, setPlayer, PLAYERS, takeOff, touchDown, goToAddress, get flight() { return flight; }, group, metro, teleport, look, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };

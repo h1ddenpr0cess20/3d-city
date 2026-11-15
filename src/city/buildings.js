@@ -3,6 +3,7 @@ import { areaOf, boundingRectangle, inside, open, triangulate, unit } from './ge
 import { linear } from './builder.js';
 import { CORE, LOOKS, coreLook, kindOf } from './looks.js';
 import { heritageHouse, isHeritageHouse } from './heritage.js';
+import { isTypicalHouse, pickKind, typicalHouse } from './houses.js';
 
 /**
  * Buildings out of footprints: walls that run up from the ground in whole
@@ -139,6 +140,9 @@ export function styleOf(b, h, area) {
   return { plain: 'stucco', roof: area < 200 ? 'hip' : 'flat' };
 }
 
+/** Landmarks built as a house of Heritage Hill's kind (heritage.js): a Queen Anne with a round tower, painted sage. */
+const FEATURED = { 'Jenison Museum': { style: 'queen', tower: true, brick: false, paint: '#a8b494' } };
+
 const pick = (list, seed) => linear(list[Math.floor(unit(seed) * list.length) % list.length]);
 
 /** The height a building stands from: its lowest corner, a little lower on a slope, so nothing hangs in the air. */
@@ -164,6 +168,11 @@ export function building(builder, terrain, b, index) {
   if (!named && (b.class === 'roof' || b.class === 'carport') && !b.measured?.parts) { canopy(builder, b.rings, foot, Math.max(4.4, Math.min(h, 7)), seed); return; }
   // Heritage Hill's houses are built in the district's own styles.
   if (!named && isHeritageHouse(b, h, area)) { heritageHouse(builder, b, h, foot, b.front, seed); return; }
+  // Buildings that are one of Heritage Hill's kind of house wherever they stand: the Jenison Museum, an old house with a turret.
+  const featured = FEATURED[b.name];
+  if (featured && b.rings.length === 1) { heritageHouse(builder, b, h, foot, b.front, seed, featured); return; }
+  // The houses of the region: ranch, cape, bungalow, gabled cottage, gambrel, two-storey traditional (houses.js).
+  if (!named && isTypicalHouse(b, h, area)) { typicalHouse(builder, b, h, foot, b.front, seed, pickKind(h, area, seed)); return; }
   let style = styleOf(b, h, area);
   // The important buildings look as their photographs say; the rest of downtown as its kind of building does there.
   const [cx, cz] = outer[0];

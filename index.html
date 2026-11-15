@@ -12,8 +12,8 @@
       #hud small { display: block; opacity: 0.75; margin-top: 2px; }
       #overlay { position: fixed; inset: 0; pointer-events: none; }
       button { font: inherit; color: inherit; cursor: pointer; }
-      .bar { margin-top: 8px; display: flex; gap: 6px; pointer-events: auto; }
-      .bar button { background: rgba(14, 18, 24, 0.72); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; padding: 5px 11px; font-size: 13px; backdrop-filter: blur(6px); }
+      .bar { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; max-width: min(760px, calc(100vw - 220px)); pointer-events: auto; }
+      .bar button { white-space: nowrap; background: rgba(14, 18, 24, 0.72); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; padding: 5px 11px; font-size: 13px; backdrop-filter: blur(6px); }
       .bar button:hover { background: rgba(40, 48, 60, 0.85); }
       .where { position: absolute; left: 16px; bottom: 14px; text-shadow: 0 1px 3px #000; }
       .where .street { font-size: 17px; }
@@ -46,6 +46,34 @@
       .panel .grid button:hover { background: #2b3542; border-color: rgba(255, 255, 255, 0.25); }
       .panel.map { width: min(900px, calc(100vw - 32px)); height: min(820px, calc(100vh - 32px)); }
       .panel .big { flex: 1; min-height: 0; width: 100%; border-radius: 0 0 14px 14px; cursor: crosshair; }
+      .panel.players { width: 620px; }
+      .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 8px; padding: 4px 18px 18px; }
+      .card { text-align: left; background: #1f2630; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+      .card small { opacity: 0.65; font-size: 12px; }
+      .card:hover { background: #2b3542; border-color: rgba(255, 255, 255, 0.25); }
+      .card.on { border-color: #ffd23f; background: rgba(255, 210, 63, 0.12); }
+      .panel.address { width: 520px; }
+      .panel .body { padding: 0 18px 16px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+      .addr { font: inherit; color: inherit; background: #0f1319; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; padding: 9px 11px; font-size: 16px; }
+      .note { opacity: 0.6; min-height: 1em; }
+      .results { display: flex; flex-direction: column; gap: 4px; }
+      .hit { text-align: left; background: #1f2630; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 8px 10px; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
+      .hit:hover { background: #2b3542; }
+      .hit small { opacity: 0.55; }
+      .row { display: flex; gap: 4px; }
+      .row > :first-child { flex: 1; min-width: 0; }
+      .row .wp { flex: none; width: 34px; padding: 0; text-align: center; background: #1f2630; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; color: #ffd23f; font-size: 16px; }
+      .row .wp:hover { background: #3a3220; border-color: #ffd23f; }
+      .waypoint { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: none; align-items: center; gap: 10px; background: rgba(14, 18, 24, 0.82); border: 1px solid rgba(255, 210, 63, 0.55); border-radius: 999px; padding: 6px 8px 6px 14px; pointer-events: auto; max-width: calc(100vw - 340px); }
+      .waypoint.on { display: flex; }
+      .waypoint .arrow { color: #ffd23f; font-size: 22px; line-height: 1; display: inline-block; transition: transform 0.08s linear; }
+      .waypoint .text { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .waypoint .x { background: none; border: 0; font-size: 20px; line-height: 1; opacity: 0.7; padding: 0 6px; }
+      .toast { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); background: rgba(14, 18, 24, 0.85); padding: 7px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
+      .toast.on { opacity: 1; }
+      .climb { position: absolute; right: 18px; bottom: 150px; display: none; flex-direction: column; gap: 8px; pointer-events: auto; }
+      .climb.on { display: flex; }
+      .climb button { width: 54px; height: 54px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.45); background: rgba(14, 18, 24, 0.6); font-size: 20px; touch-action: none; }
       .snip { position: absolute; inset: 0; display: none; cursor: crosshair; pointer-events: auto; background: rgba(0, 0, 0, 0.12); }
       .snip.on { display: block; }
       .snipbox { position: absolute; border: 2px dashed #ffd23f; background: rgba(255, 210, 63, 0.08); box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.25); }
@@ -75,7 +103,7 @@
   </head>
   <body>
     <div id="game"></div>
-    <div id="hud"><b>Grand Rapids, Michigan</b><small>arrows / WASD / hold to roll · Shift boost · Q E turn · scroll to zoom · T places · N map · F flag · L flags · M mute · R back to start</small></div>
+    <div id="hud"><b>Grand Rapids, Michigan</b><small>arrows / WASD / hold to roll · Shift boost · Q E turn · scroll to zoom · T places · N map · G address · H player · B fly · V drive · F flag · L flags · M mute · R back to start</small></div>
     <div id="overlay"></div>
     <div id="loading"><div><b>Building Grand Rapids</b><span id="progress">reading the map…</span></div></div>
     <script type="module" src="/src/main.js"></script>

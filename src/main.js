@@ -250,32 +250,33 @@ function setPlayer(id) {
   if (old) stage.view.zoomBy(def.view / old.view);
   else if (def.view !== 1) stage.view.zoomBy(def.view);
   playerId = id;
+  if (def.vehicle) {
+    // It sets off the way the camera looks, and keeps to the roads (V turns that off).
+    avatar.car.reset({ heading: stage.view.yaw + Math.PI });
+    hud.setDrive?.(true);
+  }
   try { localStorage.setItem('grand-rapids.player', id); } catch { /* a private window: not kept */ }
   hud.setPlayer(id);
   hud.toast(def.label);
 }
 setPlayer(PLAYERS[initialPlayer] ? initialPlayer : 'marble');
 
-// Bake the others in the background, so choosing one later is not a stall: once the city is up, each is built in a task
-// of its own, then shown for two frames far under the ground (not culled) so its shaders and textures are made and sent
-// to the GPU now and not at the first frame it is chosen.
-function bake() {
-  const todo = Object.keys(PLAYERS).filter((id) => !avatars.has(id));
-  const next = () => {
-    const id = todo.shift();
-    if (!id) return;
+// The whole cast is built while the city loads (`cast()`, below), behind the loading screen, so choosing one later is not a
+// stall: each is made, then drawn once far under the ground (not culled) so its shaders and textures are on the GPU.
+async function cast() {
+  for (const id of Object.keys(PLAYERS)) {
+    if (avatars.has(id)) continue;
+    await say(`Dressing the cast: ${PLAYERS[id].label}…`);
     const built = PLAYERS[id].make(GFX);
     avatars.set(id, built);
     built.group.position.set(0, -4000, 0);
     built.group.traverse((o) => { o.frustumCulled = false; });
     scene.add(built.group);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (avatar !== built) scene.remove(built.group);  // not if it was chosen meanwhile
-      built.group.position.set(0, 0, 0);
-      setTimeout(next, 250);
-    }));
-  };
-  setTimeout(next, 1500);
+    await say(`Dressing the cast: ${PLAYERS[id].label}…`);
+    stage.render();
+    scene.remove(built.group);
+    built.group.position.set(0, 0, 0);
+  }
 }
 
 // ———————————————— flying over the city (B)
@@ -457,9 +458,9 @@ if (metro) {
   metro.onDrop = (key) => drive.remove(key);
   metro.update(spot.x, spot.z);
 }
+await cast();
 document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
-bake();
 
 stage.run((dt) => {
   {
@@ -522,10 +523,29 @@ stage.run((dt) => {
     world.settle();
     const sp = hud.drive ? def.drive : def.speeds;
     const speeds = boosting ? { topSpeed: sp.boost, push: sp.push } : (sp.pushWalk ? { topSpeed: sp.walk, push: sp.pushWalk } : { topSpeed: sp.walk });
+    if (def.vehicle) {
+      // W / S are the throttle and the brake (and reverse), A / D steer; Space or Shift the handbrake. A vehicle held up
+      // by something loses its speed to it, as the ball does.
+      const car = avatar.car, k = still ? { x: 0, y: 0 } : input.stick();
+      const fwd = (ball.vx * Math.sin(car.heading) + ball.vz * Math.cos(car.heading)) * SCALE;
+      const held = Math.abs(car.speed) > 2 && fwd * Math.sign(car.speed) < Math.abs(car.speed) * 0.4;
+      car.update(dt, { throttle: Math.max(0, k.y), brake: Math.max(0, -k.y), steer: -Math.max(-1, Math.min(1, k.x)), handbrake: boosting || held });
+      // The camera comes round behind it (not while it is being turned by hand).
+      if (Math.abs(car.speed) > 1.5 && !look.turn) {
+        const want = car.heading + (car.speed > 0 ? Math.PI : 0), a = stage.view.aim;
+        const d = ((want - a.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+        a.yaw += d * Math.min(1, dt * 1.6);
+      }
+    }
     while (accumulator >= STEP) {
       accumulator -= STEP;
       vyBefore = ball.vy;
-      if (sp.walker) {
+      if (def.vehicle) {
+        if (ball.grounded) {
+          const v = avatar.car.speed / SCALE, h = avatar.car.heading;
+          ball.vx = Math.sin(h) * v; ball.vz = Math.cos(h) * v;
+        }
+      } else if (sp.walker) {
         // On foot: the keys set the speed (eased over a stride), not a push on a rolling ball; in the air, a little control.
         const top = boosting ? sp.boost : sp.walk, len = Math.min(1, Math.hypot(ax, az));
         const tx = len ? ax / Math.hypot(ax, az) * len * top : 0, tz = len ? az / Math.hypot(ax, az) * len * top : 0;
@@ -533,7 +553,7 @@ stage.run((dt) => {
         const dx = tx - ball.vx, dz = tz - ball.vz, d = Math.hypot(dx, dz);
         if (d <= rate) { ball.vx = tx; ball.vz = tz; } else { ball.vx += dx / d * rate; ball.vz += dz / d * rate; }
       }
-      const hit = stepBall(ball, world, sp.walker ? 0 : ax, sp.walker ? 0 : az, STEP, sp.walker ? { push: 0, airPush: 0, drag: 0, topSpeed: 99 } : speeds);
+      const hit = stepBall(ball, world, sp.walker || def.vehicle ? 0 : ax, sp.walker || def.vehicle ? 0 : az, STEP, sp.walker || def.vehicle ? { push: 0, airPush: 0, drag: 0, topSpeed: 99 } : speeds);
       if (hud.drive) holdToRoad();
       if (hit.impact > 3) {
         const k = Math.min(1, hit.impact / 12);
@@ -550,7 +570,7 @@ stage.run((dt) => {
     if (ball.grounded) rollSpin(ball, spinRate);
     turn(q, spinRate, dt);
     avatar.update(dt, { x: ball.x, y: ball.y, z: ball.z, vx: ball.vx, vz: ball.vz, vy: ball.vy, grounded: ball.grounded, flying: false, q, boosting, radius: ball.r, vyBefore, ix: ax, iz: az });
-    roll?.set({ gain: ball.grounded && playerId !== 'human' && playerId !== 'robot' ? Math.min(0.25, Math.hypot(ball.vx, ball.vz) * 0.025) : 0, filter: 160 + Math.hypot(ball.vx, ball.vz) * 85 });
+    roll?.set({ gain: ball.grounded && playerId !== 'human' && playerId !== 'robot' && !def.vehicle ? Math.min(0.25, Math.hypot(ball.vx, ball.vz) * 0.025) : 0, filter: 160 + Math.hypot(ball.vx, ball.vz) * 85 });
     px = ball.x; py = ball.y; pz = ball.z; pvx = ball.vx; pvz = ball.vz;
   }
 

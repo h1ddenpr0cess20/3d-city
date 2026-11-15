@@ -60,7 +60,7 @@ clinic), would tell more. Kent's `GOVERNMENTALUNIT` is a code not yet turned int
 - **Awnings and patio umbrellas** only on Yesterdog (`AWNED` in `storefronts.js`).
 - **Drive mode** (V), **players** (H), **flyover** (B), **address travel** (G) and **waypoints**: see the README.
   `src/players.js` is where another player goes (a `make(GFX)` that gives `{ group, update }`, a ball radius, speeds): the
-  electric vehicles from `feature/electric-coach-bus` are to be added there once it is on main.
+  the electric vehicles (`madness-engine/vehicles`, engine main) are players too: the vehicle's own model drives, the ball only supplies ground and walls. A long vehicle is a point at the road's edge (no swept length), so a bus can overhang a kerb.
 
 ## 2. Junctions that block a turn (to fix)
 

@@ -17,6 +17,7 @@
 import { createMarble, RADIUS } from 'madness-engine/heroes/marble';
 import { createGraniteRock } from 'madness-engine/heroes/rock-granite';
 import { createHuman, createRobot } from 'madness-engine/people';
+import { createElectricCar, createElectricBus, createFreighter } from 'madness-engine/vehicles';
 import { SCALE } from './city/config.js';
 
 const TAU = Math.PI * 2;
@@ -113,6 +114,43 @@ export const PLAYERS = {
     make: person((GFX) => createRobot(GFX, { color: 'white', trim: 'black', frame: 'titanium', accent: '#39d0ff' })),
   },
 };
+
+/**
+ * A vehicle (`vehicles`): it drives itself (its own model: throttle, brake, steering, the bicycle model), so what the ball
+ * is given is its speed and heading, and what comes back is where the ball got to: walls, kerbs and the ground are the
+ * ball's. `centre` is how far ahead of the back axle (which the vehicle turns about) the ball sits, in metres.
+ */
+function vehicle(label, blurb, make, { length, width, view, top }) {
+  const radius = width / 2 / SCALE;
+  return {
+    label, blurb, vehicle: true, radius, view,
+    speeds: { walk: top, boost: top, push: 0 }, drive: { walk: top, boost: top, push: 0 },
+    centre: length * 0.4,
+    make(GFX) {
+      const car = make(GFX, { scale: 1 / SCALE });
+      const group = new GFX.Group();
+      group.add(car.group);
+      car.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+      return {
+        group, car,
+        update(dt, st) {
+          // The vehicle's group is the vehicle's own (it moves it as it drives): put it where the ball says.
+          const h = car.heading, c = this.centreTiles;
+          car.group.position.set(st.x - Math.sin(h) * c, st.y - (st.radius ?? radius), st.z - Math.cos(h) * c);
+          car.group.rotation.y = h;
+        },
+        centreTiles: length * 0.4 / SCALE,
+      };
+    },
+  };
+}
+
+PLAYERS.car = vehicle('Electric car', 'A compact electric hatchback: quick, tight in the turns. W/S drive, A/D steer, Space the handbrake.',
+  (GFX, o) => createElectricCar(GFX, { ...o, paint: '#2c5fc8' }), { length: 4.14, width: 2.07, view: 0.9, top: 38 / SCALE });
+PLAYERS.bus = vehicle('Coach bus', 'The electric coach bus, 10.6 m long. W/S drive, A/D steer, Space the handbrake.',
+  (GFX, o) => createElectricBus(GFX, o), { length: 10.61, width: 3.0, view: 1.5, top: 22 / SCALE });
+PLAYERS.freighter = vehicle('Freighter', 'The box truck: heavy, slow to turn. W/S drive, A/D steer, Space the handbrake.',
+  (GFX, o) => createFreighter(GFX, o), { length: 10.61, width: 3.0, view: 1.5, top: 22 / SCALE });
 
 /** The players in the order the menu lists them: [{ id, label, blurb }]. */
 export const PLAYER_LIST = Object.entries(PLAYERS).map(([id, p]) => ({ id, label: p.label, blurb: p.blurb }));

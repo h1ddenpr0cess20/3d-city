@@ -129,14 +129,17 @@ function vehicle(label, blurb, make, { length, width, view, top }) {
     make(GFX) {
       const car = make(GFX, { scale: 1 / SCALE });
       const group = new GFX.Group();
+      let ride = null;
       group.add(car.group);
       car.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
       return {
         group, car,
         update(dt, st) {
           // The vehicle's group is the vehicle's own (it moves it as it drives): put it where the ball says.
-          const h = car.heading, c = this.centreTiles;
-          car.group.position.set(st.x - Math.sin(h) * c, st.y - (st.radius ?? radius), st.z - Math.cos(h) * c);
+          const h = car.heading, c = this.centreTiles, y = st.y - (st.radius ?? radius);
+          // Its height follows the ground softly (a bump is not a jump), but is not left behind by a real drop or a teleport.
+          ride = ride === null || Math.abs(y - ride) > 1.5 ? y : ride + (y - ride) * Math.min(1, dt * 14);
+          car.group.position.set(st.x - Math.sin(h) * c, ride, st.z - Math.cos(h) * c);
           car.group.rotation.y = h;
         },
         centreTiles: length * 0.4 / SCALE,

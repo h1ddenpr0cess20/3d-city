@@ -77,7 +77,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     scene.add(group);
     const world = cityWorld(World, built.solid, bounds, built.trunks, built.reach);
     worlds.add(world);
-    Object.assign(t, { state: 'built', group, world, ground: built.ground, names: built.names, lamps: built.lamps ?? [], drive: built.drive ?? [] });
+    Object.assign(t, { state: 'built', group, world, ground: built.ground, names: built.names, lamps: built.lamps ?? [], drive: built.drive ?? [], lots: built.lots ?? [] });
     const b = backdrops.get(key);
     if (b) b.visible = false;
     metro.onTile?.(key, t);

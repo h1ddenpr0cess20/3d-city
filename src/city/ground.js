@@ -145,6 +145,11 @@ export const driveRoads = (roads) => roads
   .filter((r) => r.subtype === 'road' && !r.ctx && r.line?.length > 1 && !WALKS.has(r.class) && r.class !== 'fill' && r.subclass !== 'crosswalk' && !tunnelled(r))
   .map((r) => ({ line: r.line, width: widthOf(r) }));
 
+/** The surface parking lots, as rings of [x, z]: open ground that is driven on like a road (drive.js). */
+export const driveLots = (infrastructure) => infrastructure
+  .filter((p) => p.rings?.[0]?.length > 2 && p.subtype === 'transit' && p.class === 'parking' && !p.ctx)
+  .map((p) => p.rings[0]);
+
 /** An enclosed walkway held up over the street: a floor, two walls and a roof of grey metal along `line`, seven metres up. For looking at, not for rolling on. */
 function tube(builder, terrain, line) {
   const pts = sampleLine(line, 4), side = sideways(pts);

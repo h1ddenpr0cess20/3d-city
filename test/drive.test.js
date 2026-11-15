@@ -61,3 +61,15 @@ test('a bent street keeps the ball on its bend', () => {
   const fix = drive.keep(60, 60, 0);
   assert.ok(Math.hypot(fix.x - 50, fix.z - 50) <= 4 + 1e-9, 'at the end of the street');
 });
+
+test('a parking lot is driven on like a road', () => {
+  const d = createDrive();
+  d.add('a', [{ line: [[0, 0], [100, 0]], width: 8 }], [[[0, 10], [40, 10], [40, 50], [0, 50]]]);
+  assert.equal(d.keep(20, 30, 1), null, 'inside the lot');
+  assert.equal(d.keep(50, 0, 1), null, 'on the road');
+  const f = d.keep(60, 30, 1);                 // outside both: put back at the nearest edge (the lot's right side, x = 40)
+  assert.ok(f && Math.abs(f.x - 39) < 1e-6 && Math.abs(f.z - 30) < 1e-6, JSON.stringify(f));
+  assert.ok(d.inside(20, 30) && !d.inside(60, 30));
+  d.remove('a');
+  assert.equal(d.keep(20, 30, 1), null);
+});

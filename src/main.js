@@ -33,7 +33,7 @@ import { nightTick, setNight } from './city/night.js';
 import { createDrive } from './drive.js';
 import { PLAYERS, PLAYER_LIST } from './players.js';
 import { loadAddresses, search as searchAddresses } from './addresses.js';
-import { driveRoads } from './city/ground.js';
+import { driveRoads, driveLots } from './city/ground.js';
 
 const STEP = 1 / 120;
 const params = new URLSearchParams(location.search);
@@ -151,7 +151,7 @@ placeBall(ball, ...start);
 
 // Drive mode (V): the player is kept on the roads (drive.js). The roads of downtown, and of each tile as it is built.
 const drive = createDrive();
-drive.add('core', driveRoads(roads));
+drive.add('core', driveRoads(roads), driveLots(infrastructure));
 const metresOf = () => [ball.x * SCALE + city.bounds.x0, ball.z * SCALE + city.bounds.z0];
 /** Puts the player on the nearest road, if there is one near. */
 function snapToRoad() {
@@ -252,8 +252,11 @@ function setPlayer(id) {
   playerId = id;
   if (def.vehicle) {
     // It sets off the way the camera looks, and keeps to the roads (V turns that off).
-    avatar.car.reset({ heading: stage.view.yaw + Math.PI });
     hud.setDrive?.(true);
+    let heading = stage.view.yaw + Math.PI;
+    const way = drive.along(...metresOf());
+    if (way) { const a = Math.atan2(way[0], way[1]); heading = Math.cos(a - heading) >= 0 ? a : a + Math.PI; }
+    avatar.car.reset({ heading });
   }
   try { localStorage.setItem('grand-rapids.player', id); } catch { /* a private window: not kept */ }
   hud.setPlayer(id);
@@ -448,7 +451,7 @@ chooseLods(group, stage.target.x, stage.target.z);
 if (metro) {
   // A tile built under a ball that was waiting for it: the ball is put back on its ground.
   metro.onTile = (key, tile) => {
-    drive.add(key, tile.drive ?? []);
+    drive.add(key, tile.drive ?? [], tile.lots ?? []);
     if (hud.drive) snapToRoad();
     const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;
     if (!metro.built(bx, bz)) return;
@@ -528,10 +531,22 @@ stage.run((dt) => {
       // by something loses its speed to it, as the ball does.
       const car = avatar.car, k = still ? { x: 0, y: 0 } : input.stick();
       const fwd = (ball.vx * Math.sin(car.heading) + ball.vz * Math.cos(car.heading)) * SCALE;
-      const held = Math.abs(car.speed) > 2 && fwd * Math.sign(car.speed) < Math.abs(car.speed) * boostK * 0.4;
+      const held = Math.abs(car.speed) > 2 && fwd * Math.sign(car.speed) < Math.abs(car.speed) * boostK * 0.12;
+      // On the roads it helps to keep along them: let go of the wheel and it straightens to the road's line, which also
+      // slides it off a kerb it has run at instead of stopping against it.
+      let steer = -Math.max(-1, Math.min(1, k.x));
+      if (hud.drive && !k.x && Math.abs(car.speed) > 1) {
+        const [wx, wz] = metresOf(), way = drive.along(wx, wz);
+        if (way) {
+          const sgn = Math.sign(car.speed);
+          let a = Math.atan2(way[0], way[1]);
+          const h = car.heading, off = ((a - h + Math.PI * 1.5) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;  // -90..90: the nearer sense
+          steer = Math.max(-1, Math.min(1, off * 2.5)) * sgn;
+        }
+      }
       // Shift or Space is the boost: more shove from the engine and a higher top speed (eased in and out).
       boostK += ((boosting ? 1.7 : 1) - boostK) * Math.min(1, dt * 1.5);
-      car.update(dt, { throttle: Math.max(0, k.y) * (boosting ? 2.2 : 1), brake: Math.max(0, -k.y), steer: -Math.max(-1, Math.min(1, k.x)), handbrake: held });
+      car.update(dt, { throttle: Math.max(0, k.y) * (boosting ? 2.2 : 1), brake: Math.max(0, -k.y), steer, handbrake: held });
       // The camera comes round behind it (not while it is being turned by hand).
       if (Math.abs(car.speed) > 1.5 && !look.turn) {
         const want = car.heading + (car.speed > 0 ? Math.PI : 0), a = stage.view.aim;
@@ -543,6 +558,8 @@ stage.run((dt) => {
       accumulator -= STEP;
       vyBefore = ball.vy;
       if (def.vehicle) {
+        // A car rides over the bumps: nothing it drives over launches it (the ground pushes back up, but not past it).
+        if (ball.grounded && ball.vy > 0) ball.vy = 0;
         if (ball.grounded) {
           const v = avatar.car.speed * boostK / SCALE, h = avatar.car.heading;
           ball.vx = Math.sin(h) * v; ball.vz = Math.cos(h) * v;

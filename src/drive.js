@@ -90,6 +90,12 @@ export function createDrive({ slack = 0.25 } = {}) {
     return { x: best.px + out[0] * at, z: best.pz + out[1] * at, nx: out[0], nz: out[1] };
   }
 
+  /** Whether (x, z) is within some corridor, `margin` metres further in (0: anywhere on a road's width). */
+  function inside(x, z, margin = 0) {
+    for (const seg of cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []) if (probe(seg, x, z, margin).room >= 0) return true;
+    return false;
+  }
+
   /** The nearest point on any road to (x, z) within `within` metres, or null: to put a player down on a road. */
   function nearest(x, z, within = 300) {
     const r = Math.ceil(within / CELL);
@@ -106,5 +112,5 @@ export function createDrive({ slack = 0.25 } = {}) {
     return best;
   }
 
-  return { add, remove, keep, nearest, get sources() { return sources.size; } };
+  return { add, remove, keep, inside, nearest, get sources() { return sources.size; } };
 }

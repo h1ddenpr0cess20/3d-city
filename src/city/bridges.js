@@ -139,15 +139,42 @@ export function profiles(roads, terrain, skip = new Set()) {
     const ground = pts.map(([x, z]) => terrain.heightAt(x, z));
     // Each span rides between its banks (where the land was before the river was cut), never under the ground.
     const base = ground.slice();
+    // The spans over water, from bank to bank: the deck there is held straight between the abutments, whatever the valley
+    // does under it (`limit`, below, brings a deck down only at road grade, and would hold it up over a river's far wall).
+    const span = new Uint8Array(n);
     for (const [a, b] of ranges) {
       if ((b - a) * total < 6) continue;
       let ia = 0, ib = n - 1;
       while (ia < n - 1 && s[ia] / sTotal < a) ia++;
       while (ib > 0 && s[ib] / sTotal > b) ib--;
       if (ib <= ia) continue;
+      // Over water: out to the top of each bank (where the ground stops climbing, within 70 m), not just to where the map's bridge begins.
+      let first = -1, last = -1;
+      for (let i = ia; i <= ib; i++) if (wet(pts[i][0], pts[i][1])) { if (first < 0) first = i; last = i; }
+      // (A highway's viaduct stands at its own clearance, and comes down at road grade: it is not a span between banks.)
+      if (first >= 0 && HIGHWAY.has(road.class)) first = -1;
+      if (first >= 0) {
+        const top = (from, step) => {
+          let i = from;
+          for (let k = 0; k < 14; k++) {
+            const j = i + step;
+            if (j < 0 || j >= n || ground[j] - ground[i] < 0.25) break;
+            i = j;
+          }
+          return i;
+        };
+        ia = Math.min(ia, top(first, -1));
+        ib = Math.max(ib, top(last, 1));
+      }
       const bank = (i) => Math.max(terrain.rawAt(pts[i][0], pts[i][1]), ground[i]) + 0.3;
       const ya = bank(ia), yb = bank(ib);
-      for (let i = ia; i <= ib; i++) base[i] = Math.max(ya + (yb - ya) * ((s[i] - s[ia]) / (s[ib] - s[ia] || 1)), ground[i] + 0.2);
+      const surface = terrain.waterLevel;
+      for (let i = ia; i <= ib; i++) {
+        base[i] = Math.max(ya + (yb - ya) * ((s[i] - s[ia]) / (s[ib] - s[ia] || 1)), ground[i] + 0.2);
+        // Clear of the water by a boat's height, where there is water under it.
+        if (first >= 0 && surface !== null && wet(pts[i][0], pts[i][1])) base[i] = Math.max(base[i], surface + 2.8);
+        if (first >= 0) span[i] = 1;
+      }
       // A highway's bridge is a viaduct: held its clearance over the land all along, coming down at road grade only toward an end that meets the streets.
       if (HIGHWAY.has(road.class)) {
         const down0 = grounded(road, 0), down1 = grounded(road, 1);
@@ -170,7 +197,7 @@ export function profiles(roads, terrain, skip = new Set()) {
       y[i] = h;
       if (wet(pts[i][0], pts[i][1])) open[i] = true;
     }
-    out.set(road, { pts, s, y, ground, open, over, total: sTotal });
+    out.set(road, { pts, s, y, ground, open, over, span, total: sTotal });
   }
   const deckOf = (road) => {
     let p = out.get(road);
@@ -239,8 +266,10 @@ export function profiles(roads, terrain, skip = new Set()) {
   const limit = (p, road) => {
     const walk = WALKS.has(road.class), grade = road.class === 'steps' ? 0.7 : 1 / 12, g = p.ground, s = p.s;
     const drop = (i, j) => (walk ? grade * Math.abs(s[j] - s[i]) : GRADE * 5);
-    for (let i = 1; i < p.y.length; i++) p.y[i] = Math.max(p.y[i], g[i] + (p.y[i - 1] - g[i - 1]) - drop(i - 1, i));
-    for (let i = p.y.length - 2; i >= 0; i--) p.y[i] = Math.max(p.y[i], g[i] + (p.y[i + 1] - g[i + 1]) - drop(i, i + 1));
+    // (Not along a span over water: there the deck is straight between the banks, the valley beneath it or not.)
+    const free = (i, j) => p.span && p.span[i] && p.span[j];
+    for (let i = 1; i < p.y.length; i++) if (!free(i - 1, i)) p.y[i] = Math.max(p.y[i], g[i] + (p.y[i - 1] - g[i - 1]) - drop(i - 1, i));
+    for (let i = p.y.length - 2; i >= 0; i--) if (!free(i, i + 1)) p.y[i] = Math.max(p.y[i], g[i] + (p.y[i + 1] - g[i + 1]) - drop(i, i + 1));
   };
   for (const [road, p] of out) limit(p, road);
   for (let round = 0; round < 40; round++) {

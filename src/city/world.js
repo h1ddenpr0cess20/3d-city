@@ -1,7 +1,6 @@
 import { Builder } from './builder.js';
 import { building, footOf } from './buildings.js';
 import { shopfronts, signs } from './storefronts.js';
-import { streetSigns } from './streetsigns.js';
 import { MARKET, downtownMarket } from './market.js';
 import { STATION, stationCanopy } from './transit.js';
 import { dress, drape, groundRoads, lay, skirt, widthOf } from './ground.js';
@@ -261,6 +260,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     const roofColor = b.id === STATION.terminal ? [96, 132, 70, 0.3] : data.roofs?.[b.id];
     building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor, front: inHeritageHill(x, z) || b.use === 'house' || FEATURED_HOUSES.has(b.name) ? front(b.rings[0]) : null }, i);
   });
+  if (boards.length) signs(builder, terrain, boards, tile?.key ?? 'core', (b) => footOf(terrain, b));
 
   // The places that are more than a footprint: Rosa Parks Circle, the art museum's porch, the planetarium, the Calder.
   if (!tile) {
@@ -274,11 +274,6 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   }
 
   const [x0, z0, x1, z1] = own;
-
-  // The street signs at the intersections and the interchanges, and the shops' boards (one atlas, the shops' slots first).
-  const signKey = tile?.key ?? 'core';
-  const streetEntries = streetSigns(builder, terrain, data.roads, data.buildings, boards.length, signKey, [x0, z0, x1, z1]);
-  if (boards.length) signs(builder, terrain, boards, signKey, (b) => footOf(terrain, b), boards.length + streetEntries.length);
 
   // The lamps along the streets.
   lamps(builder, terrain, data.roads, data.buildings, tile ? { bounds: [x0, z0, x1, z1], core: 0 } : {});
@@ -303,7 +298,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   }
 
   // What the tile's sign atlas is to say: each board's name, kind and slot.
-  const signed = [...boards.map(({ name, kind, slot, used }) => ({ name, kind, slot, used })), ...streetEntries];
+  const signed = boards.map(({ name, kind, slot, used }) => ({ name, kind, slot, used }));
   return { builder, terrain, bridges, bounds: { x0, x1, z0, z1 }, signs: signed };
 }
 

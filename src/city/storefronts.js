@@ -143,8 +143,8 @@ export function shopfronts(buildings, places, roads) {
 }
 
 /** The boards and their awnings into `builder`, the boards on material `sign:<key>` (the tile's atlas, `rows` slots high). */
-export function signs(builder, terrain, boards, key, footOf, total = boards.length) {
-  const rows = atlasRows(total);
+export function signs(builder, terrain, boards, key, footOf) {
+  const rows = atlasRows(boards.length);
   const W = SLOT.w * SLOT.cols, H = SLOT.h * rows;
   for (const s of boards) {
     const foot = footOf(s.b);
@@ -282,18 +282,6 @@ export function paintAtlas(boards) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   for (const s of boards) {
     const x = (s.slot % SLOT.cols) * SLOT.w, y = Math.floor(s.slot / SLOT.cols) * SLOT.h, w = Math.max(8, Math.floor(s.used * SLOT.w));
-    if (s.kind === 'street') {
-      // A standard street sign: white lettering on highway green, a white rule just inside the edge.
-      ctx.fillStyle = '#0b6e3c'; ctx.fillRect(x, y, w, SLOT.h);
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.strokeRect(x + 2, y + 2, w - 4, SLOT.h - 4);
-      ctx.font = 'bold 21px "Helvetica Neue", Helvetica, Arial, sans-serif';
-      ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const m = ctx.measureText(s.name).width, room = w - 14;
-      ctx.save(); ctx.translate(x + w / 2, y + SLOT.h / 2 + 1);
-      if (m > room) ctx.scale(room / m, 1);
-      ctx.fillText(s.name, 0, 0); ctx.restore();
-      continue;
-    }
     const styles = STYLES[s.kind] ?? STYLES.shop;
     const [bg, fg] = styles[Math.floor(unit(`${s.name}sign`) * styles.length) % styles.length];
     ctx.fillStyle = bg;

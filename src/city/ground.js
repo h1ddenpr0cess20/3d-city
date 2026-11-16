@@ -137,6 +137,19 @@ const valueOf = (rules) => (Array.isArray(rules) && rules.length ? rules[0].valu
 
 export const widthOf = (road) => valueOf(road.width) ?? WIDTH[road.class] ?? 5;
 
+/**
+ * The roads a vehicle may be on, for drive mode (src/drive.js): the streets laid on the ground and on bridges, with
+ * their widths. Not the pavements and paths, the neighbours' (`ctx`), or those under the ground.
+ */
+export const driveRoads = (roads) => roads
+  .filter((r) => r.subtype === 'road' && !r.ctx && r.line?.length > 1 && !WALKS.has(r.class) && r.class !== 'fill' && r.subclass !== 'crosswalk' && !tunnelled(r))
+  .map((r) => ({ line: r.line, width: widthOf(r) }));
+
+/** The surface parking lots, as rings of [x, z]: open ground that is driven on like a road (drive.js). */
+export const driveLots = (infrastructure) => infrastructure
+  .filter((p) => p.rings?.[0]?.length > 2 && p.subtype === 'transit' && p.class === 'parking' && !p.ctx)
+  .map((p) => p.rings[0]);
+
 /** An enclosed walkway held up over the street: a floor, two walls and a roof of grey metal along `line`, seven metres up. For looking at, not for rolling on. */
 function tube(builder, terrain, line) {
   const pts = sampleLine(line, 4), side = sideways(pts);
@@ -376,7 +389,7 @@ function fill(builder, bridges, laid) {
         let best = null;
         for (let gz = -1; gz <= 1; gz++) for (let gx = -1; gx <= 1; gx++) for (const q of grid.get(`${Math.floor(p[0] / CELLSIZE) + gx},${Math.floor(p[2] / CELLSIZE) + gz}`) ?? []) {
           const dx = q.x - p[0], dz = q.z - p[2], out = dx * ux + dz * uz, along = Math.abs(dx * uz - dz * ux);
-          if (out < 0.3 || out > 9 || along > 3 || Math.abs(q.y - p[1]) > 0.8) continue;
+          if (out < 0.3 || out > 9 || along > 3 || Math.abs(q.y - p[1]) > 1.6) continue;
           const half = Math.hypot(q.w.left[q.i][0] - q.w.right[q.i][0], q.w.left[q.i][2] - q.w.right[q.i][2]) / 2;
           const gap = out - half + 0.1;
           if (gap > 0.05 && (!best || gap < best.gap)) best = { gap, y: q.y };
@@ -387,11 +400,13 @@ function fill(builder, bridges, laid) {
         const a = reach[i], c = reach[i + 1];
         if (!a || !c) continue;
         const p = edge[i], q = edge[i + 1];
-        const pa = [p[0] + a.ux * a.gap, p[1], p[2] + a.uz * a.gap], qa = [q[0] + c.ux * c.gap, q[1], q[2] + c.uz * c.gap];
+        // Sloping from the road's edge up (or down) to the pavement's, which may stand a little off the road's own deck.
+        const pa = [p[0] + a.ux * a.gap, a.y, p[2] + a.uz * a.gap], qa = [q[0] + c.ux * c.gap, c.y, q[2] + c.uz * c.gap];
         // Wound to face up either side of the road.
         const [A, B, C, D] = flip ? [p, pa, qa, q] : [p, q, qa, pa];
         builder.quad('road:sidewalk', A, B, C, D, uvAt(A, 3), uvAt(B, 3), uvAt(C, 3), uvAt(D, 3), [0.92, 0.9, 0.86], [0, 1, 0]);
-        builder.collide(A, B, C); builder.collide(A, C, D);
+        // (Faced up whichever way the road runs: a face stops a ball only from the front, and these were wound down for one of the two sides.)
+        collideUp(builder, A, B, C); collideUp(builder, A, C, D);
         // Under it, the soffit, so the gap does not show the sky from below.
         builder.quad('surface:concrete', D, C, B, A, [0, 0], [1, 0], [1, 1], [0, 1], [0.58, 0.57, 0.55], [0, -1, 0]);
         // Known to the parapets: none along the road's edge here, nor along the pavement's.
@@ -399,6 +414,12 @@ function fill(builder, bridges, laid) {
       }
     }
   }
+}
+
+/** A collision triangle (a, b, c) wound to face up, whatever order it was given in. */
+function collideUp(builder, a, b, c) {
+  const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+  if (ny >= 0) builder.collide(a, b, c); else builder.collide(a, c, b);
 }
 
 /**
@@ -731,8 +752,20 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
           }
         }
         if (bridges.joined) {
-          const [ax, az, ay] = past(i), [bx, bz, by] = past(i + 1), mx = (ax + bx) / 2, mz = (az + bz) / 2;
-          if (bridges.joined(ax, az, ay, bridge.road) || bridges.joined(bx, bz, by, bridge.road) || bridges.joined(mx, mz, (ay + by) / 2, bridge.road)) {
+          // Five points along the stretch, a little way out (and a little further), at a looser height: a ramp's mouth is
+          // narrower than a stretch of the edge, and meets it at a slope.
+          const [ax, az, ay] = past(i), [bx, bz, by] = past(i + 1);
+          let meets = false;
+          for (let t = 0; t <= 1 && !meets; t += 0.25) {
+            const px = ax + (bx - ax) * t, pz = az + (bz - az) * t, py = ay + (by - ay) * t;
+            meets = bridges.joined(px, pz, py, bridge.road, 3);
+            if (!meets) {
+              const ex = edge[i][0] + (edge[i + 1][0] - edge[i][0]) * t, ez = edge[i][2] + (edge[i + 1][2] - edge[i][2]) * t;
+              const ox = ex - (other[i][0] + (other[i + 1][0] - other[i][0]) * t), oz = ez - (other[i][2] + (other[i + 1][2] - other[i][2]) * t), ol = Math.hypot(ox, oz) || 1;
+              meets = bridges.joined(ex + ox / ol * 2.2, ez + oz / ol * 2.2, py, bridge.road, 3);
+            }
+          }
+          if (meets) {
             if (!lower) skirt(builder, concrete, seg, [girder, girder], { tile: 3, color: pale, flip, kind: 'girder' });
             crossed[flip ? 1 : 0].add(i);
             continue;
@@ -742,7 +775,9 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
           if (!lower) skirt(builder, concrete, seg, [girder, girder], { tile: 3, color: pale, flip, kind: 'girder' });
           // A footbridge's rail: drawn as a thin steel band where it is not the Blue Bridge's truss, and unseen to the ball.
           if (!blue || i < blue[0] || i > blue[1]) skirt(builder, 'prop:steel', seg, -1.05, { tile: 3, color: [0.22, 0.24, 0.26], flip });
+          // (A face stops a ball only from the front: faced both ways, the rail holds it from the deck as from the water.)
           skirt(builder, concrete, seg, -2.4, { flip, collide: true, draw: false, kind: 'footrail' });
+          skirt(builder, concrete, seg, -2.4, { flip: !flip, collide: true, draw: false });
           continue;
         }
         if (flush) {

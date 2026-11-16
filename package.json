@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "earcut": "^3.2.4",
-    "madness-engine": "github:h1ddenpr0cess20/madness-engine#claude/gracious-albattani-42nvl1",
+    "madness-engine": "github:h1ddenpr0cess20/madness-engine#main",
     "vite": "^7.3.8"
   }
 }

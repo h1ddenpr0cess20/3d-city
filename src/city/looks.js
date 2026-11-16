@@ -105,6 +105,18 @@ export const LOOKS = {
 };
 
 /** The middle of downtown (metres), and how far round it the buildings are dressed as the real ones are, not as a generic town. */
+/**
+ * What kind of building this is, in the words the styles below read: the `use` scripts/uses.py wrote (the map's class,
+ * the businesses in it, the assessors' parcel, the land use, its shape), else Overture's class, else nothing.
+ */
+const USE_KIND = {
+  house: 'house', townhouse: 'terrace', apartments: 'apartments', office: 'office', shop: 'retail', restaurant: 'retail', bar: 'retail',
+  hotel: 'hotel', church: 'church', school: 'school', university: 'university', hospital: 'hospital', civic: 'civic',
+  industrial: 'industrial', warehouse: 'warehouse', garage: 'garage', parking: 'parking', shed: 'shed', stadium: 'civic',
+  station: 'transportation', mixed: 'commercial',
+};
+export const kindOf = (b) => USE_KIND[b.use] ?? (b.class || b.subtype);
+
 export const CORE = { centre: [-330, -190], radius: 720 };
 
 /** The palettes the core's brick comes in: mostly red and brown, some buff and cream. */
@@ -118,7 +130,7 @@ const GLASSES = ['glass-dark', 'glass-blue', 'glass-dark', 'glass-teal', 'glass-
  */
 export function coreLook(b, h, key) {
   const r = unit(`${key}core`), s = unit(`${key}shade`);
-  const cls = b.class || b.subtype;
+  const cls = kindOf(b);
   if (['parking', 'garage', 'garages', 'carport', 'industrial', 'warehouse', 'house', 'detached', 'shed'].includes(cls)) return null;
   if (h < 6) return null;
   const brick = BRICKS[Math.floor(s * BRICKS.length) % BRICKS.length];

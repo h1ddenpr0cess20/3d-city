@@ -1,8 +1,9 @@
 import { storefrontLook } from './storefronts.js';
 import { areaOf, boundingRectangle, inside, open, triangulate, unit } from './geometry.js';
 import { linear } from './builder.js';
-import { CORE, LOOKS, coreLook } from './looks.js';
+import { CORE, LOOKS, coreLook, kindOf } from './looks.js';
 import { heritageHouse, isHeritageHouse } from './heritage.js';
+import { isTypicalHouse, pickKind, typicalHouse } from './houses.js';
 
 /**
  * Buildings out of footprints: walls that run up from the ground in whole
@@ -61,20 +62,71 @@ export function heightOf(b) {
   if (b.height) return b.height;
   if (b.floors) return b.floors * 3.6;
   const area = areaOf(b.rings[0]);
-  const byClass = { house: 7, detached: 7, residential: 8, apartments: 14, dormitory: 14, garage: 3.2, garages: 3.2, parking: 9, shed: 3, garage_: 3, retail: 6, commercial: 9, office: 18, industrial: 8, warehouse: 8, hospital: 16, university: 14, school: 9, church: 10, hotel: 24, civic: 12, roof: 3, outbuilding: 3, service: 6 };
-  if (byClass[b.class]) return byClass[b.class];
+  const byClass = { house: 7, detached: 7, residential: 8, apartments: 14, dormitory: 14, garage: 3.2, garages: 3.2, parking: 9, shed: 3, garage_: 3, retail: 6, commercial: 9, office: 18, industrial: 8, warehouse: 8, hospital: 16, university: 14, school: 9, church: 10, hotel: 24, civic: 12, roof: 3, outbuilding: 3, service: 6, terrace: 9, transportation: 6, retail: 6 };
+  if (byClass[kindOf(b)]) return byClass[kindOf(b)];
   if (area < 60) return 3.5;
   if (area < 250) return 7;
   if (area < 700) return 10;
   return 14;
 }
 
+/**
+ * How each kind of building looks, from its `use` (scripts/uses.py): a house in clapboard under a hip roof, flats in
+ * brick, a shop with a shop front, a bar in dark paint, a church in sandstone under shingles, a school in buff brick,
+ * a hospital in white precast over a glass lobby, a warehouse in grey block, a factory in corrugated steel, and so on.
+ * Null where `use` says nothing the looks below do not (they then go by height and form).
+ */
+export function styleByUse(use, h, area, r) {
+  switch (use) {
+    case 'house':
+      if (h > 11) return { wall: 'brick', roof: 'flat' };
+      if (r < 0.14) return { plain: 'clapboard', roof: 'hip' };
+      return area < 330 ? { wall: 'house', roof: 'hip' } : { wall: 'brick', roof: 'flat' };
+    case 'townhouse': return { wall: 'brick', tint: r < 0.5 ? '#cf9474' : '#bf8a70', roof: 'flat' };
+    case 'apartments':
+      if (h >= 13) return { wall: r < 0.5 ? 'precast' : 'terracotta', roof: 'flat', cornice: { h: 0.5, d: 0.25, tint: '#bdb8b0' } };
+      return { wall: 'brick', tint: r < 0.4 ? '#b09484' : r < 0.7 ? '#dcc9b0' : '#cf9474', roof: 'flat' };
+    case 'shop':
+      return h < 6 ? { wall: 'shop', roof: 'flat' } : { base: 'shop', wall: 'brick', roof: 'flat' };
+    case 'restaurant':
+      return h < 6 ? { wall: 'shop', tint: '#f2c8b0', roof: 'flat' } : { base: { wall: 'shop', h: 4.4, tint: '#f2c8b0' }, wall: 'brick', roof: 'flat' };
+    case 'bar':
+      return h < 6 ? { wall: 'shop', tint: '#7a6a62', roof: 'flat' } : { base: { wall: 'shop', h: 4.4, tint: '#7a6a62' }, wall: 'brick', roof: 'flat' };
+    case 'mixed':
+      return { base: 'shop', wall: h >= 13 ? 'office' : 'brick', roof: 'flat' };
+    case 'office':
+      return h >= 13 ? { wall: r < 0.4 ? 'precast' : r < 0.7 ? 'curtain' : 'office', roof: 'flat' } : { wall: 'office', roof: 'flat' };
+    case 'hotel':
+      return h >= 13 ? { wall: 'glass-bronze', tint: '#ffffff', roof: 'flat' } : { wall: 'limestone', roof: 'flat', cornice: { h: 0.8, d: 0.4, tint: '#e8e0d0' } };
+    case 'church':
+      return { wall: 'sandstone', tint: '#d4c8bc', roof: area < 1200 ? 'hip' : 'flat', cornice: { h: 0.7, d: 0.35, tint: '#cfc6b4' } };
+    case 'school':
+      return { wall: 'brick', tint: '#e6c8a6', roof: 'flat', cornice: { h: 0.6, d: 0.3, tint: '#d8d0c0' } };
+    case 'university':
+      return { wall: 'limestone', roof: 'flat', cornice: { h: 0.8, d: 0.4, tint: '#e8e0d0' } };
+    case 'hospital':
+      return { wall: 'precast', tint: '#ffffff', base: { wall: 'glass-blue', h: 4 }, roof: 'flat' };
+    case 'civic':
+      return { wall: 'limestone', roof: 'flat', cornice: { h: 0.9, d: 0.5, tint: '#e8e0d0' } };
+    case 'industrial': return { plain: 'corrugated', tint: '#a8b4c0', roof: 'flat' };
+    case 'warehouse': return { plain: 'block', tint: '#b4b0a8', roof: 'flat' };
+    case 'garage': return { plain: 'block', roof: area < 140 ? 'hip' : 'flat' };
+    case 'shed': return { plain: 'clapboard', roof: area < 140 ? 'hip' : 'flat' };
+    case 'parking': return { wall: 'garage', roof: 'flat' };
+    case 'stadium': return { wall: 'concrete', roof: 'flat' };
+    case 'station': return { wall: 'precast', roof: 'flat' };
+    default: return null;
+  }
+}
+
 /** How the walls of a building look: a facade, or a plain wall; the roof's kind. */
 export function styleOf(b, h, area) {
-  const cls = b.class || b.subtype;
+  const cls = kindOf(b);
   if (DECKS.has(cls) && h >= 6) return { wall: 'garage', roof: 'flat' };
   const r = unit(`${b.id ?? b.name ?? area}style`);
   if (h >= 38) return { wall: r < 0.6 ? 'curtain' : 'precast', roof: 'flat' };
+  const by = b.use && styleByUse(b.use, h, area, r);
+  if (by) return by;
   if (HOMEY.has(cls) && h <= 11 && area < 330) return { wall: 'house', roof: 'hip' };
   if (HOMEY.has(cls) && h <= 11) return { wall: 'brick', roof: 'flat' };
   if (OFFICEY.has(cls) && h >= 13) return { wall: r < 0.4 ? 'precast' : r < 0.65 ? 'curtain' : r < 0.75 ? 'terracotta' : 'office', roof: 'flat' };
@@ -87,6 +139,9 @@ export function styleOf(b, h, area) {
   if (h >= 7) return { wall: 'brick', roof: 'flat' };
   return { plain: 'stucco', roof: area < 200 ? 'hip' : 'flat' };
 }
+
+/** Landmarks built as a house of Heritage Hill's kind (heritage.js): a Queen Anne with a round tower, painted sage. */
+const FEATURED = { 'Jenison Museum': { style: 'queen', tower: true, brick: false, paint: '#a8b494' } };
 
 const pick = (list, seed) => linear(list[Math.floor(unit(seed) * list.length) % list.length]);
 
@@ -113,6 +168,11 @@ export function building(builder, terrain, b, index) {
   if (!named && (b.class === 'roof' || b.class === 'carport') && !b.measured?.parts) { canopy(builder, b.rings, foot, Math.max(4.4, Math.min(h, 7)), seed); return; }
   // Heritage Hill's houses are built in the district's own styles.
   if (!named && isHeritageHouse(b, h, area)) { heritageHouse(builder, b, h, foot, b.front, seed); return; }
+  // Buildings that are one of Heritage Hill's kind of house wherever they stand: the Jenison Museum, an old house with a turret.
+  const featured = FEATURED[b.name];
+  if (featured && b.rings.length === 1) { heritageHouse(builder, b, h, foot, b.front, seed, featured); return; }
+  // The houses of the region: ranch, cape, bungalow, gabled cottage, gambrel, two-storey traditional (houses.js).
+  if (!named && isTypicalHouse(b, h, area)) { typicalHouse(builder, b, h, foot, b.front, seed, pickKind(h, area, seed)); return; }
   let style = styleOf(b, h, area);
   // The important buildings look as their photographs say; the rest of downtown as its kind of building does there.
   const [cx, cz] = outer[0];
@@ -166,7 +226,7 @@ function raise(builder, polygon, { bottom, top, base, style, seed, h, hipRect = 
 
   const wallBands = [];
   const tintOf = (kind, t, salt) => (t ? linear(t) : pick((FACADE[kind] ?? PLAIN[kind]).tints, seed + salt));
-  const upper = style.wall ? { kind: style.wall, tint: tintOf(style.wall, style.tint, '') } : { kind: style.plain ?? 'stucco', plain: true, tint: tintOf(style.plain ?? 'stucco', null, '') };
+  const upper = style.wall ? { kind: style.wall, tint: tintOf(style.wall, style.tint, '') } : { kind: style.plain ?? 'stucco', plain: true, tint: tintOf(style.plain ?? 'stucco', style.tint, '') };
   // The lowest storeys: shop fronts, a stone base or a glass lobby, where the building reaches the ground.
   const ground = style.base === 'shop' ? { wall: 'shop', h: FACADE.shop.storey } : style.base;
   if (ground && base) {

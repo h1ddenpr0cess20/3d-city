@@ -8,6 +8,7 @@
 import { BASE } from './config.js';
 import { buildCity } from './world.js';
 import { Builder } from './builder.js';
+import { driveRoads, driveLots } from './ground.js';
 
 /** What every tile shares: the grid, the ground's heights, the river's surface, the ocean's level, downtown's hole. */
 export function metroShared({ index, elevation, waterLevel, coreLevel, hole }) {
@@ -50,6 +51,9 @@ export function buildTile(data, i, j, shared) {
     trees: [...(city.builder.fullTrees ?? new Map())], names,
     signs: city.signs,
     lamps: city.builder.lamps ?? [],
+    // Its streets, for keeping a player on the roads (drive mode).
+    drive: driveRoads(data.roads),
+    lots: driveLots(data.infrastructure),
     // The ground's heights, for putting the ball down and pointing the camera.
     ground: { box, x0: city.terrain.x0, z0: city.terrain.z0, cell: city.terrain.cell, nx: city.terrain.nx, nz: city.terrain.nz, h: city.terrain.h },
   };

@@ -100,6 +100,9 @@ function openness(data, terrain, step = 4) {
 }
 
 /** For a footprint, the way to the street nearest its middle, as a unit [dx, dz]: the way a house faces. */
+/** Buildings built as a house whatever their use says (buildings.js `FEATURED`): they too face their street. */
+const FEATURED_HOUSES = new Set(['Jenison Museum']);
+
 function streetward(roads) {
   const CELLSIZE = 40, grid = new Map();
   for (const r of roads) {
@@ -255,7 +258,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     const [x, z] = b.rings[0][0];
     // (The station's terminal: its roof is planted.)
     const roofColor = b.id === STATION.terminal ? [96, 132, 70, 0.3] : data.roofs?.[b.id];
-    building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor, front: inHeritageHill(x, z) ? front(b.rings[0]) : null }, i);
+    building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor, front: inHeritageHill(x, z) || b.use === 'house' || FEATURED_HOUSES.has(b.name) ? front(b.rings[0]) : null }, i);
   });
   if (boards.length) signs(builder, terrain, boards, tile?.key ?? 'core', (b) => footOf(terrain, b));
 

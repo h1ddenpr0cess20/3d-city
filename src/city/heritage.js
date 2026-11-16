@@ -1,5 +1,6 @@
 import { linear } from './builder.js';
 import { areaOf, boundingRectangle, unit } from './geometry.js';
+import { kindOf } from './looks.js';
 
 /**
  * Heritage Hill: the hill east of downtown (Lafayette to Union, Michigan Street south), one of the largest urban
@@ -29,7 +30,7 @@ const STYLES = ['queen', 'queen', 'queen', 'italianate', 'colonial', 'foursquare
 export function isHeritageHouse(b, h, area) {
   const [x, z] = b.rings[0][0];
   if (!inHeritageHill(x, z) || b.rings.length > 1) return false;
-  const cls = b.class || b.subtype;
+  const cls = kindOf(b);
   if (cls && !['house', 'detached', 'residential', 'semidetached_house', 'apartments'].includes(cls)) return false;
   if (area < 55 || area > 700 || h > 18) return false;
   const r = boundingRectangle(b.rings[0]);
@@ -37,7 +38,7 @@ export function isHeritageHouse(b, h, area) {
 }
 
 /** A convex polygon `pts`, fanned into triangles, each turned to face `out`; texture coordinates from `uv(p)`. */
-function face(builder, material, pts, color, out, uv) {
+export function face(builder, material, pts, color, out, uv) {
   for (let i = 1; i + 1 < pts.length; i++) {
     const a = pts[0], b = pts[i], c = pts[i + 1];
     const n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
@@ -47,7 +48,7 @@ function face(builder, material, pts, color, out, uv) {
 }
 
 /** A sloping roof plane (convex, any number of corners), shingled along its eave and up its slope. */
-function roof(builder, material, pts, color, tile = 1.6) {
+export function roof(builder, material, pts, color, tile = 1.6) {
   const [a, b, c] = pts;
   let n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
   const l = Math.hypot(...n) || 1;
@@ -66,7 +67,7 @@ function roof(builder, material, pts, color, tile = 1.6) {
  * Builds one of Heritage Hill's houses on footprint `b` (its height `h`), standing at `foot`, its front toward `front`
  * ([dx, dz], the way to its street).
  */
-export function heritageHouse(builder, b, h, foot, front, seed) {
+export function heritageHouse(builder, b, h, foot, front, seed, opts = {}) {
   const r = boundingRectangle(b.rings[0]);
   const area = areaOf(b.rings[0]);
   // The house's own frame: `f` toward the street, `s` along the front; W across the front, D deep.
@@ -79,9 +80,9 @@ export function heritageHouse(builder, b, h, foot, front, seed) {
   const D = alongA ? r.w : r.d, W = alongA ? r.d : r.w;
   const at = (u, v, y) => [r.x + s[0] * u + f[0] * v, y, r.z + s[1] * u + f[1] * v];
 
-  const style = STYLES[Math.floor(unit(`${seed}hs`) * STYLES.length) % STYLES.length];
-  const brick = style === 'italianate' ? unit(`${seed}br`) < 0.6 : unit(`${seed}br`) < 0.15;
-  const paint = linear((brick ? BRICK : PAINT)[Math.floor(unit(`${seed}pc`) * (brick ? BRICK : PAINT).length) % (brick ? BRICK : PAINT).length]);
+  const style = opts.style ?? STYLES[Math.floor(unit(`${seed}hs`) * STYLES.length) % STYLES.length];
+  const brick = opts.brick ?? (style === 'italianate' ? unit(`${seed}br`) < 0.6 : unit(`${seed}br`) < 0.15);
+  const paint = linear(opts.paint ?? (brick ? BRICK : PAINT)[Math.floor(unit(`${seed}pc`) * (brick ? BRICK : PAINT).length) % (brick ? BRICK : PAINT).length]);
   const trim = linear(unit(`${seed}tr`) < 0.7 ? '#f4f0e6' : '#4a3a30');
   const [roofMat, roofTint] = ROOFS[Math.floor(unit(`${seed}rf`) * ROOFS.length) % ROOFS.length];
   const roofColor = linear(roofTint);
@@ -191,7 +192,7 @@ export function heritageHouse(builder, b, h, foot, front, seed) {
             roof(builder, roofMat, [R(side * ow, cg + 0.3, eave), R(side * ow, 0, eave + crossRise), R(side * hw * 0.3, 0, eave + crossRise), R(side * hw * 0.3, cg + 0.3, eave)], roofColor);
       roof(builder, roofMat, [R(side * ow, -cg - 0.3, eave), R(side * ow, 0, eave + crossRise), R(side * hw * 0.3, 0, eave + crossRise), R(side * hw * 0.3, -cg - 0.3, eave)], roofColor);
       gableEnd(builder, at, side * hw, -cg, cg, eave, crossRise, paint, side, s, f, 'side');
-      if (unit(`${seed}tw`) < 0.6 && W > 7) tower(builder, at(-side * (hw - 0.4), hd - 0.4, 0), base, eave, Math.min(2, W * 0.16), paint, roofMat, roofColor, foot);
+      if ((opts.tower ?? unit(`${seed}tw`) < 0.6) && W > 7) tower(builder, at(-side * (hw - 0.4), hd - 0.4, 0), base, eave, Math.min(2, W * 0.16), paint, roofMat, roofColor, foot);
     }
   }
 
@@ -231,7 +232,7 @@ export function heritageHouse(builder, b, h, foot, front, seed) {
 }
 
 /** The triangle of wall under a gable's end: at `at0` along the axis named `axis`, from `a` to `b` across it, `rise` high. */
-function gableEnd(builder, at, at0, a, b, eave, rise, color, sign, s, f, axis) {
+export function gableEnd(builder, at, at0, a, b, eave, rise, color, sign, s, f, axis) {
   const P = (t, y) => (axis === 'u' ? at(t, at0, y) : at(at0, t, y));
   const pts = axis === 'side' ? [at(at0, a, eave), at(at0, b, eave), at(at0, 0, eave + rise)] : [P(a, eave), P(b, eave), P((a + b) / 2, eave + rise)];
   const out = axis === 'u' ? [f[0] * sign, 0, f[1] * sign] : [s[0] * sign, 0, s[1] * sign];
@@ -241,7 +242,7 @@ function gableEnd(builder, at, at0, a, b, eave, rise, color, sign, s, f, axis) {
 }
 
 /** A dormer in a roof's slope: a little gabled (or hipped) window box, its face toward `f`. */
-function dormer(builder, at, u, v, y, w, rise, color, trim, roofMat, roofColor, f, s, hipped) {
+export function dormer(builder, at, u, v, y, w, rise, color, trim, roofMat, roofColor, f, s, hipped) {
   const h = Math.min(1.8, rise * 0.55), d = 1.8;
   const front = [at(u - w / 2, v, y), at(u + w / 2, v, y), at(u + w / 2, v, y + h), at(u - w / 2, v, y + h)];
   face(builder, 'wall:facade:house', front, color, [f[0], 0, f[1]], (p) => [Math.hypot(p[0] - front[0][0], p[2] - front[0][2]) / w, (p[1] - y) / h * 0.6 + 0.2]);
@@ -259,7 +260,7 @@ function dormer(builder, at, u, v, y, w, rise, color, trim, roofMat, roofColor, 
 }
 
 /** A round-cornered Queen Anne tower: eight sided, a storey above the eaves, with a tall conical cap. */
-function tower(builder, c, base, eave, r, color, roofMat, roofColor, foot) {
+export function tower(builder, c, base, eave, r, color, roofMat, roofColor, foot) {
   const sides = 8, top = eave + 2.6, cap = top + r * 2.6;
   for (let i = 0; i < sides; i++) {
     const a0 = (i / sides) * Math.PI * 2, a1 = ((i + 1) / sides) * Math.PI * 2;
@@ -275,7 +276,7 @@ function tower(builder, c, base, eave, r, color, roofMat, roofColor, foot) {
 }
 
 /** A porch post: a slim square column, from the deck to the porch roof. */
-function post(builder, p, y0, y1, color) {
+export function post(builder, p, y0, y1, color) {
   const k = 0.1, c = [[-k, -k], [k, -k], [k, k], [-k, k]];
   for (let i = 0; i < 4; i++) {
     const [ax, az] = c[i], [bx, bz] = c[(i + 1) % 4];

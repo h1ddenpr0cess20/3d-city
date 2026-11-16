@@ -11,7 +11,13 @@ npm test           # the geometry, and the whole city builds
 
 Arrows / WASD (or hold the mouse or a finger) roll the ball; Shift or Space (the ⚡ button on a phone, the right trigger on a pad) goes faster; Q and E turn the view; the wheel zooms; R goes back to the start.
 
-T opens the places to go to (the neighborhoods, the venues, the towns round Grand Rapids); N opens the map of the whole area, where a click goes there. The minimap in the corner turns with the camera, and the corner below shows the street and the neighborhood the ball is in, and how fast it is going.
+T opens the places to go to (the landmarks, the neighborhoods, the venues, the towns round Grand Rapids); N opens the map of the whole area, where a click goes there (shift-click sets a waypoint).
+
+- **G** goes to an address: type `11 Monroe Ave NW`, `929 Wealthy St SE, Grand Rapids`, or just a street (every address of Kent and Ottawa counties inside the map: `public/data/addresses.json`, from `python3 scripts/addresses.py`), and you are put on the street in front of it.
+- The **⚑** beside any place, landmark or address sets a waypoint: a beacon of gold light over it that shows across the city, a diamond on the minimap and the map, and an arrow at the bottom with its name and the distance. Reaching it clears it.
+- **H** chooses who you are: the glass marble, the granite rock, a man or the white resin robot (on foot: W A S D walk, Shift runs), or one of the engine's electric vehicles: the car, the coach bus or the freighter (W gas, S brake and reverse, A D steer, Shift or Space the boost; they keep to the roads, V lifts that, and the camera comes round behind them).
+- **V** drives: you are kept on the roads (`src/drive.js`: a ball that would leave every street's width is put on the nearest kerb and slides along it), and what goes up in the air comes down at once; top speeds are lower.
+- **B** flies: a free camera over the city, W A S D to go, **X** up and **Z** down (or the ▲▼ on the screen), Shift for speed; B again lands you where you are. The minimap in the corner turns with the camera, and the corner below shows the street and the neighborhood the ball is in, and how fast it is going.
 
 See `docs/next.md` for what is planned and how to pick it up.
 
@@ -25,6 +31,7 @@ See `docs/next.md` for what is planned and how to pick it up.
 | Buildings (footprints, heights), streets, pavements, crossings, water, parks, car parks, bridges | [Overture Maps](https://overturemaps.org) (built from OpenStreetMap, Microsoft and Google footprints) | ODbL / CDLA |
 | Building heights and roof levels | USGS 3DEP airborne lidar (Kent County, 2016), read from AWS (`usgs-lidar-public`) | public domain |
 | Ground heights | SRTM 30 m, from the AWS Terrain Tiles | public domain |
+| What each building is (`use`), and every street address | Kent County's "Kent County Parcels" and Ottawa County's ParcelsPublic (property class, address), the City of Grand Rapids' parcels (dwellings), Overture places | public records, as the counties publish them |
 
 `python3 scripts/lidar.py` then measures every building from the lidar: Overture's heights come from OpenStreetMap tags and downtown's towers mostly have none, so the roof is taken as the 90th percentile of the surface points inside each footprint against the ground round it (it agrees with the Amway Grand's tagged 97 m to within two metres, and finds the towers OSM never tagged). Buildings whose roofs step (a tower on a podium) are split into their levels and each is extruded separately. `pip install "laspy[lazrs]" numpy shapely pyproj`.
 

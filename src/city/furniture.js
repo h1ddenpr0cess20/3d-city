@@ -2,7 +2,8 @@ import { Mesher } from 'madness-engine/mesher';
 import { buildingIndex } from './geometry.js';
 import { blockedBy } from './trees.js';
 import { WALKS } from './bridges.js';
-import { sampleLine, sideways, widthOf } from './ground.js';
+import { driveRoads, sampleLine, sideways, widthOf } from './ground.js';
+import { createDrive } from '../drive.js';
 
 /**
  * What stands in the streets. The ornamental lamp: a black cast-iron post on a flared base, a curved arm and a
@@ -34,6 +35,10 @@ export function lamps(builder, terrain, roads, buildings, { centre = [-316, -163
   const within = buildingIndex(buildings);
   // Not on a pavement or a path: a post there stops the ball (and a walker).
   const onWalk = blockedBy(roads.filter((r) => r.subtype === 'road' && WALKS.has(r.class)), null);
+  // Every street's width (a lamp for one street stands in another's at a junction, beside a service lane, on a ramp):
+  // not on any of them, whatever street it was set for. Roads on bridges and in tunnels are not on the ground.
+  const corridors = createDrive({ slack: 0 });
+  corridors.add('roads', driveRoads(roads.filter((r) => !bridged(r)).map((r) => ({ ...r, ctx: false }))));
   let n = 0, side = 1;
   for (const road of roads) {
     const every = SPACING[road.class];
@@ -48,14 +53,20 @@ export function lamps(builder, terrain, roads, buildings, { centre = [-316, -163
       if (run < next) continue;
       next += every;
       side = -side;
-      const [nx, nz] = normals[i];
-      // At the back of the pavement, or failing that at the kerb, wherever the pavement is not.
-      let x = 0, z = 0, found = false;
-      for (const at of [set, widthOf(road) / 2 + 0.5, set + 2.4]) {
-        x = pts[i][0] + nx * at * side; z = pts[i][1] + nz * side * at;
-        if (!onWalk(x, z)) { found = true; break; }
+      // At the back of the pavement, or failing that at the kerb, wherever the pavement is not, and off every road: at
+      // this point of the street, or a few metres along it either way.
+      let x = 0, z = 0, nx = 0, nz = 0, found = false;
+      for (const dk of [0, 2, -2, 4, -4, 7, -7]) {
+        const k = i + dk;
+        if (k < 1 || k >= pts.length) continue;
+        [nx, nz] = normals[k];
+        for (const at of [set, widthOf(road) / 2 + 0.5, set + 2.4]) {
+          x = pts[k][0] + nx * at * side; z = pts[k][1] + nz * side * at;
+          if (!onWalk(x, z) && !corridors.inside(x, z, -0.5) && !within(x, z, 1.5) && x >= bounds[0] && z >= bounds[1] && x <= bounds[2] && z <= bounds[3]) { found = true; break; }
+        }
+        if (found) break;
       }
-      if (!found || x < bounds[0] || z < bounds[1] || x > bounds[2] || z > bounds[3] || within(x, z, 1.5)) continue;
+      if (!found) continue;
       if (!main && Math.hypot(x - centre[0], z - centre[1]) > core) continue;
       // The arm reaches back over the road.
       const yaw = Math.atan2(nz * side, -nx * side);

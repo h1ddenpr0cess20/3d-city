@@ -52,12 +52,28 @@ export function sideways(pts) {
  * bridges.js), held at the heights that gives it wherever it is raised over the ground. Returns the strip's
  * edges as [[x, y, z]] left and right, and for each point whether it is raised, for what goes along them.
  */
-export function ribbon(builder, terrain, material, line, width, { lift = 0.08, deckLift = 0, tile = 6, color = [1, 1, 1], deck = null, collide = false, step = 5, snug = 0.45 } = {}) {
+export function ribbon(builder, terrain, material, line, width, { lift = 0.08, deckLift = 0, tile = 6, color = [1, 1, 1], deck = null, collide = false, step = 5, snug = 0.45, ends = null } = {}) {
   // Off a bridge, a strip follows the ground closely: points every `step` metres, lifted at most `snug` more on a slope
   // so it does not sink into the ground between them (the closer the points, the less it needs).
   const pts = deck ? deck.pts : sampleLine(line, step);
   if (pts.length < 2) return null;
   const side = sideways(pts);
+  // Where the road carries straight on as the map's next road (`ends`: that road's heading, as this one runs, at the
+  // start and at the end), its end is cut on the bisector of the two, mitred, so the corners of the two strips meet
+  // and no wedge of ground shows between them, nor one laps over the other.
+  if (ends) {
+    for (const [i, j, v] of [[0, 1, ends[0]], [pts.length - 1, pts.length - 2, ends[1]]]) {
+      if (!v) continue;
+      let ux = i ? pts[i][0] - pts[j][0] : pts[j][0] - pts[i][0], uz = i ? pts[i][1] - pts[j][1] : pts[j][1] - pts[i][1];
+      const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+      let tx = ux + v[0], tz = uz + v[1];
+      const tl = Math.hypot(tx, tz);
+      if (tl < 1e-6) continue;
+      tx /= tl; tz /= tl;
+      const k = 1 / Math.max(0.6, tx * ux + tz * uz);
+      side[i] = [-tz * k, tx * k];
+    }
+  }
   const left = [], right = [], raised = [];
   pts.forEach((p, i) => {
     const [nx, nz] = side[i], h = width / 2;
@@ -239,6 +255,49 @@ export const paved = (road) => {
   });
 };
 
+/**
+ * The through joints: where one driven road ends and the map's next begins, heading on (within about 45 degrees),
+ * through a junction or not. Each road's [start, end] gets the other's heading there as this one runs, or null.
+ */
+function throughJoints(roads, sky) {
+  const key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
+  const nodes = new Map();
+  for (const r of roads) {
+    if (r.subtype !== 'road' || r.ctx || r.line.length < 2 || WALKS.has(r.class) || sky.has(r) || tunnelled(r) || r.subclass === 'crosswalk') continue;
+    const n = r.line.length;
+    for (const end of [0, 1]) {
+      const p = r.line[end ? n - 1 : 0], q = r.line[end ? n - 2 : 1];
+      const dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1;
+      const k = key(p[0], p[1]);
+      if (!nodes.has(k)) nodes.set(k, []);
+      nodes.get(k).push({ r, end, away: [dx / l, dz / l] });
+    }
+  }
+  const out = new Map();
+  for (const list of nodes.values()) {
+    if (list.length < 2) continue;
+    // The pairs that head on through the joint (A's way in is B's way out), the straightest first; each road end in one pair.
+    const pairs = [];
+    for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
+      const along = -(list[a].away[0] * list[b].away[0] + list[a].away[1] * list[b].away[1]);
+      if (along >= 0.7) pairs.push([along, list[a], list[b]]);
+    }
+    pairs.sort((p, q) => q[0] - p[0]);
+    const used = new Set();
+    for (const [, A, B] of pairs) {
+    if (used.has(A) || used.has(B)) continue;
+    used.add(A); used.add(B);
+    for (const [me, other] of [[A, B], [B, A]]) {
+      // The other road's heading, in this road's direction of running: out of the joint if this one ends there, into it if this one starts there.
+      const v = me.end ? other.away : [-other.away[0], -other.away[1]];
+      if (!out.has(me.r)) out.set(me.r, [null, null]);
+      out.get(me.r)[me.end] = v;
+    }
+    }
+  }
+  return out;
+}
+
 /** A builder that keeps nothing: for working out where a strip would lie without drawing it. */
 const GHOST = { quad() {}, tri() {}, collide() {} };
 
@@ -250,6 +309,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   const bridges = [];
   const paint = [];
   const laid = surfaces();
+  const miters = throughJoints(roads, sky);
   for (const road of [...roads].sort((a, b) => order(a) - order(b))) {
     const line = road.line;
     probes.road = road;
@@ -311,8 +371,8 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     const minor = (brick && !through(road)) || road.class === 'service' || road.class === 'unknown';
     const lift = brick && through(road) ? 0.25 : minor ? 0.19 : 0.22;
     const edges = brick
-      ? ribbon(builder, terrain, 'ground:pavers', line, width, { lift, tile: 1.6, color: [0.86, 0.66, 0.6], deck, collide: true, step: 3, snug: 0.08 })
-      : ribbon(builder, terrain, asphalt, line, width, { lift, tile: 2, color: tone, deck, collide: true, step: wide ? 2.5 : 3, snug: wide ? 0.15 : 0.08 });
+      ? ribbon(builder, terrain, 'ground:pavers', line, width, { lift, tile: 1.6, color: [0.86, 0.66, 0.6], deck, collide: true, step: 3, snug: 0.08, ends: miters.get(road) })
+      : ribbon(builder, terrain, asphalt, line, width, { lift, tile: 2, color: tone, deck, collide: true, step: wide ? 2.5 : 3, snug: wide ? 0.15 : 0.08, ends: miters.get(road) });
     laid.add(road, edges);
     if (probes.strips && edges) probes.strips.push({ road, ...edges, width, deck });
     if (deck && edges?.raised.some(Boolean)) bridges.push({ ...edges, deck, width, road });

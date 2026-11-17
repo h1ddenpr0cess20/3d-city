@@ -377,6 +377,38 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   };
   const overRiver = (r) => terrain.waterLevel !== null && rangesOf(r).some(([a, b]) => { const [x, z] = pointAt(r.line, (a + b) / 2); return terrain.heightAt(x, z) < terrain.waterLevel; });
   data = { ...data, roads: data.roads.map((r) => ((r.class === 'footway' || r.class === 'path') && !r.width && (RIVERWALK.test(r.name ?? '') || (r.class === 'path' && overRiver(r))) ? { ...r, width: [{ value: 3.5 }] } : r)) };
+  // A footbridge over the river whose end meets nothing (the map stops the Gillett Bridge at the water's edge, its deck
+  // high over the walk beneath) goes on the way it was going, up the bank until it is about to meet a building or
+  // 25 m on, so it comes down onto the ground there instead of stopping in the air. Its bridged stretches, as fractions
+  // of its length, are kept where they were.
+  {
+    const ends = [];
+    for (const r of data.roads) if (r.line.length > 1) ends.push(r.line[0], r.line.at(-1));
+    const met = (p, self) => ends.some((q) => q !== self && Math.hypot(q[0] - p[0], q[1] - p[1]) < 6);
+    const near = (x, z) => data.buildings.some((b) => { const o = b.rings?.[0]; return o && Math.abs(o[0][0] - x) < 400 && Math.abs(o[0][1] - z) < 400 && inside(b.rings, x, z); });
+    const lengthOf = (line) => { let L = 0; for (let i = 1; i < line.length; i++) L += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]); return L; };
+    data = { ...data, roads: data.roads.map((r) => {
+      if (r.class !== 'path' || !overRiver(r)) return r;
+      let line = r.line.slice();
+      const L0 = lengthOf(line);
+      let head = 0;
+      for (const atEnd of [false, true]) {
+        const p = atEnd ? line.at(-1) : line[0], q = atEnd ? line.at(-2) : line[1];
+        if (met(p, atEnd ? r.line.at(-1) : r.line[0])) continue;
+        const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, ux = (p[0] - q[0]) / l, uz = (p[1] - q[1]) / l;
+        let d = 0;
+        while (d < 25 && !near(p[0] + ux * (d + 2.5), p[1] + uz * (d + 2.5))) d += 1;
+        if (d < 2) continue;
+        const e = [p[0] + ux * d, p[1] + uz * d];
+        if (atEnd) line.push(e); else { line.unshift(e); head = d; }
+      }
+      const L1 = lengthOf(line);
+      if (L1 === L0) return r;
+      const map = (f) => (head + f * L0) / L1;
+      const remap = (rules) => (Array.isArray(rules) ? rules.map((x) => (x.between ? { ...x, between: x.between.map(map) } : x)) : rules);
+      return { ...r, line, flags: remap(r.flags), level: remap(r.level), surface: remap(r.surface) };
+    }) };
+  }
   const sky = skywalks(data.roads, buildingIndex(data.buildings));
   const bridges = lay(builder, terrain, data.roads, { sky });
   if (terrain.waterLevel !== null) riverwalkWall(builder, terrain, data.roads.filter((r) => RIVERWALK.test(r.name ?? '')));

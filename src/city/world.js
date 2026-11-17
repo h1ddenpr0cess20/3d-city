@@ -264,6 +264,8 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // Rosa Parks Circle stands on level ground, and so do the stadium and the amphitheater.
   if (!tile) {
     terrain.level(ROSA_PARKS.centre[0], ROSA_PARKS.centre[1], 32, 14);
+    // The low grass hill in the park, between the circle and the corner where Monroe Avenue meets Monroe Center.
+    terrain.mound(-303, -128, 14, 1.6);
     levelVenues(terrain);
     // What the map had where they now stand (car parks, the city's yard and its sheds, the yard's lanes) is gone.
     const gone = (r) => r.rings && onVenue(r.rings);
@@ -371,6 +373,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   const designs = new Designs({ ground: (x, y) => terrain.heightAt(x, -y), streetDir: towardStreet(data.roads), creative: Boolean(tile), lazy: new Map() });
   builder.designs = { cells: designs.lazy, make: (entries) => designs.detail(entries), range: 'hi', one: true, shells: designs.shells };
   const placesAt = placeIndex(data.places ?? []);
+  const boarded = new Set(boards.map((s) => s.b));
   data.buildings.forEach((b, i) => {
     if (b.id === STAGE_ID) return;
     if (b.name === MARKET) { downtownMarket(builder, terrain, b, data.lidar?.[b.id], i); return; }
@@ -379,7 +382,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     if (!outer || outer.length < 3) return;
     if (!b.id) b = { ...b, id: `${tile?.key ?? 'core'}_${i}` };
     const [names, near] = placesAt(outer);
-    designs.build(builder, { ...b, measured: data.lidar?.[b.id] }, names, near);
+    designs.build(builder, { ...b, measured: data.lidar?.[b.id], boarded: boarded.has(data.buildings[i]), greenRoof: b.id === STATION.terminal }, names, near);
   });
   if (boards.length) signs(builder, terrain, boards, tile?.key ?? 'core', (b) => footOf(terrain, b));
 

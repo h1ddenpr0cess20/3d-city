@@ -35,12 +35,19 @@ export class Mesh {
     this.at = at;
     this.coarse = coarse;
     this.solid = solid;
+    // Faces already drawn, by their corners (welded to 2 mm, in any order): as Rivertown's GLB writer did, a face
+    // drawn again (the underside of a roof given as the top reversed, after the top was turned to face up) is left
+    // out, or the two flicker.
+    this.seen = new Set();
   }
 
   /** A polygon of [x, y, z] points; wound to face `facing` if given. */
   poly(pts, material, facing = null, uv = null) {
     const m = pts.length;
     if (m < 3) return;
+    const id = pts.map((p) => `${Math.round(p[0] * 500)},${Math.round(p[1] * 500)},${Math.round(p[2] * 500)}`).sort().join('|');
+    if (this.seen.has(id)) return;
+    this.seen.add(id);
     let nx = 0, ny = 0, nz = 0;
     let [x2, y2, z2] = pts[m - 1];
     for (const [x1, y1, z1] of pts) {

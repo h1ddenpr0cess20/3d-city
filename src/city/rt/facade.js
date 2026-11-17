@@ -82,20 +82,21 @@ export function window(M, e, u0, u1, z0, z1, st, wall = null) {
   opening(M, e, u0, u1, z0, z1, wx0, wx1, wy0, wy1, d, wall, st.glass);
   const frame = st.frame;
   if (frame && !M.coarse) {
-    const f = 0.06, k = d - 0.03;
+    // Halfway into the opening: well in front of the glass (3 cm flickered against it from afar).
+    const f = 0.06, k = d / 2;
     plate(M, e, (wx0 + wx1) / 2, wy0, k, ww, f, frame);
     plate(M, e, (wx0 + wx1) / 2, wy1 - f, k, ww, f, frame);
     plate(M, e, wx0 + f / 2, wy0, k, f, wy1 - wy0, frame);
     plate(M, e, wx1 - f / 2, wy0, k, f, wy1 - wy0, frame);
     const nm = st.mullions ?? 0;
-    for (let i = 0; i < nm; i++) plate(M, e, wx0 + (ww * (i + 1)) / (nm + 1), wy0, k - 0.005, 0.05, wy1 - wy0, frame);
-    if (st.transom) plate(M, e, (wx0 + wx1) / 2, wy0 + (wy1 - wy0) * 0.68, k - 0.005, ww, 0.05, frame);
-    if ((st.sash ?? true) && ww < 1.6 && !st.mullions) plate(M, e, (wx0 + wx1) / 2, wy0 + (wy1 - wy0) * 0.5, k - 0.005, ww, 0.05, frame);
+    for (let i = 0; i < nm; i++) plate(M, e, wx0 + (ww * (i + 1)) / (nm + 1), wy0, k - 0.02, 0.05, wy1 - wy0, frame);
+    if (st.transom) plate(M, e, (wx0 + wx1) / 2, wy0 + (wy1 - wy0) * 0.68, k - 0.04, ww, 0.05, frame);
+    if ((st.sash ?? true) && ww < 1.6 && !st.mullions) plate(M, e, (wx0 + wx1) / 2, wy0 + (wy1 - wy0) * 0.5, k - 0.04, ww, 0.05, frame);
   }
   if (st.sill) bar(M, e, (wx0 + wx1) / 2, wy0 - 0.08, -0.06, ww + 0.16, 0.12, 0.08, st.lintel || 'M_Limestone', { ends: false });
   if (st.lintel) {
     bar(M, e, (wx0 + wx1) / 2, wy1, -0.02, ww + 0.24, 0.06, 0.22, st.lintel, { top: false, bottom: true, ends: false });
-    if (st.keystone) plate(M, e, (wx0 + wx1) / 2, wy1, -0.05, 0.22, 0.3, st.lintel);
+    if (st.keystone) plate(M, e, (wx0 + wx1) / 2, wy1, -0.08, 0.22, 0.3, st.lintel);
   }
 }
 
@@ -139,27 +140,27 @@ export function storefront(M, e, xs, z0, z1, st, signMat, doorEvery = 3, awning 
     const wx0 = u0 + 0.18, wx1 = u1 - 0.18;
     const wy0 = z0 + (door ? 0.02 : 0.5), wy1 = band0 - 0.1;
     opening(M, e, u0, u1, z0, z1, wx0, wx1, wy0, wy1, 0.35, base, 'M_StoreGlass', 'M_Fascia');
-    const k = 0.33, mid = (wx0 + wx1) / 2;
+    const k = 0.25, mid = (wx0 + wx1) / 2; // 10 cm in front of the glass (2 cm flickered)
     plate(M, e, mid, wy1 - 0.08, k, wx1 - wx0, 0.08, 'M_Fascia');
     plate(M, e, mid, wy0, k, wx1 - wx0, 0.08, 'M_Fascia');
     plate(M, e, wx0 + 0.04, wy0, k, 0.08, wy1 - wy0, 'M_Fascia');
     plate(M, e, wx1 - 0.04, wy0, k, 0.08, wy1 - wy0, 'M_Fascia');
-    plate(M, e, mid, wy0 + (wy1 - wy0) * 0.78, k - 0.005, wx1 - wx0, 0.06, 'M_Fascia');
+    plate(M, e, mid, wy0 + (wy1 - wy0) * 0.78, k - 0.02, wx1 - wx0, 0.06, 'M_Fascia');
     if (door) {
       const dw = Math.min(1.0, (wx1 - wx0) / 2);
-      plate(M, e, mid - dw / 2, wy0, k - 0.01, 0.07, 2.3, 'M_Fascia');
-      plate(M, e, mid + dw / 2, wy0, k - 0.01, 0.07, 2.3, 'M_Fascia');
-      plate(M, e, mid, wy0 + 2.3, k - 0.01, dw, 0.07, 'M_Fascia');
-      plate(M, e, mid + dw * 0.35, wy0 + 1.0, k - 0.02, 0.03, 0.4, 'M_Mullion_Silver');
+      plate(M, e, mid - dw / 2, wy0, k - 0.04, 0.07, 2.3, 'M_Fascia');
+      plate(M, e, mid + dw / 2, wy0, k - 0.04, 0.07, 2.3, 'M_Fascia');
+      plate(M, e, mid, wy0 + 2.3, k - 0.04, dw, 0.07, 'M_Fascia');
+      plate(M, e, mid + dw * 0.35, wy0 + 1.0, k - 0.06, 0.03, 0.4, 'M_Mullion_Silver');
     } else {
-      plate(M, e, mid, wy0 + (wy1 - wy0) * 0.45, k - 0.005, 0.05, (wy1 - wy0) * 0.33, 'M_Fascia');
+      plate(M, e, mid, wy0 + (wy1 - wy0) * 0.45, k - 0.02, 0.05, (wy1 - wy0) * 0.33, 'M_Fascia');
     }
   }
   plain(M, e, 0, xs[0], z0, z1, base);
   plain(M, e, xs.at(-1), e.L, z0, z1, base);
   // The sign band: a panel proud of the wall, across the shop front.
   const u0 = xs[0] + 0.1, u1 = xs.at(-1) - 0.1;
-  bar(M, e, (u0 + u1) / 2, band0 + 0.1, -0.12, u1 - u0, 0.24, 0.75, signMat);
+  if (signMat) bar(M, e, (u0 + u1) / 2, band0 + 0.1, -0.12, u1 - u0, 0.24, 0.75, signMat); // (the wall behind it is the openings')
   if (awning && !M.coarse) {
     // A fabric awning over the windows, sloping out and down.
     const top = band0 - 0.05, out = 1.4;
@@ -184,8 +185,9 @@ export function curtainWall(M, e, z0, z1, floors, st) {
   if (M.coarse) return;
   const n = Math.max(1, Math.round(e.L / st.bay));
   for (let i = 0; i <= n; i++) {
-    const u = Math.min(e.L - 0.05, Math.max(0.05, (e.L * i) / n));
-    const deep = i % 4 === 0;
+    const deep = i % 4 === 0, half = (deep ? 0.12 : 0.07) / 2 + 0.01;
+    // Kept on its own wall: at a corner it stood into the next wall's glass.
+    const u = Math.min(e.L - half, Math.max(half, (e.L * i) / n));
     bar(M, e, u, z0, deep ? -0.25 : -0.12, deep ? 0.12 : 0.07, deep ? 0.5 : 0.24, z1 - z0, st.mullion, { top: false });
   }
 }

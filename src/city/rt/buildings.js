@@ -31,6 +31,9 @@ const FUEL_WORDS = ['gas station', 'fuel', 'speedway', 'marathon', 'shell', 'bp'
 const NOT_FUEL = ['t-mobile', 'boost mobile', 'gaslight', 'gas light'];
 const FAST_WORDS = ['burger', 'mcdonald', 'wendy', 'taco', 'subway', 'pizza', 'kfc', 'arby', 'popeyes', 'culver', 'dairy', 'sonic', 'chick', 'hardee', 'jimmy john', 'qdoba', 'chipotle', 'panera', 'coffee', 'starbucks', 'dunkin', 'tim horton'];
 
+/** Buildings built as one of Heritage Hill's kind of house wherever they stand (3d-city's FEATURED). */
+const FEATURED = { 'Jenison Museum': { style: 'queen', paint: 'a8b494' } };
+
 const DEFAULT_H = {
   house: 7.0, townhouse: 9.0, garage: 3.4, shed: 3.0, shop: 5.5, restaurant: 5.0, bar: 5.0, apartments: 12.0, mixed: 12.0,
   office: 14.0, hotel: 20.0, church: 13.0, school: 9.0, university: 14.0, hospital: 18.0, civic: 12.0, industrial: 9.0,
@@ -326,8 +329,11 @@ export class Designs {
     let look = LOOKS[b.id] ?? (b.name ? LOOKS[b.name] : null) ?? null;
     const h = look?.height ? +look.height : heightOf(b);
     let kind = look ? 'landmark' : archetype(b, h, area, names);
+    // Built as a house whatever its use says: the Jenison Museum, an old house with a turret.
+    const featured = FEATURED[b.name];
+    if (featured) { kind = 'heritage'; look = null; }
     const c0 = centroid(ring);
-    if (!this.creative && !look) {
+    if (!this.creative && !look && !featured) {
       if (['house', 'townhouse', 'apartments'].includes(kind) && inHeritageHill(...c0) && area >= 55 && area <= 700 && h <= 18) kind = 'heritage';
       else if (CORE_KINDS.includes(kind) && Math.hypot(c0[0] - CORE[0], c0[1] - CORE[1]) < CORE[2]) {
         // Downtown, the buildings the table does not name look as 3d-city dressed them.
@@ -343,13 +349,18 @@ export class Designs {
     const key = b.id;
     const ctx = { b, ring, area, h, gz, top, key, names, near, look, r: unit(key + 'a'), s: unit(key + 'b'), q: unit(key + 'c'), w: unit(key + 'd') };
     ctx.front = this.frontEdge(ring);
+    ctx.featured = featured;
     const parts = look?.height ? null : b.measured?.parts;
     if (parts && parts.length > 1 && TIERED.includes(kind)) {
       // A tower on a podium, a stepped roof: the lidar's levels, each its own piece, as 3d-city builds them.
+      // Each level in a little further than the one under it (0.25 m a level), so no two levels' walls lie in one
+      // plane where their outlines are the same: they flickered against each other and the parapets below.
+      const order = [...parts].sort((a, b) => a[0] - b[0]);
       for (const [lo, hi, pieces] of parts) for (const piece of pieces) {
         let [pr, pa] = ringCcw(piece[0]);
         if (pr.length < 3 || pa < 4) continue;
-        if (lo > 0.5) { pr = inset(pr, 0.25); pa = ringArea(pr); } // in a little, so its walls do not flicker against the parapet below
+        const level = order.findIndex((p) => p[0] === lo);
+        if (lo > 0.5 && level > 0) { pr = inset(pr, 0.25 * level); pa = ringArea(pr); if (pa < 4) continue; }
         const pc = { ...ctx, ring: pr, area: pa, gz: gz + lo, top: gz + hi, h: hi - lo, front: this.frontEdge(pr) };
         if (lo > 0.5) pc.upper = true;
         this[`b_${kind}`](M, pc);
@@ -398,7 +409,8 @@ export class Designs {
     if (st.belt) { const [mat, s] = st.belt; F.ringSlab(M, ring, (0.1 * s) / 0.3, gz + gh - s, gz + gh, mat); }
     if (st.cornice) { const [mat, s] = st.cornice; F.cornice(M, ring, wallTop, mat, s); }
     const cap = st.cornice ? st.cornice[0] : st.cap ?? 'M_Concrete';
-    const inner = F.parapetAndRoof(M, ring, top, par, st.wall || st.spandrel, st.roof ?? 'M_Roof_Membrane', cap);
+    // (A planted roof where there is one: Rapid Central Station's terminal.)
+    const inner = F.parapetAndRoof(M, ring, top, par, st.wall || st.spandrel, c.b.greenRoof ? 'M_Roof_Green' : st.roof ?? 'M_Roof_Membrane', cap);
     if (rooftop) this.rooftop(M, c, inner, top, st);
     return top;
   }
@@ -412,7 +424,8 @@ export class Designs {
     const g = st.ground ?? 'same';
     const gx = F.bays(e.L, st.ground_bay ?? (g === 'storefront' || g === 'lobby' ? 4.2 : st.bay), margin);
     if ((g === 'storefront' || g === 'lobby') && gx) {
-      const sm = g === 'storefront' ? st.sign : st.sign || 'M_Fascia';
+      // A shop with its own named board on the wall (3d-city's signs) has no blank sign band over it.
+      const sm = c.b.boarded ? null : g === 'storefront' ? st.sign : st.sign || 'M_Fascia';
       F.storefront(M, e, gx, gz, gz + gh, st, sm, g === 'storefront' ? 3 : front ? 2 : gx.length - 1, g === 'storefront' && e.L > 5 ? st.awning : null);
     } else if (g === 'parking' && gx) {
       for (let i = 0; i < gx.length - 1; i++) F.opening(M, e, gx[i], gx[i + 1], gz, gz + gh, gx[i] + 0.3, gx[i + 1] - 0.3, gz + (front && i === 0 ? 0 : 1.0), gz + gh - 0.4, 3.0, wall, 'M_Interior', 'M_Concrete');
@@ -481,7 +494,7 @@ export class Designs {
     F.bar(M, e, u, z, -1.38, w, 0.04, 1.05, 'M_Mullion');
     F.bar(M, e, u - w / 2 + 0.02, z, -0.7, 0.04, 1.4, 1.05, 'M_Mullion');
     F.bar(M, e, u + w / 2 - 0.02, z, -0.7, 0.04, 1.4, 1.05, 'M_Mullion');
-    F.bar(M, e, u, z + 0.05, -1.36, w - 0.1, 0.02, 0.9, 'M_Glass_Silver');
+    F.bar(M, e, u, z + 0.05, -1.36, w - 0.2, 0.02, 0.9, 'M_Glass_Silver');
   }
 
   rooftop(M, c, inner, top, st) {
@@ -650,10 +663,12 @@ export class Designs {
     if (c.area > 1200 && c.h > 14) {
       const inner = offsetRing(c.ring, -3), [cx, cy] = centroid(inner);
       if (inside(inner, cx, cy) && edgeDistance(inner, cx, cy) > 10) {
+        // The pad, its yellow ring, the dark disc in it and the H, each a few centimetres over the last: no two
+        // surfaces at one height (they flickered).
         M.box([cx, cy, top], [18, 18, 0.8], 'M_Concrete_Dark');
-        for (const [dx, dy, sx, sy] of [[-2.2, 0, 0.8, 6], [2.2, 0, 0.8, 6], [0, 0, 3.6, 0.8]]) M.box([cx + dx, cy + dy, top + 0.8], [sx, sy, 0.02], 'M_Lane_White');
-        M.cylinder([cx, cy, top + 0.8], 7.5, 0.015, 'M_Lane_Yellow', 32);
-        M.cylinder([cx, cy, top + 0.8], 7.0, 0.02, 'M_Concrete_Dark', 32);
+        M.cylinder([cx, cy, top + 0.8], 7.5, 0.06, 'M_Lane_Yellow', 32);
+        M.cylinder([cx, cy, top + 0.8], 7.0, 0.12, 'M_Concrete_Dark', 32);
+        for (const [dx, dy, sx, sy] of [[-2.2, 0, 0.8, 6], [2.2, 0, 0.8, 6], [0, 0, 3.6, 0.8]]) M.box([cx + dx, cy + dy, top + 0.92], [sx, sy, 0.06], 'M_Lane_White');
       }
     }
   }
@@ -782,8 +797,8 @@ export class Designs {
 
   /** Heritage Hill: its houses in the district's own styles (Queen Anne, Italianate, Colonial Revival, Foursquare). */
   b_heritage(M, c) {
-    const style = pick(HERITAGE_STYLES, unit(c.key + 'herit'));
-    const paint = `M_Siding_${pick(HERITAGE_PAINT, c.r)}`;
+    const style = c.featured?.style ?? pick(HERITAGE_STYLES, unit(c.key + 'herit'));
+    const paint = `M_Siding_${c.featured?.paint ?? pick(HERITAGE_PAINT, c.r)}`;
     const o = { floors: c.h < 12 ? 2 : 3, fh: 3.3, found: 1.0, found_mat: 'M_Stone_Base', win: [0.36, 0.9, 1.9], bay: 2.9, chimney: true };
     if (style === 'queen') Object.assign(o, { wall: paint, pitch: 52, hip: false, porch: true, tower: true, overhang: 0.4 });
     else if (style === 'italianate') Object.assign(o, { wall: this.brick(c, 'herit'), brick: true, pitch: 22, hip: true, porch: c.w < 0.5, overhang: 0.95, brackets: true });
@@ -821,7 +836,7 @@ export class Designs {
           if (k !== doorBay) return false;
           const mid = (u0 + u1) / 2;
           F.opening(M, e, u0, u1, z0, z1, mid - 0.5, mid + 0.5, z0, z0 + 2.1, 0.15, wall, 'M_Door', trim);
-          F.plate(M, e, mid, z0 + 2.1, -0.02, 1.3, 0.18, trim);
+          F.plate(M, e, mid, z0 + 2.1, -0.06, 1.3, 0.18, trim);
           return true;
         };
         own.probe = (k) => k === doorBay;
@@ -831,7 +846,7 @@ export class Designs {
           for (let k = 0; k < xs.length - 1; k++) {
             if (k === doorBay) continue;
             const w = (xs[k + 1] - xs[k]) * 0.4, mid = (xs[k] + xs[k + 1]) / 2;
-            for (const sg of [-1, 1]) F.plate(M, e, mid + sg * (w / 2 + 0.25), z0 + 0.95, -0.03, 0.42, 1.45, 'M_Fascia');
+            for (const sg of [-1, 1]) F.plate(M, e, mid + sg * (w / 2 + 0.25), z0 + 0.95, -0.06, 0.42, 1.45, 'M_Fascia');
           }
         }
       }
@@ -884,7 +899,7 @@ export class Designs {
         const b = B * 0.45, zb = eave + (B - b) * tp;
         const p = [cx + u[0] * a + v[0] * b, cy + u[1] * a + v[1] * b];
         M.box([p[0], p[1], zb - 0.3], [1.8, 1.4, 1.6], wall, { yaw });
-        M.box([p[0] + v[0] * 0.71, p[1] + v[1] * 0.71, zb + 0.1], [0.8, 0.02, 1.0], 'M_Window', { yaw });
+        M.box([p[0] + v[0] * 0.74, p[1] + v[1] * 0.74, zb + 0.1], [0.8, 0.02, 1.0], 'M_Window', { yaw }); // 3 cm off the dormer's face
         M.box([p[0], p[1], zb + 1.3], [2.1, 1.7, 0.18], shingles, { yaw });
       }
     }
@@ -1017,13 +1032,7 @@ export class Designs {
       M.box([cx, cy, top], [A * 1.4, 4.0, 2.2], 'M_Glass_Dark', { yaw });
       M.box([cx, cy, top + 2.2], [A * 1.4 + 0.4, 4.6, 0.3], 'M_Metal_Panel_Dark', { yaw });
     }
-    if (c.q < 0.3 && c.area > 400) {
-      const p = [cx + u[0] * A * 0.6, cy + u[1] * A * 0.6];
-      if (inside(c.ring, ...p)) {
-        M.cylinder([p[0], p[1], top], 1.4, 18 + 10 * c.w, 'M_Brick_8e3b2c', 16);
-        M.cylinder([p[0], p[1], top + 18 + 10 * c.w], 1.6, 0.6, 'M_Concrete_Dark', 16);
-      }
-    }
+    // (No smokestacks: the map shows none.)
     this.rooftop(M, c, offsetRing(c.ring, -0.3), top, st);
   }
 

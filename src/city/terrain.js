@@ -145,6 +145,14 @@ export class Terrain {
     return y;
   }
 
+  /** Raises a low hill `height` metres high at (cx, cz), easing out to nothing `r` metres off: a park's mound. */
+  mound(cx, cz, r, height) {
+    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
+      const d = Math.hypot(this.x0 + i * this.cell - cx, this.z0 + j * this.cell - cz);
+      if (d < r) this.h[j * this.nx + i] += height * Math.cos((Math.PI * d) / (2 * r)) ** 2;
+    }
+  }
+
   /**
    * A point `lift` metres over the ground at (x, z), lifted a little more where the ground is steep: a strip
    * is flat between its points and the ground is not, so on a slope it would sink through between them.

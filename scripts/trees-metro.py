@@ -20,6 +20,7 @@ NAIP = 'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/Ima
 LON0, LAT0 = -85.668, 42.964
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110574
 R = 6378137.0
+TEXTURE = 7.0  # how rough (the spread of the brightness over 5 m) ground must be to be crowns
 PAD = 24  # metres of photograph past each edge, so a crown on the edge is seen whole
 merc = lambda lon, lat: (math.radians(lon) * R, math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)) * R)
 
@@ -42,13 +43,16 @@ def crowns(img, x0, z0, mpp, skip):
     lum = (r + g + b) / 3
     exg = (2 * g - r - b) / (r + g + b + 1)
     # A crown: green, and darker than a lawn (which is lit flat and bright); a shadowed crown is dark but still green.
-    leaf = (exg > 0.05) & (lum < 140) & ~skip
-    leaf = ndi.binary_opening(leaf, iterations=1)
+    # Crowns are rough (leaves and their shadows); a crop, a pasture or a lawn is smooth.
+    mean = ndi.uniform_filter(lum, 5)
+    tex = np.sqrt(np.maximum(ndi.uniform_filter(lum * lum, 5) - mean * mean, 0))
+    leaf = (exg > 0.05) & (lum < 140) & (ndi.uniform_filter(tex, 5) > TEXTURE) & ~skip
+    leaf = ndi.binary_opening(leaf, structure=np.ones((3, 3)), iterations=3)
     leaf = ndi.binary_closing(leaf, iterations=1)
     dist = ndi.distance_transform_edt(leaf)
     # Tops: the middles of the blobs; in a forest, one a crown's width apart, so it fills.
     smooth = ndi.gaussian_filter(dist, 1.4) + np.random.default_rng(3).random(dist.shape) * 1e-3
-    peaks = (smooth >= ndi.maximum_filter(smooth, size=7)) & (dist >= 1.6)
+    peaks = (smooth >= ndi.maximum_filter(smooth, size=7)) & (dist >= 2.0)
     out = []
     for j, i in zip(*np.nonzero(peaks)):
         rad = float(min(dist[j, i] * 1.35 + 0.5, 8.0)) * mpp
@@ -64,7 +68,7 @@ def do_tile(index, t, core):
     i, j, T = t['i'], t['j'], index['tile']
     name = os.path.join(OUT, t['file'])
     d = json.load(open(name))
-    if d.get('treesFrom') == 'aerial':
+    if d.get('treesFrom') == 'aerial-v2':
         return t['file'], len(d.get('trees', []))
     bx0, bz0 = index['x0'] + i * T, index['z0'] + j * T
     ax0, az0, ax1, az1 = bx0 - PAD, bz0 - PAD, bx0 + T + PAD, bz0 + T + PAD
@@ -87,7 +91,7 @@ def do_tile(index, t, core):
     cx0, cz0, cx1, cz1 = core
     trees = [t2 for t2 in trees if bx0 <= t2[0] < bx0 + T and bz0 <= t2[1] < bz0 + T and not (cx0 <= t2[0] <= cx1 and cz0 <= t2[1] <= cz1)]
     d['trees'] = trees
-    d['treesFrom'] = 'aerial'
+    d['treesFrom'] = 'aerial-v2'
     with open(name, 'w') as f:
         json.dump(d, f, separators=(',', ':'))
     return t['file'], len(trees)
@@ -95,6 +99,29 @@ def do_tile(index, t, core):
 
 WIDTH = {'motorway': 11, 'trunk': 10, 'primary': 10, 'secondary': 9, 'tertiary': 8, 'residential': 7, 'living_street': 5.5, 'unclassified': 7, 'service': 4.5, 'pedestrian': 5, 'track': 3, 'unknown': 6, 'bridleway': 2, 'cycleway': 2, 'path': 1.6, 'steps': 1.8, 'footway': 1.7}
 WALKS = {'footway', 'path', 'cycleway', 'steps', 'pedestrian', 'bridleway'}
+
+
+SPACING = 5.0  # metres between trunks, at least: the photograph's blobs run together, and a crown a metre apart is a hedge
+
+
+def thinned(trees):
+    """
+    The trees, no two closer than SPACING (the larger kept), each crown no wider than the room it has: how far its nearest
+    neighbour is (a lone tree keeps its own). A forest then reads as trees side by side, a street's as its own.
+    """
+    cell, grid, out = SPACING * 2, {}, []
+    for a in sorted(trees, key=lambda a: -a[3]):
+        cx, cz = int(a[0] // cell), int(a[1] // cell)
+        if any(math.hypot(a[0] - b[0], a[1] - b[1]) < SPACING for di in (-1, 0, 1) for dj in (-1, 0, 1) for b in grid.get((cx + di, cz + dj), ())):
+            continue
+        grid.setdefault((cx, cz), []).append(a)
+        out.append(a)
+    for a in out:
+        cx, cz = int(a[0] // cell), int(a[1] // cell)
+        near = min((math.hypot(a[0] - b[0], a[1] - b[1]) for di in (-1, 0, 1) for dj in (-1, 0, 1) for b in grid.get((cx + di, cz + dj), ()) if b is not a), default=99)
+        a[3] = round(max(2.0, min(a[3], near * 0.75, 6.0)), 1)
+        a[2] = round(min(a[2], 5 + a[3] * 2.4), 1)
+    return out
 
 
 def clean(index):
@@ -145,15 +172,16 @@ def clean(index):
                     w = wv[0]['value'] if isinstance(wv, list) and wv else WIDTH.get(r.get('class'), 5)
                     half = 2.4 if r.get('subtype') == 'rail' else max(w / 2, 1.9) if r.get('class') in WALKS else w / 2 + 0.6
                     solids.append(LineString(r['line']).buffer(half))
+        thin_trees = d['trees']
         tree = STRtree(solids)
         pts = points([[a[0], a[1]] for a in d['trees']])
         hit = set(tree.query(pts, predicate='intersects')[0].tolist())
-        kept = [a for k, a in enumerate(d['trees']) if k not in hit]
-        total += len(d['trees']); gone += len(hit)
+        kept = thinned([a for k, a in enumerate(d['trees']) if k not in hit])
+        total += len(d['trees']); gone += len(d['trees']) - len(kept)
         d['trees'] = kept
         with open(os.path.join(OUT, t['file']), 'w') as f:
             json.dump(d, f, separators=(',', ':'))
-        print(f"{t['file']}: {len(hit)} of {len(hit) + len(kept)} taken out", file=sys.stderr, flush=True)
+        print(f"{t['file']}: {len(thin_trees)} -> {len(kept)} ({len(hit)} on buildings, water or roads)", file=sys.stderr, flush=True)
         for key in [k for k in cache if abs(k[0] - i) > 1]:
             del cache[key]
     print(f'{gone} trees taken out of {total}', file=sys.stderr)

@@ -252,12 +252,35 @@ export function groundOf({ x0, z0, cell, nx, nz, h }) {
   };
 }
 
+/**
+ * Buildings' outlines ([cell key, ring ([x, z]), top]) -> (x, y, z) metres -> the cell key of the building the point
+ * is inside (within its outline and under its top), or null.
+ */
+export function insideOf(shells) {
+  const C = 32, grid = new Map();
+  for (const sh of shells) {
+    const r = sh[1];
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    for (let j = Math.floor(z0 / C); j <= Math.floor(z1 / C); j++) for (let i = Math.floor(x0 / C); i <= Math.floor(x1 / C); i++) {
+      const k = `${i},${j}`;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(sh);
+    }
+  }
+  return (x, y, z) => {
+    for (const [key, ring, top] of grid.get(`${Math.floor(x / C)},${Math.floor(z / C)}`) ?? []) if (y < top && inside(ring, x, z)) return key;
+    return null;
+  };
+}
+
 // ---- the builder -----------------------------------------------------------------------------------------------
 export class Designs {
   /** `ground(x, y)`: the ground's height at a Blender XY point; `streetDir(x, y)`: a unit vector toward the nearest
    * street, or null; `creative`: the greater city (freer choices of style). */
   constructor({ ground, streetDir, creative = false, lazy = null }) {
     this.lazy = lazy;
+    this.shells = [];
     this.ground = ground;
     this.streetDir = streetDir;
     this.creative = creative;
@@ -274,6 +297,10 @@ export class Designs {
     const kind = this.design(new Mesh(builder, { lod: 'far', at, coarse: true }), b, ring, area, names, near);
     if (this.lazy) {
       const key = `${Math.floor(at[0] / CELL)}|${Math.floor(at[1] / CELL)}`;
+      // Its outline and top, so the camera can tell when it is inside it (scene.js shows the cell's far version then:
+      // seen from inside, a wall is not drawn, but the sides of its windows' openings would be).
+      const top = this.ground(x, y) + (LOOKS[b.id]?.height ?? LOOKS[b.name]?.height ?? heightOf(b)) + 3;
+      this.shells.push([key, b.rings[0], top]);
       if (!this.lazy.has(key)) this.lazy.set(key, []);
       // All it needs to be built again anywhere (the page's thread, for a tile built in a worker): the way to the street.
       this.lazy.get(key).push([b, names, near, this.streetDir(x, y)]);

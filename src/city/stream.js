@@ -77,7 +77,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     const designs = new Designs({ ground: groundOf(built.ground), streetDir: () => null, creative: true });
     const group = cityGroup(GFX, built.parts, bounds, painted, [
       { cells: new Map(built.trees), make: fullTrees },
-      { cells: new Map(built.designs ?? []), make: (entries) => designs.detail(entries), range: 'hi', one: true },
+      { cells: new Map(built.designs ?? []), make: (entries) => designs.detail(entries), range: 'hi', one: true, shells: built.shells ?? [] },
     ]);
     scene.add(group);
     const world = cityWorld(World, built.solid, bounds, built.trunks, built.reach);
@@ -123,7 +123,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
       for (const worker of pool) if (!worker.busy) worker.ready.then(() => { if (!worker.busy) give(worker); });
     },
     /** Shows each built tile's trees and lamps by distance from (x, z) tiles. */
-    chooseLods(x, z) { for (const t of tiles.values()) if (t.group) chooseLods(t.group, x, z); },
+    chooseLods(x, z, eye = null) { for (const t of tiles.values()) if (t.group) chooseLods(t.group, x, z, eye); },
     /** Whether the tile under (x, z) metres is built (or there is none, being downtown or off the map). */
     built(x, z) {
       const i = Math.floor((x - index.x0) / index.tile), j = Math.floor((z - index.z0) / index.tile);

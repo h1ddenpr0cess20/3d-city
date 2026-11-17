@@ -369,7 +369,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // Their full detail is made a cell at a time as the camera comes near (builder.designs, for scene.js): here now
   // only their far versions.
   const designs = new Designs({ ground: (x, y) => terrain.heightAt(x, -y), streetDir: towardStreet(data.roads), creative: Boolean(tile), lazy: new Map() });
-  builder.designs = { cells: designs.lazy, make: (entries) => designs.detail(entries), range: 'hi', one: true };
+  builder.designs = { cells: designs.lazy, make: (entries) => designs.detail(entries), range: 'hi', one: true, shells: designs.shells };
   const placesAt = placeIndex(data.places ?? []);
   data.buildings.forEach((b, i) => {
     if (b.id === STAGE_ID) return;

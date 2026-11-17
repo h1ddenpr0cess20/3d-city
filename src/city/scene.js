@@ -4,6 +4,7 @@ import { SCALE } from './config.js';
 import { CELL } from './builder.js';
 import { dressForNight, forgetGlow } from './night.js';
 import { foliageTexture } from 'madness-engine/textures/foliage';
+import { insideOf } from './rt/buildings.js';
 import { dressesGround, groundMaterial, materialFor as designMaterial } from './rt/look.js';
 
 /** The material a part of the city is drawn with, from the name the builder gave it. */
@@ -127,6 +128,8 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
     return { key, x: ((i + 0.5) * CELL - bounds.x0) / SCALE, z: ((j + 0.5) * CELL - bounds.z0) / SCALE, items, make: f.make, range: f.range ?? 'hi', one: f.one };
   }));
   group.userData.detailed = new Map();
+  const shells = lazy.flatMap((f) => f.shells ?? []);
+  group.userData.inside = shells.length ? insideOf(shells) : null;
   group.userData.build = (c) => {
     const made = c.make(c.items).map(add);
     // A building cell's detail is let go again when the camera is far from it (and made again if it comes back).
@@ -141,8 +144,12 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
 /** How far, in metres, the full trees and the lamps are drawn, and the thin trees after them. */
 export const RANGE = { hi: 260, near: 650, lo: 1500 };
 
-/** Shows each cell of trees and lamps that is the right distance from (x, z) tiles; call as the camera moves. */
-export function chooseLods(group, x, z) {
+/**
+ * Shows each cell of trees and lamps that is the right distance from (x, z) tiles; call as the camera moves. `eye`:
+ * the camera, [x, y, z] metres: a cell with a building it is inside is shown in its far version (seen from inside, a
+ * wall is not drawn, but the sides of its windows' openings would be, as rows of posts).
+ */
+export function chooseLods(group, x, z, eye = null) {
   const hi = RANGE.hi / SCALE, near = RANGE.near / SCALE, lo = RANGE.lo / SCALE;
   const { pending, detailed } = group.userData;
   let next = null;
@@ -165,11 +172,13 @@ export function chooseLods(group, x, z) {
     detailed.delete(key);
     pending.push(c);
   }
+  const inCell = eye && group.userData.inside ? group.userData.inside(eye[0], eye[1], eye[2]) : null;
   for (const mesh of group.userData.lods) {
     const { kind, x: cx, z: cz, r, key } = mesh.userData.lod;
+    const within = key === inCell;
     const d = Math.hypot(cx - x, cz - z) - r;
     // A building's detail and its far version share a cell (and so `d`): exactly one of the two is drawn.
-    mesh.visible = kind === 'hi' ? d < hi : kind === 'near' ? d < near : kind === 'detail' ? d < hi : kind === 'far' ? d >= hi || !detailed.has(key) : d >= hi * 0.9 && d < lo;
+    mesh.visible = kind === 'hi' ? d < hi : kind === 'near' ? d < near : kind === 'detail' ? d < hi && !within : kind === 'far' ? d >= hi || !detailed.has(key) || within : d >= hi * 0.9 && d < lo;
   }
 }
 

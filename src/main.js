@@ -480,11 +480,13 @@ stage.run((dt) => {
   if (Math.abs(nightAim - nightNow) > 1e-3) { nightNow += Math.sign(nightAim - nightNow) * Math.min(Math.abs(nightAim - nightNow), dt / 5); setNight(nightNow); }
   nightTick(clock);
   lightLamps(stage.target.x * SCALE + city.bounds.x0, stage.target.z * SCALE + city.bounds.z0);
-  chooseLods(group, stage.target.x, stage.target.z);
+  // (Where the camera itself is, in metres: a building it is inside is drawn as from afar.)
+  const cam = stage.camera.position, eye = [cam.x * SCALE + city.bounds.x0, cam.y * SCALE, cam.z * SCALE + city.bounds.z0];
+  chooseLods(group, stage.target.x, stage.target.z, eye);
   if (metro) {
     // The tiles round where the camera looks (the ball, or where `look` points it), asked for as it goes.
     metro.update(stage.target.x * SCALE + city.bounds.x0, stage.target.z * SCALE + city.bounds.z0);
-    metro.chooseLods(stage.target.x, stage.target.z);
+    metro.chooseLods(stage.target.x, stage.target.z, eye);
   }
   for (const p of input.take()) {
     if (p === 'mute') audio.toggleMute();

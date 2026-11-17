@@ -28,7 +28,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     if (!data.backdrop) return;
     for (const [key, parts] of data.backdrop) {
       const g = cityGroup(GFX, parts, bounds, painted);
-      for (const m of g.children) { m.castShadow = false; m.receiveShadow = true; }
+      g.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = true; } });
       g.visible = tiles.get(key)?.state !== 'built';
       scene.add(g);
       backdrops.set(key, g);

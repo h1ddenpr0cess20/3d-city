@@ -25,6 +25,9 @@ const sizeOf = (m) => {
   return s;
 };
 
+/** Where Mesh.drawn works out a face's corners. */
+let SCRATCH = new Float64Array(64);
+
 export class Mesh {
   /** `lod`: the level of detail its parts go in (Builder.part), or null; `at`: [x, z] (3d-city's frame) that files
    * every triangle in one cell, so a whole building changes level at once; `coarse`: the far version (facade.js
@@ -35,8 +38,50 @@ export class Mesh {
     this.at = at;
     this.coarse = coarse;
     this.solid = solid;
-    // Faces already drawn, by their corners (welded to 2 mm, in any order) and the way they face (poly).
-    this.seen = new Set();
+    // Faces already drawn, by their corners (welded to 2 mm, in any order) and the way they face (poly): a hash of
+    // them -> the faces with that hash, each its corners in order and then the way it faces, as whole numbers.
+    this.seen = new Map();
+  }
+
+  /**
+   * Whether a face with these corners (in any order, each welded to 2 mm) facing this way (the normal rounded to
+   * quarters) has been drawn already; if not, it is now. (Numbers, not a string made for every face: a city is
+   * millions of them.)
+   */
+  drawn(pts, fx, fy, fz) {
+    const m = pts.length, n = m * 3 + 3;
+    // Worked out in a scratch array, kept (as a copy) only when the face is new.
+    if (SCRATCH.length < n) SCRATCH = new Float64Array(n * 2);
+    const key = SCRATCH;
+    for (let k = 0; k < m; k++) {
+      const p = pts[k];
+      // Each corner put in its place among those before it (by x, then y, then z): any order of the corners is one face.
+      const x = Math.round(p[0] * 500), y = Math.round(p[1] * 500), z = Math.round(p[2] * 500);
+      let at = k * 3;
+      while (at > 0) {
+        const px = key[at - 3], py = key[at - 2], pz = key[at - 1];
+        if (px < x || (px === x && (py < y || (py === y && pz <= z)))) break;
+        key[at] = px; key[at + 1] = py; key[at + 2] = pz;
+        at -= 3;
+      }
+      key[at] = x; key[at + 1] = y; key[at + 2] = z;
+    }
+    key[m * 3] = fx; key[m * 3 + 1] = fy; key[m * 3 + 2] = fz;
+    let h = m;
+    for (let k = 0; k < n; k++) h = Math.imul(h ^ (key[k] | 0), 0x01000193) >>> 0;
+    const same = this.seen.get(h);
+    if (same) {
+      for (const other of same) {
+        if (other.length !== n) continue;
+        let k = 0;
+        while (k < n && other[k] === key[k]) k++;
+        if (k === n) return true;
+      }
+      same.push(key.slice(0, n));
+    } else {
+      this.seen.set(h, [key.slice(0, n)]);
+    }
+    return false;
   }
 
   /** A polygon of [x, y, z] points; wound to face `facing` if given. */
@@ -60,10 +105,7 @@ export class Mesh {
     if (L < 1e-12) return;
     // A face drawn twice (the same corners, welded to 2 mm, facing the same way) is drawn once: the two flickered.
     // The same corners facing the other way (an underside) are another face.
-    const id = pts.map((p) => `${Math.round(p[0] * 500)},${Math.round(p[1] * 500)},${Math.round(p[2] * 500)}`).sort().join('|')
-      + `|${Math.round((nx / L) * 4)},${Math.round((ny / L) * 4)},${Math.round((nz / L) * 4)}`;
-    if (this.seen.has(id)) return;
-    this.seen.add(id);
+    if (this.drawn(pts, Math.round((nx / L) * 4), Math.round((ny / L) * 4), Math.round((nz / L) * 4))) return;
     const [sx, sy] = sizeOf(material);
     if (!uv) {
       if (Math.abs(nz) > 0.7 * L) uv = pts.map((p) => [p[0] / sx, p[1] / sy]);
@@ -102,10 +144,10 @@ export class Mesh {
     if (this.lod) {
       // The Builder's tri files by chunk; a level of detail needs its own cell: write to that part directly.
       const p = this.at ? this.b.part(material, this.at[0], this.at[1], this.lod) : this.b.part(material, (a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3, this.lod);
-      p.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-      for (let k = 0; k < 3; k++) p.nor.push(n[0], n[1], n[2]);
-      p.uv.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
-      for (let k = 0; k < 3; k++) p.col.push(1, 1, 1);
+      p.pos.points3(a, b, c);
+      p.nor.push3x3(n[0], n[1], n[2]);
+      p.uv.points2(ua, ub, uc);
+      p.col.push3x3(1, 1, 1);
     } else {
       this.b.tri(material, a, b, c, ua, ub, uc, WHITE, n);
     }

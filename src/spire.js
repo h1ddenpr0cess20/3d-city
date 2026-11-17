@@ -26,7 +26,7 @@ export function createSpire(GFX, { at, groundAt, toTiles, scale, watch = [0, 0] 
   // The plinth, the shaft (eight-sided, narrowing as it goes) and a collar where it widens again under the crown.
   add(new GFX.BoxGeometry(32, 6, 32), stone, 0, 3, 0);
   add(new GFX.CylinderGeometry(5, 11, 95, 8), stone, 0, 6 + 47.5, 0);
-  add(new GFX.CylinderGeometry(7, 5, 6, 8), iron, 0, 104, 0);
+  add(new GFX.CylinderGeometry(11, 5, 6, 8), iron, 0, 104, 0);
   // Four buttresses, leaning in on the shaft.
   for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
     const b = add(new GFX.CylinderGeometry(0.5, 4, 60, 4), stone, x * 10, 6 + 30, z * 10);
@@ -34,7 +34,8 @@ export function createSpire(GFX, { at, groundAt, toTiles, scale, watch = [0, 0] 
     b.rotateX(Math.PI / 2);
   }
   // The horns, curving out from the collar.
-  for (const s of [1, -1]) add(new GFX.ConeGeometry(2.2, 28, 8), iron, s * 5.5, 120, 0, 0, -s * 0.32);
+  // (Set out at the collar's rim and leaning away, clear of the eye: it is 5.6 m round, they 2.2 m at the foot.)
+  for (const s of [1, -1]) add(new GFX.ConeGeometry(2.2, 28, 8), iron, s * 10.5, 121, 0, 0, -s * 0.18);
   // Alan, between the horns: his eye seven times its size, its iris lit.
   const { eye, irisMaterial } = createEye(GFX);
   eye.scale.setScalar(7);

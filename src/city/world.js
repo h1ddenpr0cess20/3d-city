@@ -523,7 +523,7 @@ const WOODED = { forest: 0.85, wood: 0.85, park: 0.32, cemetery: 0.3, golf_cours
  * looked like a park. Where the map says forest, wood or reserve, fill the gaps between the crowns found: a jittered
  * grid of about 5 m, a tree wherever none stands within 3.6 m, off the water.
  */
-function woodInfill(terrain, data) {
+export function woodInfill(terrain, data) {
   const WOODS = new Set(['forest', 'wood', 'nature_reserve', 'scrub']), step = 5, near = 3.6;
   const hash = new Map(), cell = 8;
   const key = (x, z) => `${Math.floor(x / cell)},${Math.floor(z / cell)}`;

@@ -428,102 +428,237 @@ function throughJoints(roads, sky) {
 }
 
 /**
- * Where exactly two pavements or paths meet end to end (their ends within 1 m), each one's heading on from there,
- * as `ribbon`'s `ends` takes it ([at its start, at its end], as the road runs, or null): road -> ends.
+ * How pavements and paths on the ground join, as they are laid: one runs on through a junction whole, its slabs
+ * unbroken, and the other stops square against its edge. Returns road -> its pieces, [{ line, ends, cut }]
+ * (`ribbon`'s `ends` and `cut` for each), most roads one piece: a path that crosses a wider one mid-way is laid as
+ * two, each stopped at the wider one's edge.
+ *
+ * - Two meeting end to end and carrying on (near enough straight): mitred, one runs into the other.
+ * - Two meeting at an angle (a corner): the wider runs on to the far edge of the other, which stops at its near edge.
+ * - Three or more meeting: the two that carry on through (most nearly opposite) are mitred into each other, and the
+ *   rest stop at their edge; with none carrying through, the widest runs on and the rest stop at its edge.
+ * - One that ends on another's side (a T): stopped at that one's near edge (carried on to it, if it stopped short).
  */
-function footJoints(roads, isWalk, { reach = 1.0 } = {}) {
-  const ends = [];
-  for (const r of roads) {
-    if (!isWalk(r) || r.ctx || !r.line || r.line.length < 2) continue;
-    const l = r.line;
-    ends.push({ r, start: true, p: l[0], next: l[1] }, { r, start: false, p: l.at(-1), next: l.at(-2) });
+/** `line` cut back `d` metres from its end (`end` 1) or its start (0), along it. */
+function trimLine(line, end, d) {
+  const l = end ? line.slice() : line.slice().reverse();
+  while (l.length >= 2 && d > 0) {
+    const a = l[l.length - 2], b = l[l.length - 1], sl = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (sl > d) { l[l.length - 1] = [b[0] + (a[0] - b[0]) * (d / sl), b[1] + (a[1] - b[1]) * (d / sl)]; d = 0; }
+    else { l.pop(); d -= sl; }
   }
-  const grid = new Map(), cell = (v) => Math.floor(v / reach);
-  ends.forEach((e, k) => { const key = `${cell(e.p[0])},${cell(e.p[1])}`; if (!grid.has(key)) grid.set(key, []); grid.get(key).push(k); });
-  const out = new Map(), hubs = [];
-  ends.forEach((e, k) => {
-    const near = [];
-    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const o of grid.get(`${cell(e.p[0]) + di},${cell(e.p[1]) + dj}`) ?? []) {
-      if (o !== k && Math.hypot(ends[o].p[0] - e.p[0], ends[o].p[1] - e.p[1]) <= reach) near.push(o);
-    }
-    if (near.length > 1) { hubs.push([k, ...near]); return; }
-    if (near.length !== 1) return;
-    const o = ends[near[0]];
-    if (o.r === e.r) return;
-    // The other's heading away from the meeting point, taken the way this road runs: into the point at this one's
-    // start, on out of it at this one's end.
-    let vx = o.next[0] - o.p[0], vz = o.next[1] - o.p[1];
-    const vl = Math.hypot(vx, vz) || 1;
-    vx /= vl; vz /= vl;
-    const m = out.get(e.r) ?? [null, null];
-    m[e.start ? 0 : 1] = e.start ? [-vx, -vz] : [vx, vz];
-    out.set(e.r, m);
-  });
-  // Three or more meeting: round the meeting point by the way each goes out from it, each edge stopped where it
-  // meets the next one's (on the side toward it), and the piece between their ends paved on its own.
-  const cuts = new Map(), middles = [], seen = new Set();
-  for (const hub of hubs) {
-    const id = [...hub].sort((a, b) => a - b).join(',');
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const arms = hub.map((k) => ends[k]).filter((e, i, all) => all.findIndex((f) => f.r === e.r && f.start === e.start) === i);
-    if (arms.length < 3) continue;
-    const cx = arms.reduce((t, e) => t + e.p[0], 0) / arms.length, cz = arms.reduce((t, e) => t + e.p[1], 0) / arms.length;
-    for (const e of arms) {
-      let ox = e.next[0] - e.p[0], oz = e.next[1] - e.p[1];
-      const ol = Math.hypot(ox, oz) || 1;
-      e.o = [ox / ol, oz / ol]; e.n = [-e.o[1], e.o[0]]; e.h = widthOf(e.r) / 2; e.a = Math.atan2(e.o[1], e.o[0]);
-    }
-    arms.sort((a, b) => a.a - b.a);
-    const most = 2.2;
-    const plus = [], minus = [];
-    arms.forEach((A, i) => {
-      const B = arms[(i + 1) % arms.length];
-      // A's edge on B's side (its left, going out) and B's on A's side: where they cross, both stop there.
-      const pa = [cx + A.n[0] * A.h, cz + A.n[1] * A.h], pb = [cx - B.n[0] * B.h, cz - B.n[1] * B.h];
-      const den = A.o[0] * B.o[1] - A.o[1] * B.o[0];
-      let ta = 0, tb = 0;
-      if (Math.abs(den) > 0.05) {
-        const dx = pb[0] - pa[0], dz = pb[1] - pa[1];
-        ta = (dx * B.o[1] - dz * B.o[0]) / den; tb = (dx * A.o[1] - dz * A.o[0]) / den;
-      }
-      // (Not behind the meeting point, nor so far out an acute corner runs back past the strip's last point.)
-      if (!(ta >= 0 && ta <= most && tb >= 0 && tb <= most)) { ta = Math.max(0, Math.min(most, ta)); tb = Math.max(0, Math.min(most, tb)); if (Math.abs(den) > 0.05 && (ta === 0 || tb === 0)) ta = tb = 0; }
-      plus[i] = [pa[0] + A.o[0] * ta, pa[1] + A.o[1] * ta];
-      minus[(i + 1) % arms.length] = [pb[0] + B.o[0] * tb, pb[1] + B.o[1] * tb];
-    });
-    const ring = [];
-    arms.forEach((e, i) => {
-      // Going out from the meeting point its left is `plus`; as the road runs, that is its left where it starts
-      // here and its right where it ends here.
-      const c = e.start ? { left: plus[i], right: minus[i] } : { left: minus[i], right: plus[i] };
-      const m = cuts.get(e.r) ?? [null, null];
-      m[e.start ? 0 : 1] = c;
-      cuts.set(e.r, m);
-      ring.push(minus[i], plus[i]);
-    });
-    const wide = arms.reduce((w, e) => (e.h > w.h ? e : w));
-    middles.push({ ring, centre: [cx, cz], along: wide.o });
-    // These ends are cut here, not mitred.
-    for (const e of arms) { const m = out.get(e.r); if (m) m[e.start ? 0 : 1] = null; }
-  }
-  return { miters: out, cuts, middles };
+  return end ? l : l.reverse();
 }
 
-/** The piece of paving between the ends of three or more paths that meet (`footJoints`), its slabs along the widest. */
-function middle(builder, terrain, material, { ring, centre, along }, { lift = 0.16, snug = 0.08, tile = 3, color = [1, 1, 1] } = {}) {
-  const at = ([x, z]) => [x, terrain.over(x, z, lift, snug), z];
-  const uv = (q) => [(q[0] * -along[1] + q[2] * along[0]) / tile, (q[0] * along[0] + q[2] * along[1]) / tile];
-  const c = at(centre);
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i], b = ring[(i + 1) % ring.length];
-    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3) continue;
-    let p = at(a), q = at(b);
-    // Wound to face up.
-    if ((p[2] - c[2]) * (q[0] - c[0]) - (p[0] - c[0]) * (q[2] - c[2]) < 0) [p, q] = [q, p];
-    builder.tri(material, c, p, q, uv(c), uv(p), uv(q), color, [0, 1, 0]);
-    builder.collide(c, p, q);
+function footJoints(roads, isWalk, { reach = 1.0 } = {}) {
+  const walks = [];
+  for (const r of roads) {
+    if (!isWalk(r) || r.ctx || !r.line || r.line.length < 2) continue;
+    walks.push({ r, line: r.line, h: widthOf(r) / 2, len: r.line.reduce((t, p, i) => (i ? t + Math.hypot(p[0] - r.line[i - 1][0], p[1] - r.line[i - 1][1]) : 0), 0) });
   }
+  const unit = (x, z) => { const l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+  // A path the map has twice (the same line, either way round, its ends within 2 m): laid once.
+  const twice = new Set(), byEnd = new Map(), ec = (p) => `${Math.floor(p[0] / 2)},${Math.floor(p[1] / 2)}`;
+  // The point a fraction `f` of the way along a line, by its length.
+  const at = (l, f) => {
+    const len = l.reduce((t, p, i) => (i ? t + Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), 0);
+    let left = f * len;
+    for (let i = 1; i < l.length; i++) {
+      const sl = Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]);
+      if (left <= sl && sl > 0) return [l[i - 1][0] + (l[i][0] - l[i - 1][0]) * (left / sl), l[i - 1][1] + (l[i][1] - l[i - 1][1]) * (left / sl)];
+      left -= sl;
+    }
+    return l[l.length - 1];
+  };
+  const near = (p, q, d) => Math.hypot(p[0] - q[0], p[1] - q[1]) < d;
+  walks.forEach((w, wi) => {
+    const a = w.line[0], b = w.line[w.line.length - 1];
+    const seen = new Set();
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const o of byEnd.get(`${Math.floor(a[0] / 2) + di},${Math.floor(a[1] / 2) + dj}`) ?? []) seen.add(o);
+    const same = [...seen].find((o) => {
+      const W = walks[o], oa = W.line[0], ob = W.line[W.line.length - 1];
+      const fwd = near(oa, a, 2) && near(ob, b, 2), rev = near(oa, b, 2) && near(ob, a, 2);
+      if (!(fwd || rev) || Math.abs(W.len - w.len) > 2) return false;
+      return [0.25, 0.5, 0.75].every((f) => near(at(w.line, f), at(W.line, rev ? 1 - f : f), 2));
+    });
+    if (same !== undefined) { twice.add(wi); return; }
+    for (const p of [a, b]) (byEnd.get(ec(p)) ?? byEnd.set(ec(p), []).get(ec(p))).push(wi);
+  });
+  const segGrid = new Map(), C = 16, gk = (i, j) => `${i},${j}`;
+  walks.forEach((w, wi) => {
+    if (twice.has(wi)) return;
+    for (let k = 0; k < w.line.length - 1; k++) {
+      const [a, b] = [w.line[k], w.line[k + 1]], pad = w.h + 3;
+      for (let i = Math.floor((Math.min(a[0], b[0]) - pad) / C); i <= Math.floor((Math.max(a[0], b[0]) + pad) / C); i++) {
+        for (let j = Math.floor((Math.min(a[1], b[1]) - pad) / C); j <= Math.floor((Math.max(a[1], b[1]) + pad) / C); j++) {
+          (segGrid.get(gk(i, j)) ?? segGrid.set(gk(i, j), []).get(gk(i, j))).push([wi, k]);
+        }
+      }
+    }
+  });
+  // Mid-way crossings: the lesser (narrower, then shorter) is cut there; walk index -> [{ k, t, at, d, h }].
+  const splits = new Map(), seenPair = new Set();
+  for (const list of segGrid.values()) for (let x = 0; x < list.length; x++) for (let y = x + 1; y < list.length; y++) {
+    const [wa, ka] = list[x], [wb, kb] = list[y];
+    if (wa === wb) continue;
+    const id = wa < wb ? `${wa}:${ka}:${wb}:${kb}` : `${wb}:${kb}:${wa}:${ka}`;
+    if (seenPair.has(id)) continue;
+    seenPair.add(id);
+    const A = walks[wa], B = walks[wb], [p1, p2] = [A.line[ka], A.line[ka + 1]], [q1, q2] = [B.line[kb], B.line[kb + 1]];
+    const rx = p2[0] - p1[0], rz = p2[1] - p1[1], sx = q2[0] - q1[0], sz = q2[1] - q1[1], den = rx * sz - rz * sx;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((q1[0] - p1[0]) * sz - (q1[1] - p1[1]) * sx) / den, u = ((q1[0] - p1[0]) * rz - (q1[1] - p1[1]) * rx) / den;
+    if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+    const at = [p1[0] + rx * t, p1[1] + rz * t];
+    // Not at either's end (that is a corner or a T, below), and not running nearly alongside.
+    const fromEnds = (w) => Math.min(Math.hypot(at[0] - w.line[0][0], at[1] - w.line[0][1]), Math.hypot(at[0] - w.line[w.line.length - 1][0], at[1] - w.line[w.line.length - 1][1]));
+    if (fromEnds(A) < A.h + B.h + 0.5 || fromEnds(B) < A.h + B.h + 0.5) continue;
+    const da = unit(rx, rz), db = unit(sx, sz);
+    if (Math.abs(da[0] * db[0] + da[1] * db[1]) > 0.97) continue;
+    const aLess = A.h < B.h - 0.05 || (Math.abs(A.h - B.h) <= 0.05 && A.len < B.len);
+    const [li, lk, lt, major, md] = aLess ? [wa, ka, t, B, db] : [wb, kb, u, A, da];
+    (splits.get(li) ?? splits.set(li, []).get(li)).push({ k: lk, t: lt, at, d: md, h: major.h });
+  }
+  // Each walk's pieces: its line cut at its crossings, each new end to stop at the crossing one's edge.
+  const pieces = new Map();
+  walks.forEach((w, wi) => {
+    if (twice.has(wi)) { pieces.set(w.r, []); return; }
+    // (The same crossing found on both segments either side of a corner of the line: once.)
+    const cuts = (splits.get(wi) ?? []).sort((a, b) => a.k - b.k || a.t - b.t)
+      .filter((c, i, all) => !all.slice(0, i).some((o) => Math.hypot(o.at[0] - c.at[0], o.at[1] - c.at[1]) < 1));
+    const out = [];
+    let cur = [w.line[0]], before = null, k0 = 0;
+    for (const c of cuts) {
+      for (let k = k0 + 1; k <= c.k; k++) cur.push(w.line[k]);
+      k0 = c.k;
+      cur.push(c.at);
+      const here = { at: c.at, d: c.d, h: c.h };
+      out.push({ line: cur, stop: [before, here] });
+      cur = [c.at];
+      before = here;
+    }
+    for (let k = k0 + 1; k < w.line.length; k++) cur.push(w.line[k]);
+    out.push({ line: cur, stop: [before, null] });
+    // (No piece shorter than half a metre: a crossing at the path's own corner left a sliver.)
+    const long = (l) => l.reduce((t, p, i) => (i ? t + Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), 0) > 0.5;
+    // (Nor a point twice running: a crossing on a corner of the line made one, and an end with no way to face.)
+    for (const pc of out) pc.line = pc.line.filter((p, i, l) => !i || Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) > 0.01);
+    pieces.set(w.r, out.filter((pc) => pc.line.length >= 2 && long(pc.line)).map((pc) => ({ ...pc, ends: [null, null], cut: [null, null], h: w.h })));
+  });
+  // The corners of a piece's end stopped at the edge of a strip through `at` running `d`, `h` wide each side: its
+  // near edge, or (`far`) the one on the far side from the piece. Null where the two run too nearly alongside.
+  const stopAt = (pc, end, at, d, h, far = false) => {
+    if (pc.line.length < 2) return null;
+    const l = pc.line, n = l.length, p = end ? l[n - 1] : l[0], q = end ? l[n - 2] : l[1];
+    const dir = end ? unit(p[0] - q[0], p[1] - q[1]) : unit(q[0] - p[0], q[1] - p[1]);
+    // `ribbon`'s left, as the road runs.
+    const side = [-dir[1], dir[0]], body = end ? [-dir[0], -dir[1]] : dir;
+    let m = [-d[1], d[0]];
+    if (m[0] * body[0] + m[1] * body[1] < 0) m = [-m[0], -m[1]];
+    if (far) m = [-m[0], -m[1]];
+    const dm = dir[0] * m[0] + dir[1] * m[1];
+    if (Math.abs(dm) < 0.08) return null;
+    // How far on (or, negative, back) along its way from its end each edge meets that edge.
+    const reachOf = (sg) => {
+      const e = [p[0] + side[0] * pc.h * sg, p[1] + side[1] * pc.h * sg];
+      return [e, (h - ((e[0] - at[0]) * m[0] + (e[1] - at[1]) * m[1])) / dm];
+    };
+    const [el, tl] = reachOf(1), [er, tr] = reachOf(-1);
+    // Run on, toward its end, as `end` says: a corner beyond the end is carried on past it; one well back from it
+    // (a path merging at a shallow angle) has the line cut back to it, so the strip's last piece does not fold.
+    const fwd = end ? 1 : -1, back = Math.min(tl, tr) * fwd;
+    if (Math.max(Math.abs(tl), Math.abs(tr)) > 30) return null;
+    const left = [el[0] + dir[0] * tl, el[1] + dir[1] * tl], right = [er[0] + dir[0] * tr, er[1] + dir[1] * tr];
+    if (back < -1) {
+      const cut = trimLine(pc.line, end, -back - 0.2);
+      // (Not the whole of a short piece: then it is left as it was.)
+      if (cut.length < 2 || Math.hypot(cut[0][0] - cut[cut.length - 1][0], cut[0][1] - cut[cut.length - 1][1]) < 0.5) return null;
+      pc.line = cut;
+    }
+    return { left, right };
+  };
+  for (const pcs of pieces.values()) for (const pc of pcs) for (const end of [0, 1]) {
+    const st = pc.stop[end];
+    if (st) pc.cut[end] = stopAt(pc, end, st.at, st.d, st.h);
+  }
+  // Each walk's own two ends (its first piece's start, its last's end), to join at corners, T's and junctions.
+  const ends = [];
+  for (const w of walks) {
+    const pcs = pieces.get(w.r);
+    if (!pcs.length) continue;
+    const arm = (pc, end) => {
+      const l = pc.line, p = end ? l[l.length - 1] : l[0], q = end ? l[l.length - 2] : l[1];
+      return { w, pc, end, p, o: unit(q[0] - p[0], q[1] - p[1]) };
+    };
+    ends.push(arm(pcs[0], 0), arm(pcs[pcs.length - 1], 1));
+  }
+  const endGrid = new Map(), cell = (v) => Math.floor(v / reach);
+  ends.forEach((e, i) => { const k = `${cell(e.p[0])},${cell(e.p[1])}`; (endGrid.get(k) ?? endGrid.set(k, []).get(k)).push(i); });
+  const done = new Set();
+  // e's end cut on the bisector with f carrying on from it: as `ribbon` takes it, f's heading on, the way e runs.
+  const mitre = (e, f) => { e.pc.ends[e.end] = e.end ? [f.o[0], f.o[1]] : [-f.o[0], -f.o[1]]; };
+  // The strip of another walk (not one of `not`) that the point `p` lies on, or just short of ahead along `o` (within
+  // 2.5 m): where on its middle line, its way and its half width; or null.
+  const onStrip = (p, o, not) => {
+    let best = null;
+    for (const [wj, k] of segGrid.get(gk(Math.floor(p[0] / C), Math.floor(p[1] / C))) ?? []) {
+      const W = walks[wj];
+      if (not.includes(W)) continue;
+      const a = W.line[k], b = W.line[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz;
+      if (L2 < 1e-6) continue;
+      const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L2;
+      if (t < 0 || t > 1) continue;
+      const d = unit(dx, dz), foot = [a[0] + dx * t, a[1] + dz * t], dist = Math.hypot(p[0] - foot[0], p[1] - foot[1]);
+      if (o && Math.abs(o[0] * d[0] + o[1] * d[1]) > 0.97) continue;
+      if (dist > W.h + 2.5) continue;
+      if (dist > W.h && (!o || (foot[0] - p[0]) * -o[0] + (foot[1] - p[1]) * -o[1] <= 0)) continue;
+      if (!best || dist < best.dist) best = { dist, foot, d, h: W.h };
+    }
+    return best;
+  };
+  ends.forEach((e, i) => {
+    if (done.has(i)) return;
+    const hub = [i];
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const o of endGrid.get(`${cell(e.p[0]) + di},${cell(e.p[1]) + dj}`) ?? []) {
+      if (o !== i && !done.has(o) && ends[o].w !== e.w && Math.hypot(ends[o].p[0] - e.p[0], ends[o].p[1] - e.p[1]) <= reach) hub.push(o);
+    }
+    if (hub.length < 2) return;
+    for (const o of hub) done.add(o);
+    const arms = hub.map((k) => ends[k]);
+    const c = [arms.reduce((t, a) => t + a.p[0], 0) / arms.length, arms.reduce((t, a) => t + a.p[1], 0) / arms.length];
+    // Where they meet on another path's side, that one runs on through: each of them stops at its near edge.
+    const on = onStrip(c, null, arms.map((a) => a.w));
+    if (on && on.dist <= on.h) {
+      for (const a of arms) a.pc.cut[a.end] = stopAt(a.pc, a.end, on.foot, on.d, on.h);
+      return;
+    }
+    // The pair that carries on through: most nearly opposite.
+    let thru = null;
+    for (let x = 0; x < arms.length; x++) for (let y = x + 1; y < arms.length; y++) {
+      const dot = arms[x].o[0] * arms[y].o[0] + arms[x].o[1] * arms[y].o[1];
+      if (dot < -0.85 && (!thru || dot < thru.dot)) thru = { a: arms[x], b: arms[y], dot };
+    }
+    if (thru) {
+      mitre(thru.a, thru.b); mitre(thru.b, thru.a);
+      const h = Math.max(thru.a.w.h, thru.b.w.h);
+      for (const a of arms) if (a !== thru.a && a !== thru.b) a.pc.cut[a.end] = stopAt(a.pc, a.end, c, thru.a.o, h);
+      return;
+    }
+    // A corner, or several meeting with none carrying through: the widest (then longest) runs on to the far edge of
+    // the one most across it; the rest stop at its near edge.
+    const main = arms.reduce((m, a) => (a.w.h > m.w.h + 0.05 || (Math.abs(a.w.h - m.w.h) <= 0.05 && a.w.len > m.w.len) ? a : m));
+    let across = null;
+    for (const a of arms) if (a !== main) { const x = Math.abs(a.o[0] * main.o[1] - a.o[1] * main.o[0]); if (!across || x > across.x) across = { a, x }; }
+    if (across) main.pc.cut[main.end] = stopAt(main.pc, main.end, c, across.a.o, across.a.w.h, true);
+    for (const a of arms) if (a !== main) a.pc.cut[a.end] = stopAt(a.pc, a.end, c, main.o, main.w.h);
+  });
+  // T's: an end that meets no other end, on another's side or just short of it: stopped at its near edge.
+  ends.forEach((e, i) => {
+    if (done.has(i)) return;
+    const best = onStrip(e.p, e.o, [e.w]);
+    if (best) e.pc.cut[e.end] = stopAt(e.pc, e.end, best.foot, best.d, best.h);
+  });
+  return pieces;
 }
 
 /** A builder that keeps nothing: for working out where a strip would lie without drawing it. */
@@ -543,7 +678,8 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   const ends = junctionEnds(roads, miters);
   const divided = dividedOf(roads);
   const walks = crosswalks(roads);
-  const { miters: footMiters, cuts: footCuts, middles: footMiddles } = footJoints(roads, (r) => order(r) === 2 && r.subclass !== 'crosswalk' && !decks.has(r));
+  const footPieces = footJoints(roads, (r) => order(r) === 2 && r.subclass !== 'crosswalk' && !decks.has(r));
+  if (probes.strips) probes.joints = footPieces;
   for (const road of [...roads].sort((a, b) => order(a) - order(b))) {
     const line = road.line;
     probes.road = road;
@@ -587,14 +723,23 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     if (walk) {
       // Flush with the street (a few centimetres under it, so where the two overlap or cross the street is what is
       // seen, and the ball rolls from one to the other without a step) and with the lawn.
-      // Where it meets another pavement end to end, its end is cut on the bisector of the two (mitred), so their
-      // corners meet: no notch at the outside of the corner, and neither laps over the other.
-      const edges = ribbon(builder, terrain, pavement, line, width, {
-        lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08, slabs: 1.5,
-        ends: deck ? null : footMiters.get(road), cut: footCuts.get(road) ?? null,
-      });
-      laid.add(road, edges);
-      if (probes.strips && edges) probes.strips.push({ road, ...edges, width, deck, walk: true });
+      // On the ground, joined to the pavements it meets as they are laid (`footJoints`): it runs on whole through a
+      // junction, or stops square at the edge of the one it meets; a path crossing a wider one is laid in two.
+      const opts = { lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08, slabs: 1.5 };
+      const pieces = !deck && footPieces.get(road);
+      let edges;
+      if (pieces) {
+        edges = ribbon(GHOST, terrain, pavement, line, width, opts);
+        for (const pc of pieces) {
+          const pe = ribbon(builder, terrain, pavement, pc.line, width, { ...opts, ends: pc.ends, cut: pc.cut });
+          laid.add(road, pe);
+          if (probes.strips && pe) probes.strips.push({ road, ...pe, width, deck, walk: true, piece: true });
+        }
+      } else {
+        edges = ribbon(builder, terrain, pavement, line, width, opts);
+        laid.add(road, edges);
+      }
+      if (probes.strips && edges && !pieces) probes.strips.push({ road, ...edges, width, deck, walk: true });
       if (deck && edges?.raised.some(Boolean)) bridges.push({ ...edges, deck, width, walk: true, sidewalk: road.subclass === 'sidewalk', road });
       continue;
     }
@@ -628,7 +773,6 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     run((x, z, y) => walks(x, z) || laid.over(x, z, road, 0.3).some((h) => Math.abs(h - y) < 1.0));
   }
   probes.road = null;
-  for (const m of footMiddles) middle(builder, terrain, pavement, m, { tile: 3, color: [1.0, 0.98, 0.94] });
   junctions(builder, terrain, roads, decks, sky);
   fill(builder, bridges, laid);
   // Of the footbridges over the river, one is the Blue Bridge: the one nearest where it stands.

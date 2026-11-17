@@ -4,7 +4,8 @@
  *
  *  - the glass marble (the engine's own),
  *  - the granite rock (`heroes/rock-granite`): the same stone, rolled and squashed on landing,
- *  - the human and the robot (`people`): a real-size person (1.76 m) who walks, runs and stands as the ball moves under
+ *  - Blubber (`heroes/blubber`): the glowing blueberry, which wobbles and breathes as it rolls,
+ *  - the human, the woman and the robot (`people`): a real-size person (1.76 m) who walks, runs and stands as the ball moves under
  *    them, turning to face the way they go.
  *
  * Each `make(GFX)` gives an avatar `{ group, update(dt, state) }`; `state` is { x, y, z (the ball's middle, in tiles),
@@ -16,6 +17,7 @@
  */
 import { createMarble, RADIUS } from 'madness-engine/heroes/marble';
 import { createGraniteRock } from 'madness-engine/heroes/rock-granite';
+import { createBlubber } from 'madness-engine/heroes/blubber';
 import { createHuman, createRobot } from 'madness-engine/people';
 import { createElectricCar, createElectricBus, createFreighter } from 'madness-engine/vehicles';
 import { SCALE } from './city/config.js';
@@ -116,10 +118,34 @@ export const PLAYERS = {
       };
     },
   },
+  blubber: {
+    label: 'Blubber', blurb: 'The glowing blueberry: it wobbles and breathes as it rolls, and flushes when it speeds up.',
+    radius: RADIUS, speeds: { walk: 12, boost: 24, push: 42 }, drive: { walk: 7, boost: 14, push: 36 }, view: 1,
+    make(GFX) {
+      // Squashed a little, 0.93 high, so its size across the middle is the ball's.
+      const b = createBlubber(GFX, { size: RADIUS * 2 });
+      const group = new GFX.Group();
+      group.add(b.group);
+      return {
+        group, blubber: b,
+        update(dt, st) {
+          b.group.position.set(st.x, st.y, st.z);
+          // Its mood follows how it is going: calm at rest, a flush when boosting, thinking in the air.
+          b.setMode(st.boosting ? 'speaking' : !st.grounded ? 'thinking' : Math.hypot(st.vx, st.vz) > 0.5 ? 'listening' : 'idle');
+          b.update(dt);
+        },
+      };
+    },
+  },
   human: {
-    label: 'Human', blurb: 'A man in a t-shirt and jeans, on foot: he walks, runs and jumps.',
+    label: 'Man', blurb: 'A man in a t-shirt and jeans, on foot: he walks, runs and jumps.',
     radius: PERSON_RADIUS, speeds: FEET, drive: FEET, view: 0.45,
     make: person((GFX) => createHuman(GFX)),
+  },
+  woman: {
+    label: 'Woman', blurb: 'A woman in a t-shirt and jeans, on foot: she walks, runs and jumps.',
+    radius: PERSON_RADIUS, speeds: FEET, drive: FEET, view: 0.45,
+    make: person((GFX) => createHuman(GFX, { sex: 'female' })),
   },
   robot: {
     label: 'Robot', blurb: 'The white resin robot with the blue eyes. Same legs, more gloss.',

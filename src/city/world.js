@@ -12,7 +12,7 @@ import { rangesOf, skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
 import { inHeritageHill } from './heritage.js';
-import { ROSA_PARKS, STAGE_ID, VITESSE, fordGrave, inRosaParks, museumDomes, museumPorch, rosaParks } from './landmarks.js';
+import { ROSA_PARKS, STAGE_ID, VITESSE, FORD_GRAVE, fordGrave, inRosaParks, museumDomes, museumPorch, rosaParks } from './landmarks.js';
 import { SITES, acrisureAmphitheater, amwayStadium, inVenue, levelVenues, onVenue } from './venues.js';
 
 /** What a patch of land-use is laid as: the engine's floor surface and a tint. */
@@ -486,7 +486,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   const roadsBlock = blockedBy(data.roads, buildingIndex(data.buildings));
   const blocked = (x, z) => roadsBlock(x, z) || onPavement(x, z) !== null;
   if (data.trees) {
-    plant(builder, terrain, data.trees, { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || blocked(x, z) });
+    plant(builder, terrain, data.trees, { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || Math.hypot(x - FORD_GRAVE[0], z - FORD_GRAVE[1]) < 8 || blocked(x, z) });
   } else if (tile) {
     plant(builder, terrain, scatterTrees(terrain, data, built, hole, tile.box), { blocked });
   }
@@ -558,44 +558,120 @@ function scatterTrees(terrain, data, built, hole, [ax0, az0, ax1, az1]) {
 
 /**
  * The Riverwalk's flood wall: where the walk runs along the river (not on its own piers, which ground.js dresses), it is
- * paved out from its edge to the water, level with it, and there a white concrete wall drops into the river, a steel
- * rail along its top. (The map draws the walk a few metres up the bank; downtown it is a promenade on the wall.)
+ * paved out from its edge to the water, and there a white concrete wall drops into the river under a steel rail. (The map
+ * draws the walk a few metres up the bank; downtown it is a promenade on the wall.)
+ *
+ * Built whole along each unbroken run of the walk, not a piece at a time: the walk is sampled every 2 m, the distance
+ * from each sample to the water found (gaps filled from the samples either side, then smoothed), and one paving strip,
+ * one wall and one rail laid along the run, so there is no gap between pieces and the edge does not zigzag.
  */
 function riverwalkWall(builder, terrain, roads) {
   const water = terrain.waterLevel, wet = (x, z) => terrain.heightAt(x, z) < water + 0.3;
   const pale = [0.93, 0.92, 0.9], steel = [0.22, 0.24, 0.26];
+  const STEP = 2, FAR = 30;
+  const smooth = (v, k) => v.map((_, i) => {
+    let sum = 0, n = 0;
+    for (let j = Math.max(0, i - k); j <= Math.min(v.length - 1, i + k); j++) { sum += v[j]; n++; }
+    return sum / n;
+  });
+  const median = (v, k) => v.map((_, i) => {
+    const w = v.slice(Math.max(0, i - k), Math.min(v.length, i + k + 1)).sort((a, b) => a - b);
+    return w[w.length >> 1];
+  });
   for (const r of roads) {
-    const line = r.line, hw = widthOf(r) / 2, ranges = rangesOf(r);
+    const hw = widthOf(r) / 2, ranges = rangesOf(r);
+    const pts = sampleLine(r.line, STEP);
     let total = 0;
-    for (let i = 1; i < line.length; i++) total += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
-    let run = 0;
-    for (let i = 1; i < line.length; i++) {
-      const [ax, az] = line[i - 1], [bx, bz] = line[i], L = Math.hypot(bx - ax, bz - az);
-      const mid = (run + L / 2) / (total || 1);
-      run += L;
-      if (L < 0.5 || ranges.some(([p, q]) => mid >= p && mid <= q)) continue;
-      const ux = (bx - ax) / L, uz = (bz - az) / L;
-      for (const sgn of [1, -1]) {
-        const nx = -uz * sgn, nz = ux * sgn;
-        // How far out the water is from each end of the stretch (within 30 m), or not at all.
-        const reach = (x, z) => { for (let d = hw; d <= hw + 30; d += 0.5) if (wet(x + nx * d, z + nz * d)) return d; return null; };
-        const da = reach(ax, az), db = reach(bx, bz);
-        if (da === null || db === null || wet(ax, az) || wet(bx, bz)) continue;
-        const ya = terrain.heightAt(ax, az) + 0.22, yb = terrain.heightAt(bx, bz) + 0.22;
-        const ea = [ax + nx * hw, ya, az + nz * hw], eb = [bx + nx * hw, yb, bz + nz * hw];
-        const wa = [ax + nx * da, ya, az + nz * da], wb = [bx + nx * db, yb, bz + nz * db];
-        // The paving, faced up.
-        const up = ((eb[0] - ea[0]) * (wa[2] - ea[2]) - (eb[2] - ea[2]) * (wa[0] - ea[0])) < 0;
-        const [p, q, s2, t] = up ? [ea, eb, wb, wa] : [ea, wa, wb, eb];
-        builder.quad('road:sidewalk', p, q, s2, t, [p[0] / 3, p[2] / 3], [q[0] / 3, q[2] / 3], [s2[0] / 3, s2[2] / 3], [t[0] / 3, t[2] / 3], [1, 1, 1], [0, 1, 0]);
-        builder.collide(p, q, s2); builder.collide(p, s2, t);
-        // The wall at the water, faced out over it (skirt faces the left of its edge), and its rail.
-        const flip = (-(wb[2] - wa[2]) * nx + (wb[0] - wa[0]) * nz) < 0;
-        skirt(builder, 'M_Precast', [wa, wb], [ya - water + 1, yb - water + 1], { tile: 3, color: pale, flip });
-        skirt(builder, 'prop:steel', [wa, wb], -1.05, { tile: 3, color: steel, flip });
-        skirt(builder, 'prop:steel', [wa, wb], -1.05, { tile: 3, color: steel, flip: !flip });
-        break;
-      }
+    const along = [0];
+    for (let i = 1; i < pts.length; i++) { total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); along.push(total); }
+    if (total < 6) continue;
+    // The unbroken runs: not on a bridge's span, and not in the water.
+    const ok = pts.map(([x, z], i) => !wet(x, z) && !ranges.some(([p, q]) => along[i] / total >= p - 0.004 && along[i] / total <= q + 0.004));
+    for (let i = 0; i < pts.length;) {
+      if (!ok[i]) { i++; continue; }
+      let j = i;
+      while (j + 1 < pts.length && ok[j + 1]) j++;
+      if (j - i >= 3) riverRun(pts.slice(i, j + 1), hw);
+      i = j + 1;
     }
+  }
+
+  /** One unbroken run of the walk: its paving, its wall and its rail. */
+  function riverRun(raw, hw) {
+    const n = raw.length;
+    // The walk's line with its kinks eased (its ends kept), so its edges do not leave wedges at the corners.
+    const run = raw.map((p, i) => {
+      if (i === 0 || i === n - 1) return p;
+      let x = 0, z = 0, c = 0;
+      for (let j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) { x += raw[j][0]; z += raw[j][1]; c++; }
+      return [x / c, z / c];
+    });
+    const tan = run.map((p, i) => {
+      const a = run[Math.max(0, i - 1)], b = run[Math.min(n - 1, i + 1)];
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+      return [dx / l, dz / l];
+    });
+    // How far out the water is, on each side, from every sample (null if none within FAR).
+    const reach = (sgn) => run.map(([x, z], i) => {
+      const nx = -tan[i][1] * sgn, nz = tan[i][0] * sgn;
+      for (let d = hw; d <= hw + FAR; d += 0.5) if (wet(x + nx * d, z + nz * d)) return d;
+      return null;
+    });
+    const sides = [1, -1].map((sgn) => ({ sgn, d: reach(sgn) }));
+    // The river's side is the one that finds the water at more of the samples (and, then, nearer).
+    sides.sort((p, q) => q.d.filter((v) => v !== null).length - p.d.filter((v) => v !== null).length);
+    const { sgn, d: found } = sides[0];
+    if (found.filter((v) => v !== null).length < n * 0.4) return;
+    // Gaps filled from the nearest found distance either side, then the run's distances evened out.
+    const dist = found.slice();
+    for (let i = 0; i < n; i++) {
+      if (dist[i] !== null) continue;
+      let lo = i - 1, hi = i + 1;
+      while (lo >= 0 && found[lo] === null) lo--;
+      while (hi < n && found[hi] === null) hi++;
+      dist[i] = lo >= 0 && hi < n ? found[lo] + (found[hi] - found[lo]) * ((i - lo) / (hi - lo)) : found[lo >= 0 ? lo : hi];
+    }
+    // The wall stands at the water, never inland of it (a wedge of bank would show outside): the distances are spread
+    // outward to cover a jag, then evened out, and never less than what was found.
+    const reachOut = median(dist, 4).map((_, i, v) => Math.max(...v.slice(Math.max(0, i - 4), i + 5)));
+    const smoothed = smooth(smooth(reachOut, 5), 4);
+    const out = dist.map((d, i) => Math.max(hw + 0.6, smoothed[i], d) + 0.3);
+    const norm = (i) => [-tan[i][1] * sgn, tan[i][0] * sgn];
+    const inner = [], outer = [], walk = [];
+    const top = run.map(([x, z], i) => {
+      const [nx, nz] = norm(i);
+      inner.push([x - nx * hw, 0, z - nz * hw]);
+      outer.push([x + nx * out[i], 0, z + nz * out[i]]);
+      // Where the walk's own edge is, and the highest ground (over the mesh's triangles) from there out to the wall: the deck is one
+      // level right across, over all of it.
+      const edgeY = terrain.over(x - nx * hw, z - nz * hw, 0.16, 0.08);
+      walk.push(edgeY);
+      let y = edgeY;
+      for (let d = -hw; d <= out[i]; d += 1) for (const o of [-1, 0, 1]) y = Math.max(y, terrain.over(x + nx * d + tan[i][0] * o, z + nz * d + tan[i][1] * o, 0.3, 0.08));
+      return y;
+    });
+    // Changes only gently along the run: never lowered to follow a dip, raised to clear a hump.
+    const rail = smooth(smooth(top, 2), 2).map((y, i) => Math.max(y, top[i]));
+    for (let i = 0; i < n; i++) { inner[i][1] = rail[i]; outer[i][1] = rail[i]; }
+    let u = 0;
+    for (let i = 0; i < n - 1; i++) {
+      const a = inner[i], b = inner[i + 1], c = outer[i + 1], d = outer[i];
+      const l = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      // Faced up whichever side it is on.
+      const up = ((b[0] - a[0]) * (d[2] - a[2]) - (b[2] - a[2]) * (d[0] - a[0])) < 0;
+      const q = up ? [a, b, c, d] : [a, d, c, b];
+      builder.quad('road:sidewalk', q[0], q[1], q[2], q[3], [q[0][0] / 3, q[0][2] / 3], [q[1][0] / 3, q[1][2] / 3], [q[2][0] / 3, q[2][2] / 3], [q[3][0] / 3, q[3][2] / 3], [1, 1, 1], [0, 1, 0]);
+      builder.collide(q[0], q[1], q[2]); builder.collide(q[0], q[2], q[3]);
+      u += l;
+    }
+    // The wall at the water, faced out over it (skirt faces the left of its edge), and its rail.
+    const edge = outer, drops = rail.map((y) => y - water + 1);
+    const flip = (-(edge[n - 1][2] - edge[0][2]) * norm(0)[0] + (edge[n - 1][0] - edge[0][0]) * norm(0)[1]) < 0;
+    skirt(builder, 'M_Precast', edge, drops, { tile: 3, color: pale, flip });
+    skirt(builder, 'prop:steel', edge, -1.05, { tile: 3, color: steel, flip });
+    skirt(builder, 'prop:steel', edge, -1.05, { tile: 3, color: steel, flip: !flip });
+    // Where the deck stands above the walk's own edge, a curb down to it, facing the walk.
+    const step = rail.map((y, i) => Math.max(0, y - walk[i] + 0.05));
+    if (step.some((d) => d > 0.06)) skirt(builder, 'road:sidewalk', inner, step, { tile: 3, color: [0.92, 0.9, 0.86], flip: !flip, collide: true });
   }
 }

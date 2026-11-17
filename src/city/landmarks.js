@@ -71,11 +71,12 @@ function block(builder, material, x, z, ax, az, w, d, y0, y1, color, { collide =
 
 /**
  * Where President and Mrs. Ford are buried, on the museum's grounds above the river: a low curved wall of granite
- * round paving, open to the east, their two stones before it. It stands inside the half moon of path on the lawn at
- * the museum's south-west (the path is a circle some 37 m across the lawn's radius, centred near (-776, -397)), not
- * out at the building's south-east tip where the diagonal paths cross. Small enough that the paths go on round it.
+ * round paving, open to the east, their two stones before it. It stands on the NORTH side of the museum, inside the
+ * D of sidewalk on the lawn there (the footway from (-712, -582) round the west to (-714, -549), closed on the east
+ * by the path along x -713: some 18 m by 33 m), in the middle of it. Not south of the building. Small enough that the
+ * paths go on round it.
  */
-export const FORD_GRAVE = [-771, -409];
+export const FORD_GRAVE = [-721, -565];
 export function fordGrave(builder, terrain) {
   const [cx, cz] = FORD_GRAVE;
   const g = terrain.heightAt(cx, cz) + 0.1;

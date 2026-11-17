@@ -101,7 +101,7 @@ export function createHud({ data, places, go, flags = () => [], onDrive = () => 
     onDrive(driving);
   }
   // Who you are (H), going to an address (G), flying over the city (B).
-  const playerButton = el('button', { textContent: '☻ Player (H)', title: 'Be the marble, the granite rock, the man or the robot', onclick: () => show('players') });
+  const playerButton = el('button', { textContent: '☻ Player (H)', title: 'Be the marble, the granite rock, Blubber, the man, the woman or the robot', onclick: () => show('players') });
   const addressButton = el('button', { textContent: '⌂ Address (G)', title: 'Go to a street address', onclick: () => show('address') });
   const flyButton = el('button', { textContent: '✈ Fly (B)', title: 'Fly over the city: W A S D to go, X up, Z down', ariaPressed: 'false', onclick: () => setFly(!flying) });
   let flying = false;
@@ -148,7 +148,7 @@ export function createHud({ data, places, go, flags = () => [], onDrive = () => 
   const big = el('canvas', { className: 'big' });
   const bigHint = el('small', { textContent: 'Click to go there · shift-click for a waypoint' });
   const mapPanel = el('div', { className: 'panel map' }, el('header', {}, el('b', { textContent: 'Greater Grand Rapids' }), bigHint, el('button', { className: 'x', textContent: '×', ariaLabel: 'Close', onclick: () => close() })), big);
-  // The player: a card for each of the marble, the granite rock, the man and the robot.
+  // The player: a card for each of the marble, the granite rock, Blubber, the man, the woman and the robot.
   let current = player;
   const cards = new Map();
   const playerGrid = el('div', { className: 'cards' });

@@ -52,7 +52,7 @@ export function sideways(pts) {
  * bridges.js), held at the heights that gives it wherever it is raised over the ground. Returns the strip's
  * edges as [[x, y, z]] left and right, and for each point whether it is raised, for what goes along them.
  */
-export function ribbon(builder, terrain, material, line, width, { lift = 0.08, deckLift = 0, tile = 6, color = [1, 1, 1], deck = null, collide = false, step = 5, snug = 0.45, ends = null, slabs = 0 } = {}) {
+export function ribbon(builder, terrain, material, line, width, { lift = 0.08, deckLift = 0, tile = 6, color = [1, 1, 1], deck = null, collide = false, step = 5, snug = 0.45, ends = null, slabs = 0, cut = null } = {}) {
   // Off a bridge, a strip follows the ground closely: points every `step` metres, lifted at most `snug` more on a slope
   // so it does not sink into the ground between them (the closer the points, the less it needs).
   const pts = deck ? deck.pts : sampleLine(line, step);
@@ -77,7 +77,11 @@ export function ribbon(builder, terrain, material, line, width, { lift = 0.08, d
   const left = [], right = [], raised = [];
   pts.forEach((p, i) => {
     const [nx, nz] = side[i], h = width / 2;
-    const lx = p[0] + nx * h, lz = p[1] + nz * h, rx = p[0] - nx * h, rz = p[1] - nz * h;
+    let lx = p[0] + nx * h, lz = p[1] + nz * h, rx = p[0] - nx * h, rz = p[1] - nz * h;
+    // Its end's corners where they are given (`cut`: [at its start, at its end], each { left, right } [x, z] or null):
+    // where three or more paths meet, each edge stops where it meets the next path's.
+    const c = cut && !deck ? (i === 0 ? cut[0] : i === pts.length - 1 ? cut[1] : null) : null;
+    if (c) { [lx, lz] = c.left; [rx, rz] = c.right; }
     const up = deck && deck.y[i] - deck.ground[i] > 0.25;
     raised.push(Boolean(up));
     if (up) {
@@ -436,12 +440,13 @@ function footJoints(roads, isWalk, { reach = 1.0 } = {}) {
   }
   const grid = new Map(), cell = (v) => Math.floor(v / reach);
   ends.forEach((e, k) => { const key = `${cell(e.p[0])},${cell(e.p[1])}`; if (!grid.has(key)) grid.set(key, []); grid.get(key).push(k); });
-  const out = new Map();
+  const out = new Map(), hubs = [];
   ends.forEach((e, k) => {
     const near = [];
     for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const o of grid.get(`${cell(e.p[0]) + di},${cell(e.p[1]) + dj}`) ?? []) {
       if (o !== k && Math.hypot(ends[o].p[0] - e.p[0], ends[o].p[1] - e.p[1]) <= reach) near.push(o);
     }
+    if (near.length > 1) { hubs.push([k, ...near]); return; }
     if (near.length !== 1) return;
     const o = ends[near[0]];
     if (o.r === e.r) return;
@@ -454,7 +459,71 @@ function footJoints(roads, isWalk, { reach = 1.0 } = {}) {
     m[e.start ? 0 : 1] = e.start ? [-vx, -vz] : [vx, vz];
     out.set(e.r, m);
   });
-  return out;
+  // Three or more meeting: round the meeting point by the way each goes out from it, each edge stopped where it
+  // meets the next one's (on the side toward it), and the piece between their ends paved on its own.
+  const cuts = new Map(), middles = [], seen = new Set();
+  for (const hub of hubs) {
+    const id = [...hub].sort((a, b) => a - b).join(',');
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const arms = hub.map((k) => ends[k]).filter((e, i, all) => all.findIndex((f) => f.r === e.r && f.start === e.start) === i);
+    if (arms.length < 3) continue;
+    const cx = arms.reduce((t, e) => t + e.p[0], 0) / arms.length, cz = arms.reduce((t, e) => t + e.p[1], 0) / arms.length;
+    for (const e of arms) {
+      let ox = e.next[0] - e.p[0], oz = e.next[1] - e.p[1];
+      const ol = Math.hypot(ox, oz) || 1;
+      e.o = [ox / ol, oz / ol]; e.n = [-e.o[1], e.o[0]]; e.h = widthOf(e.r) / 2; e.a = Math.atan2(e.o[1], e.o[0]);
+    }
+    arms.sort((a, b) => a.a - b.a);
+    const most = 2.2;
+    const plus = [], minus = [];
+    arms.forEach((A, i) => {
+      const B = arms[(i + 1) % arms.length];
+      // A's edge on B's side (its left, going out) and B's on A's side: where they cross, both stop there.
+      const pa = [cx + A.n[0] * A.h, cz + A.n[1] * A.h], pb = [cx - B.n[0] * B.h, cz - B.n[1] * B.h];
+      const den = A.o[0] * B.o[1] - A.o[1] * B.o[0];
+      let ta = 0, tb = 0;
+      if (Math.abs(den) > 0.05) {
+        const dx = pb[0] - pa[0], dz = pb[1] - pa[1];
+        ta = (dx * B.o[1] - dz * B.o[0]) / den; tb = (dx * A.o[1] - dz * A.o[0]) / den;
+      }
+      // (Not behind the meeting point, nor so far out an acute corner runs back past the strip's last point.)
+      if (!(ta >= 0 && ta <= most && tb >= 0 && tb <= most)) { ta = Math.max(0, Math.min(most, ta)); tb = Math.max(0, Math.min(most, tb)); if (Math.abs(den) > 0.05 && (ta === 0 || tb === 0)) ta = tb = 0; }
+      plus[i] = [pa[0] + A.o[0] * ta, pa[1] + A.o[1] * ta];
+      minus[(i + 1) % arms.length] = [pb[0] + B.o[0] * tb, pb[1] + B.o[1] * tb];
+    });
+    const ring = [];
+    arms.forEach((e, i) => {
+      // Going out from the meeting point its left is `plus`; as the road runs, that is its left where it starts
+      // here and its right where it ends here.
+      const c = e.start ? { left: plus[i], right: minus[i] } : { left: minus[i], right: plus[i] };
+      const m = cuts.get(e.r) ?? [null, null];
+      m[e.start ? 0 : 1] = c;
+      cuts.set(e.r, m);
+      ring.push(minus[i], plus[i]);
+    });
+    const wide = arms.reduce((w, e) => (e.h > w.h ? e : w));
+    middles.push({ ring, centre: [cx, cz], along: wide.o });
+    // These ends are cut here, not mitred.
+    for (const e of arms) { const m = out.get(e.r); if (m) m[e.start ? 0 : 1] = null; }
+  }
+  return { miters: out, cuts, middles };
+}
+
+/** The piece of paving between the ends of three or more paths that meet (`footJoints`), its slabs along the widest. */
+function middle(builder, terrain, material, { ring, centre, along }, { lift = 0.16, snug = 0.08, tile = 3, color = [1, 1, 1] } = {}) {
+  const at = ([x, z]) => [x, terrain.over(x, z, lift, snug), z];
+  const uv = (q) => [(q[0] * -along[1] + q[2] * along[0]) / tile, (q[0] * along[0] + q[2] * along[1]) / tile];
+  const c = at(centre);
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3) continue;
+    let p = at(a), q = at(b);
+    // Wound to face up.
+    if ((p[2] - c[2]) * (q[0] - c[0]) - (p[0] - c[0]) * (q[2] - c[2]) < 0) [p, q] = [q, p];
+    builder.tri(material, c, p, q, uv(c), uv(p), uv(q), color, [0, 1, 0]);
+    builder.collide(c, p, q);
+  }
 }
 
 /** A builder that keeps nothing: for working out where a strip would lie without drawing it. */
@@ -474,7 +543,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   const ends = junctionEnds(roads, miters);
   const divided = dividedOf(roads);
   const walks = crosswalks(roads);
-  const footMiters = footJoints(roads, (r) => order(r) === 2 && r.subclass !== 'crosswalk');
+  const { miters: footMiters, cuts: footCuts, middles: footMiddles } = footJoints(roads, (r) => order(r) === 2 && r.subclass !== 'crosswalk' && !decks.has(r));
   for (const road of [...roads].sort((a, b) => order(a) - order(b))) {
     const line = road.line;
     probes.road = road;
@@ -522,7 +591,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
       // corners meet: no notch at the outside of the corner, and neither laps over the other.
       const edges = ribbon(builder, terrain, pavement, line, width, {
         lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08, slabs: 1.5,
-        ends: deck ? null : footMiters.get(road),
+        ends: deck ? null : footMiters.get(road), cut: footCuts.get(road) ?? null,
       });
       laid.add(road, edges);
       if (probes.strips && edges) probes.strips.push({ road, ...edges, width, deck, walk: true });
@@ -559,6 +628,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     run((x, z, y) => walks(x, z) || laid.over(x, z, road, 0.3).some((h) => Math.abs(h - y) < 1.0));
   }
   probes.road = null;
+  for (const m of footMiddles) middle(builder, terrain, pavement, m, { tile: 3, color: [1.0, 0.98, 0.94] });
   junctions(builder, terrain, roads, decks, sky);
   fill(builder, bridges, laid);
   // Of the footbridges over the river, one is the Blue Bridge: the one nearest where it stands.

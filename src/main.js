@@ -255,7 +255,7 @@ const hud = createHud({
 });
 
 // ———————————————— the player
-// The physics is a ball; what is drawn on it is the marble, the granite rock, the man or the robot (players.js).
+// The physics is a ball; what is drawn on it is the marble, the granite rock, Blubber, the man, the woman or the robot (players.js).
 const avatars = new Map();
 let playerId = null, avatar = null, vyBefore = 0;
 function setPlayer(id) {
@@ -623,7 +623,7 @@ stage.run((dt) => {
     if (ball.grounded) rollSpin(ball, spinRate);
     turn(q, spinRate, dt);
     avatar.update(dt, { x: ball.x, y: ball.y, z: ball.z, vx: ball.vx, vz: ball.vz, vy: ball.vy, grounded: ball.grounded, flying: false, q, boosting, radius: ball.r, vyBefore, ix: ax, iz: az });
-    roll?.set({ gain: ball.grounded && playerId !== 'human' && playerId !== 'robot' && !def.vehicle ? Math.min(0.25, Math.hypot(ball.vx, ball.vz) * 0.025) : 0, filter: 160 + Math.hypot(ball.vx, ball.vz) * 85 });
+    roll?.set({ gain: ball.grounded && !def.speeds.walker && !def.vehicle ? Math.min(0.25, Math.hypot(ball.vx, ball.vz) * 0.025) : 0, filter: 160 + Math.hypot(ball.vx, ball.vz) * 85 });
     px = ball.x; py = ball.y; pz = ball.z; pvx = ball.vx; pvz = ball.vz;
   }
 

@@ -93,8 +93,76 @@ def do_tile(index, t, core):
     return t['file'], len(trees)
 
 
+WIDTH = {'motorway': 11, 'trunk': 10, 'primary': 10, 'secondary': 9, 'tertiary': 8, 'residential': 7, 'living_street': 5.5, 'unclassified': 7, 'service': 4.5, 'pedestrian': 5, 'track': 3, 'unknown': 6, 'bridleway': 2, 'cycleway': 2, 'path': 1.6, 'steps': 1.8, 'footway': 1.7}
+WALKS = {'footway', 'path', 'cycleway', 'steps', 'pedestrian', 'bridleway'}
+
+
+def clean(index):
+    """
+    Takes out every tree that stands where a tree cannot: in a building (this tile's or a neighbour's), in the water, or on a road
+    or a railway (as src/city/trees.js `blockedBy` would: a road's half width and 0.6 m, a path's 1.9 m, a railway's 2.4 m).
+    Run after the trees are found; it can run again.
+    """
+    from shapely import STRtree, points
+    from shapely.geometry import LineString, Polygon
+    T = index['tile']
+    cache = {}
+
+    def load(i, j):
+        if (i, j) not in cache:
+            name = os.path.join(OUT, f't{i}_{j}.json')
+            cache[(i, j)] = json.load(open(name)) if os.path.exists(name) else None
+        return cache[(i, j)]
+
+    total = gone = 0
+    for t in index['tiles']:
+        i, j = t['i'], t['j']
+        d = load(i, j)
+        if not d or not d.get('trees'):
+            continue
+        bx0, bz0 = index['x0'] + i * T, index['z0'] + j * T
+        keep_box = (bx0 - 40, bz0 - 40, bx0 + T + 40, bz0 + T + 40)
+        near = lambda ring: any(keep_box[0] <= x <= keep_box[2] and keep_box[1] <= z <= keep_box[3] for x, z in ring)
+        solids, lines, widths = [], [], []
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                n = load(i + di, j + dj)
+                if not n:
+                    continue
+                for b in n['buildings']:
+                    if near(b['rings'][0]):
+                        poly = Polygon(b['rings'][0], b['rings'][1:]).buffer(0)
+                        solids.append(poly.buffer(0.8))
+                for w in n['water']:
+                    if w.get('rings') and near(w['rings'][0]):
+                        solids.append(Polygon(w['rings'][0], w['rings'][1:]).buffer(0))
+                if (di, dj) != (0, 0):
+                    continue
+                for r in n['roads']:
+                    if r.get('subtype') == 'water' or r.get('subclass') == 'crosswalk' or len(r.get('line') or []) < 2:
+                        continue
+                    wv = r.get('width')
+                    w = wv[0]['value'] if isinstance(wv, list) and wv else WIDTH.get(r.get('class'), 5)
+                    half = 2.4 if r.get('subtype') == 'rail' else max(w / 2, 1.9) if r.get('class') in WALKS else w / 2 + 0.6
+                    solids.append(LineString(r['line']).buffer(half))
+        tree = STRtree(solids)
+        pts = points([[a[0], a[1]] for a in d['trees']])
+        hit = set(tree.query(pts, predicate='intersects')[0].tolist())
+        kept = [a for k, a in enumerate(d['trees']) if k not in hit]
+        total += len(d['trees']); gone += len(hit)
+        d['trees'] = kept
+        with open(os.path.join(OUT, t['file']), 'w') as f:
+            json.dump(d, f, separators=(',', ':'))
+        print(f"{t['file']}: {len(hit)} of {len(hit) + len(kept)} taken out", file=sys.stderr, flush=True)
+        for key in [k for k in cache if abs(k[0] - i) > 1]:
+            del cache[key]
+    print(f'{gone} trees taken out of {total}', file=sys.stderr)
+
+
 def main():
     index = json.load(open(os.path.join(OUT, 'index.json')))
+    if sys.argv[1:2] == ['clean']:
+        return clean(index)
     core = index['core']
     only = set(sys.argv[2:])
     todo = [t for t in index['tiles'] if os.path.exists(os.path.join(OUT, t['file'])) and (not only or t['file'] in only)]

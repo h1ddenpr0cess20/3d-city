@@ -8,7 +8,7 @@ import { STATION, stationCanopy } from './transit.js';
 import { dress, drape, groundRoads, lay, skirt, widthOf } from './ground.js';
 import { Terrain } from './terrain.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
-import { skywalks } from './bridges.js';
+import { rangesOf, skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
 import { inHeritageHill } from './heritage.js';
@@ -339,6 +339,9 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
 
   // The streets.
   // The skywalks (walkways held up between buildings) are known by running into buildings.
+  // A footbridge's span over a street is mapped as a crosswalk that is a bridge: it is laid as the footbridge it is
+  // (its deck over the street, between its ramps), not as zebra stripes on the street under it.
+  data = { ...data, roads: data.roads.map((r) => (r.subclass === 'crosswalk' && rangesOf(r).length ? { ...r, subclass: 'footbridge' } : r)) };
   const sky = skywalks(data.roads, buildingIndex(data.buildings));
   const bridges = lay(builder, terrain, data.roads, { sky });
   dress(builder, bridges, terrain, groundRoads(data.roads, bridges.decks, buildingIndex(data.buildings)));

@@ -266,6 +266,24 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     terrain.level(ROSA_PARKS.centre[0], ROSA_PARKS.centre[1], 32, 14);
     // The low grass hill in the park, between the circle and the corner where Monroe Avenue meets Monroe Center.
     terrain.mound(-303, -128, 14, 1.6);
+    // The Riverwalk downtown is a promenade on the flood wall, level with the land behind it, well over the water (the map's
+    // ground has it at the water's edge): the bank under it built up, and riverwalkWall draws the wall.
+    if (terrain.waterLevel !== null) {
+      for (const r of data.roads) {
+        if (!/Riverwalk/i.test(r.name ?? '') || rangesOf(r).length) continue;
+        for (let i = 1; i < r.line.length; i++) {
+          const [ax, az] = r.line[i - 1], [bx, bz] = r.line[i], L = Math.hypot(bx - ax, bz - az);
+          if (L < 0.5) continue;
+          const nx = -(bz - az) / L, nz = (bx - ax) / L;
+          for (let t = 0; t <= L; t += 4) {
+            const x = ax + (bx - ax) * (t / L), z = az + (bz - az) * (t / L);
+            // The land behind it: the higher side, 14 m off.
+            const behind = Math.max(terrain.heightAt(x + nx * 14, z + nz * 14), terrain.heightAt(x - nx * 14, z - nz * 14));
+            terrain.embank(x, z, 5, Math.max(behind - 0.3, terrain.waterLevel + 3.5));
+          }
+        }
+      }
+    }
     levelVenues(terrain);
     // What the map had where they now stand (car parks, the city's yard and its sheds, the yard's lanes) is gone.
     const gone = (r) => r.rings && onVenue(r.rings);
@@ -342,8 +360,26 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // A footbridge's span over a street is mapped as a crosswalk that is a bridge: it is laid as the footbridge it is
   // (its deck over the street, between its ramps), not as zebra stripes on the street under it.
   data = { ...data, roads: data.roads.map((r) => (r.subclass === 'crosswalk' && rangesOf(r).length ? { ...r, subclass: 'footbridge' } : r)) };
+  // The Riverwalk is a broad walk (the map gives it a footpath's width, 1.6 m), and so is a footbridge over the river
+  // (the Gillett Bridge's long span): both laid 3.5 m wide.
+  const RIVERWALK = /Riverwalk/i;
+  // (Over the river: the middle of one of its bridged stretches is over water. A path, not a footway: a footway over the
+  // river is a bridge's sidewalk, beside its road.)
+  const pointAt = (line, f) => {
+    let L = 0; for (let i = 1; i < line.length; i++) L += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    let want = f * L;
+    for (let i = 1; i < line.length; i++) {
+      const l = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+      if (want <= l) return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * (want / l), line[i - 1][1] + (line[i][1] - line[i - 1][1]) * (want / l)];
+      want -= l;
+    }
+    return line.at(-1);
+  };
+  const overRiver = (r) => terrain.waterLevel !== null && rangesOf(r).some(([a, b]) => { const [x, z] = pointAt(r.line, (a + b) / 2); return terrain.heightAt(x, z) < terrain.waterLevel; });
+  data = { ...data, roads: data.roads.map((r) => ((r.class === 'footway' || r.class === 'path') && !r.width && (RIVERWALK.test(r.name ?? '') || (r.class === 'path' && overRiver(r))) ? { ...r, width: [{ value: 3.5 }] } : r)) };
   const sky = skywalks(data.roads, buildingIndex(data.buildings));
   const bridges = lay(builder, terrain, data.roads, { sky });
+  if (terrain.waterLevel !== null) riverwalkWall(builder, terrain, data.roads.filter((r) => RIVERWALK.test(r.name ?? '')));
   dress(builder, bridges, terrain, groundRoads(data.roads, bridges.decks, buildingIndex(data.buildings)));
 
   // In a tile, the water that stands higher than the river downtown (the ocean's level): a lake on a hill, the river
@@ -486,4 +522,48 @@ function scatterTrees(terrain, data, built, hole, [ax0, az0, ax1, az1]) {
     }
   }
   return out;
+}
+
+/**
+ * The Riverwalk's flood wall: where the walk runs along the river (not on its own piers, which ground.js dresses), it is
+ * paved out from its edge to the water, level with it, and there a white concrete wall drops into the river, a steel
+ * rail along its top. (The map draws the walk a few metres up the bank; downtown it is a promenade on the wall.)
+ */
+function riverwalkWall(builder, terrain, roads) {
+  const water = terrain.waterLevel, wet = (x, z) => terrain.heightAt(x, z) < water + 0.3;
+  const pale = [0.93, 0.92, 0.9], steel = [0.22, 0.24, 0.26];
+  for (const r of roads) {
+    const line = r.line, hw = widthOf(r) / 2, ranges = rangesOf(r);
+    let total = 0;
+    for (let i = 1; i < line.length; i++) total += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    let run = 0;
+    for (let i = 1; i < line.length; i++) {
+      const [ax, az] = line[i - 1], [bx, bz] = line[i], L = Math.hypot(bx - ax, bz - az);
+      const mid = (run + L / 2) / (total || 1);
+      run += L;
+      if (L < 0.5 || ranges.some(([p, q]) => mid >= p && mid <= q)) continue;
+      const ux = (bx - ax) / L, uz = (bz - az) / L;
+      for (const sgn of [1, -1]) {
+        const nx = -uz * sgn, nz = ux * sgn;
+        // How far out the water is from each end of the stretch (within 30 m), or not at all.
+        const reach = (x, z) => { for (let d = hw; d <= hw + 30; d += 0.5) if (wet(x + nx * d, z + nz * d)) return d; return null; };
+        const da = reach(ax, az), db = reach(bx, bz);
+        if (da === null || db === null || wet(ax, az) || wet(bx, bz)) continue;
+        const ya = terrain.heightAt(ax, az) + 0.22, yb = terrain.heightAt(bx, bz) + 0.22;
+        const ea = [ax + nx * hw, ya, az + nz * hw], eb = [bx + nx * hw, yb, bz + nz * hw];
+        const wa = [ax + nx * da, ya, az + nz * da], wb = [bx + nx * db, yb, bz + nz * db];
+        // The paving, faced up.
+        const up = ((eb[0] - ea[0]) * (wa[2] - ea[2]) - (eb[2] - ea[2]) * (wa[0] - ea[0])) < 0;
+        const [p, q, s2, t] = up ? [ea, eb, wb, wa] : [ea, wa, wb, eb];
+        builder.quad('road:sidewalk', p, q, s2, t, [p[0] / 3, p[2] / 3], [q[0] / 3, q[2] / 3], [s2[0] / 3, s2[2] / 3], [t[0] / 3, t[2] / 3], [1, 1, 1], [0, 1, 0]);
+        builder.collide(p, q, s2); builder.collide(p, s2, t);
+        // The wall at the water, faced out over it (skirt faces the left of its edge), and its rail.
+        const flip = (-(wb[2] - wa[2]) * nx + (wb[0] - wa[0]) * nz) < 0;
+        skirt(builder, 'M_Precast', [wa, wb], [ya - water + 1, yb - water + 1], { tile: 3, color: pale, flip });
+        skirt(builder, 'prop:steel', [wa, wb], -1.05, { tile: 3, color: steel, flip });
+        skirt(builder, 'prop:steel', [wa, wb], -1.05, { tile: 3, color: steel, flip: !flip });
+        break;
+      }
+    }
+  }
 }

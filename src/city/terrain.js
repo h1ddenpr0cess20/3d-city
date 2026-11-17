@@ -145,6 +145,15 @@ export class Terrain {
     return y;
   }
 
+  /** Lifts the ground within `r` metres of (cx, cz) to at least `y`: a bank built up to a level, as behind a wall. */
+  embank(cx, cz, r, y) {
+    const i0 = Math.max(0, Math.floor((cx - r - this.x0) / this.cell)), i1 = Math.min(this.nx - 1, Math.ceil((cx + r - this.x0) / this.cell));
+    const j0 = Math.max(0, Math.floor((cz - r - this.z0) / this.cell)), j1 = Math.min(this.nz - 1, Math.ceil((cz + r - this.z0) / this.cell));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      if (Math.hypot(this.x0 + i * this.cell - cx, this.z0 + j * this.cell - cz) < r) this.h[j * this.nx + i] = Math.max(this.h[j * this.nx + i], y);
+    }
+  }
+
   /** Raises a low hill `height` metres high at (cx, cz), easing out to nothing `r` metres off: a park's mound. */
   mound(cx, cz, r, height) {
     for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {

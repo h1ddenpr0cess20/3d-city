@@ -122,7 +122,8 @@ const bases = new Map();
 const WHITE = [1, 1, 1];
 /** What a surface's texture is multiplied by: the colour the engine's town paints its tops in. */
 function baseOf(material) {
-  if (!material.startsWith('surface:')) return WHITE;
+  // (The surfaces Rivertown's look dresses, rt/look.js, carry their own colour.)
+  if (!material.startsWith('surface:') || material === 'surface:concrete' || material === 'surface:dirt') return WHITE;
   let c = bases.get(material);
   if (!c) {
     const top = SURFACES[material.slice(8)]?.top;

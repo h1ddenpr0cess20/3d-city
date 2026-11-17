@@ -4,12 +4,19 @@ import { SCALE } from './config.js';
 import { CELL } from './builder.js';
 import { dressForNight, forgetGlow } from './night.js';
 import { foliageTexture } from 'madness-engine/textures/foliage';
-import { materialFor as designMaterial } from './rt/look.js';
+import { dressesGround, groundMaterial, materialFor as designMaterial } from './rt/look.js';
 
 /** The material a part of the city is drawn with, from the name the builder gave it. */
 export function materialFor(GFX, name, cache, painted) {
   if (cache.has(name)) return cache.get(name);
   let m;
+  if (dressesGround(name)) {
+    // The ground in Rivertown's scanned surfaces (rt/look.js).
+    m = groundMaterial(GFX, name);
+    dressForNight(GFX, name, m);
+    cache.set(name, m);
+    return m;
+  }
   if (name.startsWith('M_')) {
     // Rivertown's designs: scanned textures at their real size, glass, trim (rt/look.js).
     m = designMaterial(GFX, name);

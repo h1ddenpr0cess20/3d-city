@@ -190,7 +190,10 @@ export class Terrain {
         const k = (i * 7 + j * 13) % 4;
         const urban = built ? built(this.x0 + (i + 0.5) * cell, this.z0 + (j + 0.5) * cell) : false;
         const at = urban ? (q) => [q[0] / urbanTile, q[2] / urbanTile] : uv;
-        builder.quad(urban ? pavedMaterial : grassMaterial, a, b, c, d, at(a), at(b), at(c), at(d), urban ? grey[k] : green[k]);
+        // Under the river (all of it below the water): silt, dark as a riverbed is, not lawn seen through the shallows.
+        const level = this.surface ? this.surface(a[0], a[2]) : this.waterLevel;
+        const under = !urban && level !== null && level !== undefined && Math.max(a[1], b[1], c[1], d[1]) < level - 0.02;
+        builder.quad(urban ? pavedMaterial : under ? 'ground:riverbed' : grassMaterial, a, b, c, d, at(a), at(b), at(c), at(d), urban ? grey[k] : under ? [1, 1, 1] : green[k]);
         builder.collide(a, b, c);
         builder.collide(a, c, d);
       }

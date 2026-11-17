@@ -162,7 +162,8 @@ function textureOf(GFX, kind, [sx, sy], painted = null) {
     map.anisotropy = 8;
     const bump = new GFX.CanvasTexture(c);
     bump.wrapS = bump.wrapT = GFX.RepeatWrapping;
-    textures.set(kind, { map, bump });
+    const also = [];
+    textures.set(kind, { map, bump, canvas: c, also });
     if (scan) {
       // The scan, scaled so its average is a light grey: the material's colour then tints it as it tints the painted one.
       const img = new Image();
@@ -177,6 +178,7 @@ function textureOf(GFX, kind, [sx, sy], painted = null) {
         g.putImageData(px, 0, 0);
         map.needsUpdate = true;
         bump.needsUpdate = true;
+        for (const t of also) t.needsUpdate = true;
       };
       img.src = `${import.meta.env?.BASE_URL ?? '/'}scans/${scan}.jpg`;
     }
@@ -224,4 +226,38 @@ export function materialFor(GFX, name) {
 /** 0 by day, 1 by night: the windows, signs and lamps come on. */
 export function setGlow(night) {
   for (const [m, k] of glowing) m.emissiveIntensity = k * night;
+}
+
+/**
+ * 3d-city's ground, as Rivertown dressed it: its name -> [Rivertown's material, the metres one repeat of 3d-city's
+ * texture coordinates covers there (its surfaces' `tile`)].
+ */
+const GROUND = {
+  'road:asphalt': ['M_Asphalt', 2], 'road:lot': ['M_Asphalt_Old', 2], 'road:concrete': ['M_Curb', 3], 'road:sidewalk': ['M_Sidewalk', 3],
+  'ground:turf': ['M_Grass', 1.5], 'ground:lawn': ['M_Grass', 1.5], 'ground:riverbed': ['M_Ground_Riverbed', 1.5], 'ground:pavers': ['M_Pavers_Brick', 1.6], 'ground:plaza': ['M_Plaza', 3], 'ground:path': ['M_Plaza', 2],
+  'ground:ballast': ['M_Ballast', 2], 'surface:dirt': ['M_Ground_Dirt', 2], 'surface:concrete': ['M_Concrete_Dark', 3],
+};
+export const dressesGround = (name) => name in GROUND;
+
+/** The engine material for one of 3d-city's ground surfaces, in Rivertown's look: its own copy of the texture,
+ * repeated to the scan's real size, tinted by 3d-city's colours at each corner. */
+export function groundMaterial(GFX, name) {
+  if (made.has(name)) return made.get(name);
+  const [key, tile] = GROUND[name];
+  const r = recipe(key), f = flat(key);
+  const t = textureOf(GFX, r.kind, r.size, r.painted);
+  const own = (color) => {
+    const x = new GFX.CanvasTexture(t.canvas);
+    x.wrapS = x.wrapT = GFX.RepeatWrapping;
+    if (color) x.colorSpace = GFX.SRGBColorSpace;
+    x.anisotropy = 8;
+    x.repeat.set(tile / r.size[0], tile / r.size[1]);
+    t.also.push(x);
+    return x;
+  };
+  const map = own(true), bump = own(false);
+  const m = new GFX.MeshStandardMaterial({ name, color: new GFX.Color(r.tint ?? f.color).multiplyScalar(r.lift ?? 1), vertexColors: true, map, bumpMap: bump, bumpScale: r.bump ?? 0.6, roughness: 0.88, metalness: 0 });
+  m.antiTile = true;
+  made.set(name, m);
+  return m;
 }

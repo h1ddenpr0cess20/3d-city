@@ -128,9 +128,22 @@ const groundAt = (x, z) => {
   return (inCore ? null : metro?.heightAt(x, z)) ?? t.heightAt(x, z);
 };
 
-// Where we start: on a main street near the middle of town.
+// Where we start: on Monroe Center, downtown's brick street, right beside Rosa Parks Circle (or, without it, a main
+// street near the middle of town).
 const toTiles = (x, z) => [(x - city.bounds.x0) / SCALE, (z - city.bounds.z0) / SCALE];
 function startPoint() {
+  const [cx, cz] = ROSA_PARKS.centre;
+  let near = null;
+  for (const r of roads) {
+    if (r.subtype !== 'road' || !/^Monroe Center/.test(r.name ?? '')) continue;
+    for (let i = 1; i < r.line.length; i++) {
+      const [a, b] = [r.line[i - 1], r.line[i]], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((cx - a[0]) * dx + (cz - a[1]) * dz) / l2)), x = a[0] + dx * t, z = a[1] + dz * t;
+      const d = Math.hypot(x - cx, z - cz);
+      if (!near || d < near.d) near = { d, x, z };
+    }
+  }
+  if (near) return near;
   let best = null;
   for (const r of roads) {
     if (!['primary', 'secondary', 'tertiary'].includes(r.class) || r.subtype !== 'road' || r.flags?.some((f) => f.values?.includes('is_bridge'))) continue;

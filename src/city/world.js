@@ -1,7 +1,7 @@
 import { Builder } from './builder.js';
 import { footOf } from './buildings.js';
 import { Designs } from './rt/buildings.js';
-import { devosHall, vitesse as designVitesse } from './rt/landmarks.js';
+import { devosHall, devosPlace, vitesse as designVitesse } from './rt/landmarks.js';
 import { shopfronts, signs } from './storefronts.js';
 import { MARKET, downtownMarket } from './market.js';
 import { STATION, stationCanopy } from './transit.js';
@@ -381,6 +381,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     if (b.id === STAGE_ID) return;
     if (b.name === MARKET) { downtownMarket(builder, terrain, b, data.lidar?.[b.id], i); return; }
     if (b.id === STATION.canopy) { stationCanopy(builder, terrain, b); return; }
+    if (b.name === 'DeVos Place Convention Center' && b.rings?.[0]) { devosPlace(builder, (x, y) => terrain.heightAt(x, -y), b.rings[0]); return; }
     const outer = b.rings?.[0];
     if (!outer || outer.length < 3) return;
     if (!b.id) b = { ...b, id: `${tile?.key ?? 'core'}_${i}` };

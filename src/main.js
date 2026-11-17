@@ -31,6 +31,7 @@ import { createHud } from './hud.js';
 import { createFlags } from './flags.js';
 import { nightTick, setNight } from './city/night.js';
 import { createDrive } from './drive.js';
+import { createSpire } from './spire.js';
 import { PLAYERS, PLAYER_LIST } from './players.js';
 import { loadAddresses, search as searchAddresses } from './addresses.js';
 import { driveRoads, driveLots } from './city/ground.js';
@@ -127,6 +128,10 @@ const groundAt = (x, z) => {
   const inCore = x >= city.bounds.x0 && x <= city.bounds.x1 && z >= city.bounds.z0 && z <= city.bounds.z1;
   return (inCore ? null : metro?.heightAt(x, z)) ?? t.heightAt(x, z);
 };
+
+// The spire in East Grand Rapids, by Grand Rapids Ophthalmology: Alan on top, watching downtown.
+const spire = hasMetro ? createSpire(GFX, { at: [6390, -1322], groundAt, toTiles: (x, z) => [(x - city.bounds.x0) / SCALE, (z - city.bounds.z0) / SCALE], scale: SCALE }) : null;
+if (spire) scene.add(spire.group);
 
 // Where we start: on Monroe Center, downtown's brick street, right beside Rosa Parks Circle (or, without it, a main
 // street near the middle of town).
@@ -481,6 +486,7 @@ document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
 
 stage.run((dt) => {
+  spire?.update(dt);
   {
     // Turn the current to the river's way where the camera is, smoothly, so a bend is not a jolt.
     const [fx, fz] = flowAt(stage.target.x * SCALE + city.bounds.x0, stage.target.z * SCALE + city.bounds.z0);

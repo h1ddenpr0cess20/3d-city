@@ -4,11 +4,27 @@ import { SCALE } from './config.js';
 import { CELL } from './builder.js';
 import { dressForNight, forgetGlow } from './night.js';
 import { foliageTexture } from 'madness-engine/textures/foliage';
+import { insideOf } from './rt/buildings.js';
+import { dressesGround, groundMaterial, materialFor as designMaterial } from './rt/look.js';
 
 /** The material a part of the city is drawn with, from the name the builder gave it. */
 export function materialFor(GFX, name, cache, painted) {
   if (cache.has(name)) return cache.get(name);
   let m;
+  if (dressesGround(name)) {
+    // The ground in Rivertown's scanned surfaces (rt/look.js).
+    m = groundMaterial(GFX, name);
+    dressForNight(GFX, name, m);
+    cache.set(name, m);
+    return m;
+  }
+  if (name.startsWith('M_')) {
+    // Rivertown's designs: scanned textures at their real size, glass, trim (rt/look.js).
+    m = designMaterial(GFX, name);
+    dressForNight(GFX, name, m);
+    cache.set(name, m);
+    return m;
+  }
   if (name.startsWith('prop:')) {
     if (name === 'prop:glass') {
       // A greenhouse's glass: clear, bright with the sky, a little lit from within.
@@ -85,28 +101,40 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
     geometry.setAttribute('position', new GFX.BufferAttribute(p.pos, 3));
     geometry.setAttribute('normal', new GFX.BufferAttribute(p.nor, 3));
     geometry.setAttribute('uv', new GFX.BufferAttribute(p.uv, 2));
-    geometry.setAttribute('color', new GFX.BufferAttribute(p.col, 3));
+    // (Rivertown's designs take their colour from their material, not from each corner.)
+    if (!p.material.startsWith('M_')) geometry.setAttribute('color', new GFX.BufferAttribute(p.col, 3));
     geometry.computeBoundingSphere();
     // A city is millions of triangles that never change: once on the card, the page lets go of its own copy.
     for (const a of Object.values(geometry.attributes)) a.freeAfterUpload = true;
     const mesh = new GFX.Mesh(geometry, materialFor(GFX, p.material, cache, painted));
     if (p.lod) {
       // The cell's centre in tiles, and how far its corner is from it, for choosing by distance.
-      mesh.userData.lod = { kind: p.lod, x: (p.x - bounds.x0) / SCALE, z: (p.z - bounds.z0) / SCALE, r: CELL * 0.71 / SCALE };
+      mesh.userData.lod = { kind: p.lod, x: (p.x - bounds.x0) / SCALE, z: (p.z - bounds.z0) / SCALE, r: CELL * 0.71 / SCALE, key: `${Math.floor(p.x / CELL)}|${Math.floor(p.z / CELL)}` };
       lods.push(mesh);
     }
     const solid = p.material.startsWith('wall:') || p.material.startsWith('tree:') || p.material.includes('roof') || p.material.includes('shingles') || p.material.includes('membrane');
     mesh.castShadow = solid;
     mesh.receiveShadow = p.material !== 'water';
     group.add(mesh);
+    return mesh;
   };
   for (const p of parts) add(p);
-  // Cells of full-size trees, made the first time the camera is near them: { cells: Map(key -> trees), make(trees) -> parts }.
-  group.userData.pending = full ? [...full.cells].map(([key, trees]) => {
+  // What is made the first time the camera comes near its cell: full-size trees ({ cells: Map(key -> trees),
+  // make(trees) -> parts }), and buildings' full detail ({ ..., range: 'near', one: true }: one cell a frame, nearest
+  // first, its far version drawn until it is made).
+  const lazy = Array.isArray(full) ? full : full ? [full] : [];
+  group.userData.pending = lazy.flatMap((f) => [...f.cells].map(([key, items]) => {
     const [i, j] = key.split('|').map(Number);
-    return { x: ((i + 0.5) * CELL - bounds.x0) / SCALE, z: ((j + 0.5) * CELL - bounds.z0) / SCALE, trees };
-  }) : [];
-  group.userData.build = (trees) => { for (const p of full.make(trees)) add(p); };
+    return { key, x: ((i + 0.5) * CELL - bounds.x0) / SCALE, z: ((j + 0.5) * CELL - bounds.z0) / SCALE, items, make: f.make, range: f.range ?? 'hi', one: f.one };
+  }));
+  group.userData.detailed = new Map();
+  const shells = lazy.flatMap((f) => f.shells ?? []);
+  group.userData.inside = shells.length ? insideOf(shells) : null;
+  group.userData.build = (c) => {
+    const made = c.make(c.items).map(add);
+    // A building cell's detail is let go again when the camera is far from it (and made again if it comes back).
+    if (c.one) group.userData.detailed.set(c.key, { c, meshes: made });
+  };
   group.scale.setScalar(1 / SCALE);
   group.position.set(-bounds.x0 / SCALE, 0, -bounds.z0 / SCALE);
   group.userData.lods = lods;
@@ -116,20 +144,41 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
 /** How far, in metres, the full trees and the lamps are drawn, and the thin trees after them. */
 export const RANGE = { hi: 260, near: 650, lo: 1500 };
 
-/** Shows each cell of trees and lamps that is the right distance from (x, z) tiles; call as the camera moves. */
-export function chooseLods(group, x, z) {
+/**
+ * Shows each cell of trees and lamps that is the right distance from (x, z) tiles; call as the camera moves. `eye`:
+ * the camera, [x, y, z] metres: a cell with a building it is inside is shown in its far version (seen from inside, a
+ * wall is not drawn, but the sides of its windows' openings would be, as rows of posts).
+ */
+export function chooseLods(group, x, z, eye = null) {
   const hi = RANGE.hi / SCALE, near = RANGE.near / SCALE, lo = RANGE.lo / SCALE;
-  const { pending } = group.userData;
+  const { pending, detailed } = group.userData;
+  let next = null;
   for (let i = pending.length - 1; i >= 0; i--) {
-    const c = pending[i];
-    if (Math.hypot(c.x - x, c.z - z) - CELL * 0.71 / SCALE >= hi) continue;
-    group.userData.build(c.trees);
+    const c = pending[i], d = Math.hypot(c.x - x, c.z - z) - CELL * 0.71 / SCALE;
+    if (d >= RANGE[c.range] / SCALE) continue;
+    if (c.one) { if (!next || d < next.d) next = { c, d }; continue; }
+    group.userData.build(c);
     pending.splice(i, 1);
   }
+  if (next) { pending.splice(pending.indexOf(next.c), 1); group.userData.build(next.c); }
+  for (const [key, { c, meshes }] of detailed) {
+    if (Math.hypot(c.x - x, c.z - z) - CELL * 0.71 / SCALE < near) continue;
+    for (const m of meshes) {
+      group.remove(m);
+      m.geometry.dispose();
+      const k = group.userData.lods.indexOf(m);
+      if (k >= 0) group.userData.lods.splice(k, 1);
+    }
+    detailed.delete(key);
+    pending.push(c);
+  }
+  const inCell = eye && group.userData.inside ? group.userData.inside(eye[0], eye[1], eye[2]) : null;
   for (const mesh of group.userData.lods) {
-    const { kind, x: cx, z: cz, r } = mesh.userData.lod;
+    const { kind, x: cx, z: cz, r, key } = mesh.userData.lod;
+    const within = key === inCell;
     const d = Math.hypot(cx - x, cz - z) - r;
-    mesh.visible = kind === 'hi' ? d < hi : kind === 'near' ? d < near : d >= hi * 0.9 && d < lo;
+    // A building's detail and its far version share a cell (and so `d`): exactly one of the two is drawn.
+    mesh.visible = kind === 'hi' ? d < hi : kind === 'near' ? d < near : kind === 'detail' ? d < hi && !within : kind === 'far' ? d >= hi || !detailed.has(key) || within : d >= hi * 0.9 && d < lo;
   }
 }
 

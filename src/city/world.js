@@ -1,33 +1,37 @@
 import { Builder } from './builder.js';
-import { building, footOf } from './buildings.js';
+import { footOf } from './buildings.js';
+import { Designs } from './rt/buildings.js';
+import { devosHall, devosPlace, vitesse as designVitesse } from './rt/landmarks.js';
 import { shopfronts, signs } from './storefronts.js';
 import { MARKET, downtownMarket } from './market.js';
 import { STATION, stationCanopy } from './transit.js';
 import { dress, drape, groundRoads, lay, skirt, widthOf } from './ground.js';
 import { Terrain } from './terrain.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
-import { skywalks } from './bridges.js';
+import { rangesOf, skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
 import { inHeritageHill } from './heritage.js';
-import { ROSA_PARKS, STAGE_ID, VITESSE, fordGrave, inRosaParks, museumDomes, museumPorch, rosaParks, vitesse } from './landmarks.js';
+import { ROSA_PARKS, STAGE_ID, VITESSE, fordGrave, inRosaParks, museumDomes, museumPorch, rosaParks } from './landmarks.js';
 import { SITES, acrisureAmphitheater, amwayStadium, inVenue, levelVenues, onVenue } from './venues.js';
 
 /** What a patch of land-use is laid as: the engine's floor surface and a tint. */
+// (A park's or a lawn's grass is `ground:lawn`: grass as the ground's is, told apart so it can be checked; see dropFloating.)
 const LAND = {
-  park: ['ground:turf', [0.95, 1.0, 0.9]],
-  grass: ['ground:turf', [0.9, 0.98, 0.85]],
-  pitch: ['ground:turf', [0.8, 1.0, 0.75]],
-  recreation_ground: ['ground:turf', [0.9, 1.0, 0.85]],
-  dog_park: ['ground:turf', [0.9, 1.0, 0.85]],
+  park: ['ground:lawn', [0.95, 1.0, 0.9]],
+  grass: ['ground:lawn', [0.9, 0.98, 0.85]],
+  pitch: ['ground:lawn', [0.8, 1.0, 0.75]],
+  recreation_ground: ['ground:lawn', [0.9, 1.0, 0.85]],
+  dog_park: ['ground:lawn', [0.9, 1.0, 0.85]],
   playground: ['ground:path', [1, 1, 1]],
-  pedestrian: ['ground:pavers', [1, 1, 1]],
-  plaza: ['ground:pavers', [1, 1, 1]],
+  // Plain square concrete slabs, not brick: the brick pavers are the brick streets'.
+  pedestrian: ['ground:plaza', [1, 1, 1]],
+  plaza: ['ground:plaza', [1, 1, 1]],
   construction: ['surface:dirt', [0.9, 0.9, 0.9]],
   industrial: ['road:concrete', [0.9, 0.9, 0.9]],
   railway: ['ground:ballast', [1, 1, 1]],
-  school: ['ground:turf', [0.85, 0.95, 0.8]],
-  university: ['ground:turf', [0.85, 0.95, 0.8]],
+  school: ['ground:lawn', [0.85, 0.95, 0.8]],
+  university: ['ground:lawn', [0.85, 0.95, 0.8]],
   hospital: ['road:concrete', [1, 1, 1]],
 };
 
@@ -126,6 +130,116 @@ function streetward(roads) {
 }
 
 /**
+ * The height of what `materials` lay at (x, z) (the top one), or null where they lay nothing. Brick pavers count
+ * only where they are a brick street's (their colour), not a plaza's.
+ */
+function surfaceOf(builder, materials) {
+  const C = 8, grid = new Map(), tris = [];
+  for (const p of builder.parts.values()) {
+    if (!materials.includes(p.material)) continue;
+    const pos = p.pos.data, col = p.col.data, n = p.pos.length;
+    for (let k = 0; k < n; k += 9) {
+      if (p.material === 'ground:pavers' && col[k / 3] - col[k / 3 + 2] <= 0.15) continue;
+      const t = [pos[k], pos[k + 1], pos[k + 2], pos[k + 3], pos[k + 4], pos[k + 5], pos[k + 6], pos[k + 7], pos[k + 8]];
+      const id = tris.push(t) - 1;
+      for (let i = Math.floor(Math.min(t[0], t[3], t[6]) / C); i <= Math.floor(Math.max(t[0], t[3], t[6]) / C); i++)
+        for (let j = Math.floor(Math.min(t[2], t[5], t[8]) / C); j <= Math.floor(Math.max(t[2], t[5], t[8]) / C); j++) {
+          const key = `${i},${j}`;
+          if (!grid.has(key)) grid.set(key, []);
+          grid.get(key).push(id);
+        }
+    }
+  }
+  return (x, z) => {
+    let best = null;
+    for (const id of grid.get(`${Math.floor(x / C)},${Math.floor(z / C)}`) ?? []) {
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = tris[id];
+      const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (Math.abs(d) < 1e-9) continue;
+      const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+      if (u < 0 || v < 0 || u + v > 1) continue;
+      const y = u * ay + v * by + (1 - u - v) * cy;
+      best = best === null ? y : Math.max(best, y);
+    }
+    return best;
+  };
+}
+
+/**
+ * A park's or a lawn's grass is draped over the ground with few points: between them it can rise over a road, a
+ * car park or a pavement beside it, or float where the ground falls away. Where it does it is left out (what lies
+ * there shows: the road, or the ground's own grass).
+ */
+function dropFloating(builder, terrain) {
+  const paved = surfaceOf(builder, ['road:asphalt', 'road:lot', 'ground:pavers', 'road:sidewalk', 'road:concrete']);
+  for (const p of builder.parts.values()) {
+    if (p.material !== 'ground:lawn') continue;
+    const pos = p.pos.data, n = p.pos.length, keep = [];
+    for (let k = 0; k < n; k += 9) {
+      const v = [0, 3, 6].map((o) => [pos[k + o], pos[k + o + 1], pos[k + o + 2]]);
+      const probes = [...v, v.reduce((s, q) => [s[0] + q[0] / 3, s[1] + q[1] / 3, s[2] + q[2] / 3], [0, 0, 0]),
+        ...[0, 1, 2].map((i) => v[i].map((c, j) => (c + v[(i + 1) % 3][j]) / 2))];
+      const floats = probes.some(([x, y, z]) => {
+        if (y - terrain.heightAt(x, z) > 0.25 + 0.08) return true;
+        const r = paved(x, z);
+        return r !== null && y > r - 0.05;
+      });
+      if (!floats) keep.push(k);
+    }
+    if (keep.length === n / 9) continue;
+    for (const [name, size] of [['pos', 9], ['nor', 9], ['uv', 6], ['col', 9]]) {
+      const src = p[name].data, out = new Float32Array(keep.length * size);
+      keep.forEach((k, i) => out.set(src.subarray((k / 9) * size, (k / 9) * size + size), i * size));
+      p[name].data = out;
+      p[name].length = out.length;
+    }
+  }
+}
+
+/** (x, y) in Blender's frame -> a unit vector toward the nearest street within 80 m, or null (Rivertown's street_dir). */
+function towardStreet(roads) {
+  const C = 40, grid = new Map();
+  for (const r of roads) {
+    if (r.subtype !== 'road' || ['footway', 'path', 'steps', 'cycleway', 'pedestrian', 'track', 'bridleway'].includes(r.class)) continue;
+    for (const [x, z] of sampleLine(r.line, 3)) {
+      const k = `${Math.floor(x / C)},${Math.floor(-z / C)}`;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push([x, -z]);
+    }
+  }
+  return (x, y) => {
+    let best = null;
+    const i0 = Math.floor(x / C), j0 = Math.floor(y / C);
+    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) for (const [px, py] of grid.get(`${i0 + di},${j0 + dj}`) ?? []) {
+      const d = Math.hypot(px - x, py - y);
+      if (!best || d < best[0]) best = [d, px, py];
+    }
+    if (!best || best[0] > 80 || best[0] < 1e-6) return null;
+    return [(best[1] - x) / best[0], (best[2] - y) / best[0]];
+  };
+}
+
+/** A footprint ([x, z] ring) -> [the businesses inside it, those within 80 m], lower case. */
+function placeIndex(places) {
+  const C = 100, grid = new Map();
+  for (const [name, x, z] of places) {
+    const k = `${Math.floor(x / C)},${Math.floor(z / C)}`;
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push([String(name).toLowerCase(), x, z]);
+  }
+  return (ring) => {
+    let cx = 0, cz = 0;
+    for (const [x, z] of ring) { cx += x / ring.length; cz += z / ring.length; }
+    const names = [], near = [];
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) for (const [n, x, z] of grid.get(`${Math.floor(cx / C) + di},${Math.floor(cz / C) + dj}`) ?? []) {
+      if ((x - cx) ** 2 + (z - cz) ** 2 < 80 ** 2) near.push(n);
+      if (inside([ring], x, z)) names.push(n);
+    }
+    return [names, near];
+  };
+}
+
+/**
  * Everything the data says, built into triangles: the ground, the water, the
  * streets, the buildings. Pure maths on plain objects, so it runs in a test
  * as well as in the page.
@@ -150,6 +264,26 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // Rosa Parks Circle stands on level ground, and so do the stadium and the amphitheater.
   if (!tile) {
     terrain.level(ROSA_PARKS.centre[0], ROSA_PARKS.centre[1], 32, 14);
+    // The low grass hill in the park, between the circle and the corner where Monroe Avenue meets Monroe Center.
+    terrain.mound(-303, -128, 14, 1.6);
+    // The Riverwalk downtown is a promenade on the flood wall, level with the land behind it, well over the water (the map's
+    // ground has it at the water's edge): the bank under it built up, and riverwalkWall draws the wall.
+    if (terrain.waterLevel !== null) {
+      for (const r of data.roads) {
+        if (!/Riverwalk/i.test(r.name ?? '') || rangesOf(r).length) continue;
+        for (let i = 1; i < r.line.length; i++) {
+          const [ax, az] = r.line[i - 1], [bx, bz] = r.line[i], L = Math.hypot(bx - ax, bz - az);
+          if (L < 0.5) continue;
+          const nx = -(bz - az) / L, nz = (bx - ax) / L;
+          for (let t = 0; t <= L; t += 4) {
+            const x = ax + (bx - ax) * (t / L), z = az + (bz - az) * (t / L);
+            // The land behind it: the higher side, 14 m off.
+            const behind = Math.max(terrain.heightAt(x + nx * 14, z + nz * 14), terrain.heightAt(x - nx * 14, z - nz * 14));
+            terrain.embank(x, z, 5, Math.max(behind - 0.3, terrain.waterLevel + 3.5));
+          }
+        }
+      }
+    }
     levelVenues(terrain);
     // What the map had where they now stand (car parks, the city's yard and its sheds, the yard's lanes) is gone.
     const gone = (r) => r.rings && onVenue(r.rings);
@@ -203,7 +337,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
   for (const l of layers) {
     const [material, color] = LAND[l.subtype] ?? LAND[l.class] ?? [];
-    if (material) drape(builder, terrain, material, l.rings, { lift: 0.08, tile: material === 'ground:turf' ? 1.5 : material === 'ground:pavers' ? 1.6 : 2, color, most: 12 });
+    if (material) drape(builder, terrain, material, l.rings, { lift: 0.08, tile: material === 'ground:lawn' ? 1.5 : material === 'ground:pavers' ? 1.6 : material === 'ground:plaza' ? 3 : 2, color, most: 12 });
   }
   // The riverfront round the amphitheater, where the city's yard was: lawn (the Green Ribbon along the river).
   if (!tile) drape(builder, terrain, 'ground:turf', [SITES[1]], { lift: 0.1, tile: 1.5, color: [0.92, 1.02, 0.86], most: 12 });
@@ -223,8 +357,61 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
 
   // The streets.
   // The skywalks (walkways held up between buildings) are known by running into buildings.
+  // A footbridge's span over a street is mapped as a crosswalk that is a bridge: it is laid as the footbridge it is
+  // (its deck over the street, between its ramps), not as zebra stripes on the street under it.
+  data = { ...data, roads: data.roads.map((r) => (r.subclass === 'crosswalk' && rangesOf(r).length ? { ...r, subclass: 'footbridge' } : r)) };
+  // The Riverwalk is a broad walk (the map gives it a footpath's width, 1.6 m), and so is a footbridge over the river
+  // (the Gillett Bridge's long span): both laid 3.5 m wide.
+  const RIVERWALK = /Riverwalk/i;
+  // (Over the river: the middle of one of its bridged stretches is over water. A path, not a footway: a footway over the
+  // river is a bridge's sidewalk, beside its road.)
+  const pointAt = (line, f) => {
+    let L = 0; for (let i = 1; i < line.length; i++) L += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    let want = f * L;
+    for (let i = 1; i < line.length; i++) {
+      const l = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+      if (want <= l) return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * (want / l), line[i - 1][1] + (line[i][1] - line[i - 1][1]) * (want / l)];
+      want -= l;
+    }
+    return line.at(-1);
+  };
+  const overRiver = (r) => terrain.waterLevel !== null && rangesOf(r).some(([a, b]) => { const [x, z] = pointAt(r.line, (a + b) / 2); return terrain.heightAt(x, z) < terrain.waterLevel; });
+  data = { ...data, roads: data.roads.map((r) => ((r.class === 'footway' || r.class === 'path') && !r.width && (RIVERWALK.test(r.name ?? '') || (r.class === 'path' && overRiver(r))) ? { ...r, width: [{ value: 3.5 }] } : r)) };
+  // A footbridge over the river whose end meets nothing (the map stops the Gillett Bridge at the water's edge, its deck
+  // high over the walk beneath) goes on the way it was going, up the bank until it is about to meet a building or
+  // 25 m on, so it comes down onto the ground there instead of stopping in the air. Its bridged stretches, as fractions
+  // of its length, are kept where they were.
+  {
+    const ends = [];
+    for (const r of data.roads) if (r.line.length > 1) ends.push(r.line[0], r.line.at(-1));
+    const met = (p, self) => ends.some((q) => q !== self && Math.hypot(q[0] - p[0], q[1] - p[1]) < 6);
+    const near = (x, z) => data.buildings.some((b) => { const o = b.rings?.[0]; return o && Math.abs(o[0][0] - x) < 400 && Math.abs(o[0][1] - z) < 400 && inside(b.rings, x, z); });
+    const lengthOf = (line) => { let L = 0; for (let i = 1; i < line.length; i++) L += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]); return L; };
+    data = { ...data, roads: data.roads.map((r) => {
+      if (r.class !== 'path' || !overRiver(r)) return r;
+      let line = r.line.slice();
+      const L0 = lengthOf(line);
+      let head = 0;
+      for (const atEnd of [false, true]) {
+        const p = atEnd ? line.at(-1) : line[0], q = atEnd ? line.at(-2) : line[1];
+        if (met(p, atEnd ? r.line.at(-1) : r.line[0])) continue;
+        const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, ux = (p[0] - q[0]) / l, uz = (p[1] - q[1]) / l;
+        let d = 0;
+        while (d < 25 && !near(p[0] + ux * (d + 2.5), p[1] + uz * (d + 2.5))) d += 1;
+        if (d < 2) continue;
+        const e = [p[0] + ux * d, p[1] + uz * d];
+        if (atEnd) line.push(e); else { line.unshift(e); head = d; }
+      }
+      const L1 = lengthOf(line);
+      if (L1 === L0) return r;
+      const map = (f) => (head + f * L0) / L1;
+      const remap = (rules) => (Array.isArray(rules) ? rules.map((x) => (x.between ? { ...x, between: x.between.map(map) } : x)) : rules);
+      return { ...r, line, flags: remap(r.flags), level: remap(r.level), surface: remap(r.surface) };
+    }) };
+  }
   const sky = skywalks(data.roads, buildingIndex(data.buildings));
   const bridges = lay(builder, terrain, data.roads, { sky });
+  if (terrain.waterLevel !== null) riverwalkWall(builder, terrain, data.roads.filter((r) => RIVERWALK.test(r.name ?? '')));
   dress(builder, bridges, terrain, groundRoads(data.roads, bridges.decks, buildingIndex(data.buildings)));
 
   // In a tile, the water that stands higher than the river downtown (the ocean's level): a lake on a hill, the river
@@ -249,16 +436,25 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   }
 
   // The buildings; in a tile, those with a shop, a bar or a restaurant in them dressed as a main street's, with signs.
-  const front = streetward(data.roads);
   if (data.places) boards = shopfronts(data.buildings, data.places, data.roads);
+  // Every other footprint is built as its kind of building in Rivertown's designs (rt/buildings.js), on 3d-city's
+  // ground; they work in Blender's frame (x east, y north), so a point (x, z) here is (x, -z) there.
+  // Their full detail is made a cell at a time as the camera comes near (builder.designs, for scene.js): here now
+  // only their far versions.
+  const designs = new Designs({ ground: (x, y) => terrain.heightAt(x, -y), streetDir: towardStreet(data.roads), creative: Boolean(tile), lazy: new Map() });
+  builder.designs = { cells: designs.lazy, make: (entries) => designs.detail(entries), range: 'hi', one: true, shells: designs.shells };
+  const placesAt = placeIndex(data.places ?? []);
+  const boarded = new Set(boards.map((s) => s.b));
   data.buildings.forEach((b, i) => {
     if (b.id === STAGE_ID) return;
     if (b.name === MARKET) { downtownMarket(builder, terrain, b, data.lidar?.[b.id], i); return; }
     if (b.id === STATION.canopy) { stationCanopy(builder, terrain, b); return; }
-    const [x, z] = b.rings[0][0];
-    // (The station's terminal: its roof is planted.)
-    const roofColor = b.id === STATION.terminal ? [96, 132, 70, 0.3] : data.roofs?.[b.id];
-    building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor, front: inHeritageHill(x, z) || b.use === 'house' || FEATURED_HOUSES.has(b.name) ? front(b.rings[0]) : null }, i);
+    if (b.name === 'DeVos Place Convention Center' && b.rings?.[0]) { devosPlace(builder, (x, y) => terrain.heightAt(x, -y), b.rings[0]); return; }
+    const outer = b.rings?.[0];
+    if (!outer || outer.length < 3) return;
+    if (!b.id) b = { ...b, id: `${tile?.key ?? 'core'}_${i}` };
+    const [names, near] = placesAt(outer);
+    designs.build(builder, { ...b, measured: data.lidar?.[b.id], boarded: boarded.has(data.buildings[i]), greenRoof: b.id === STATION.terminal }, names, near);
   });
   if (boards.length) signs(builder, terrain, boards, tile?.key ?? 'core', (b) => footOf(terrain, b));
 
@@ -268,7 +464,10 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     museumPorch(builder, terrain, data.buildings);
     museumDomes(builder, terrain, data.buildings, data.lidar);
     fordGrave(builder, terrain);
-    vitesse(builder, terrain);
+    // La Grande Vitesse and DeVos Place's river hall as Rivertown modeled them (rt/landmarks.js).
+    const groundAt = (x, y) => terrain.heightAt(x, -y);
+    designVitesse(builder, groundAt);
+    devosHall(builder, groundAt);
     amwayStadium(builder, terrain);
     acrisureAmphitheater(builder, terrain);
   }
@@ -280,7 +479,12 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
 
   // The trees, standing about Rosa Parks Circle and everywhere else the lidar saw a crown; in a tile, where trees
   // would grow there: thick in the parks and the woods, along the streets and in the yards, few where it is paved.
-  const blocked = blockedBy(data.roads, buildingIndex(data.buildings));
+  // Nor on a drawn road, car park or brick street (kept off the roads' lines by their width alone, a tree still
+  // stood where the asphalt reaches further, at junctions, and on car parks and brick streets).
+  dropFloating(builder, terrain);
+  const onPavement = surfaceOf(builder, ['road:asphalt', 'road:lot', 'ground:pavers']);
+  const roadsBlock = blockedBy(data.roads, buildingIndex(data.buildings));
+  const blocked = (x, z) => roadsBlock(x, z) || onPavement(x, z) !== null;
   if (data.trees) {
     plant(builder, terrain, data.trees, { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || blocked(x, z) });
   } else if (tile) {
@@ -350,4 +554,48 @@ function scatterTrees(terrain, data, built, hole, [ax0, az0, ax1, az1]) {
     }
   }
   return out;
+}
+
+/**
+ * The Riverwalk's flood wall: where the walk runs along the river (not on its own piers, which ground.js dresses), it is
+ * paved out from its edge to the water, level with it, and there a white concrete wall drops into the river, a steel
+ * rail along its top. (The map draws the walk a few metres up the bank; downtown it is a promenade on the wall.)
+ */
+function riverwalkWall(builder, terrain, roads) {
+  const water = terrain.waterLevel, wet = (x, z) => terrain.heightAt(x, z) < water + 0.3;
+  const pale = [0.93, 0.92, 0.9], steel = [0.22, 0.24, 0.26];
+  for (const r of roads) {
+    const line = r.line, hw = widthOf(r) / 2, ranges = rangesOf(r);
+    let total = 0;
+    for (let i = 1; i < line.length; i++) total += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    let run = 0;
+    for (let i = 1; i < line.length; i++) {
+      const [ax, az] = line[i - 1], [bx, bz] = line[i], L = Math.hypot(bx - ax, bz - az);
+      const mid = (run + L / 2) / (total || 1);
+      run += L;
+      if (L < 0.5 || ranges.some(([p, q]) => mid >= p && mid <= q)) continue;
+      const ux = (bx - ax) / L, uz = (bz - az) / L;
+      for (const sgn of [1, -1]) {
+        const nx = -uz * sgn, nz = ux * sgn;
+        // How far out the water is from each end of the stretch (within 30 m), or not at all.
+        const reach = (x, z) => { for (let d = hw; d <= hw + 30; d += 0.5) if (wet(x + nx * d, z + nz * d)) return d; return null; };
+        const da = reach(ax, az), db = reach(bx, bz);
+        if (da === null || db === null || wet(ax, az) || wet(bx, bz)) continue;
+        const ya = terrain.heightAt(ax, az) + 0.22, yb = terrain.heightAt(bx, bz) + 0.22;
+        const ea = [ax + nx * hw, ya, az + nz * hw], eb = [bx + nx * hw, yb, bz + nz * hw];
+        const wa = [ax + nx * da, ya, az + nz * da], wb = [bx + nx * db, yb, bz + nz * db];
+        // The paving, faced up.
+        const up = ((eb[0] - ea[0]) * (wa[2] - ea[2]) - (eb[2] - ea[2]) * (wa[0] - ea[0])) < 0;
+        const [p, q, s2, t] = up ? [ea, eb, wb, wa] : [ea, wa, wb, eb];
+        builder.quad('road:sidewalk', p, q, s2, t, [p[0] / 3, p[2] / 3], [q[0] / 3, q[2] / 3], [s2[0] / 3, s2[2] / 3], [t[0] / 3, t[2] / 3], [1, 1, 1], [0, 1, 0]);
+        builder.collide(p, q, s2); builder.collide(p, s2, t);
+        // The wall at the water, faced out over it (skirt faces the left of its edge), and its rail.
+        const flip = (-(wb[2] - wa[2]) * nx + (wb[0] - wa[0]) * nz) < 0;
+        skirt(builder, 'M_Precast', [wa, wb], [ya - water + 1, yb - water + 1], { tile: 3, color: pale, flip });
+        skirt(builder, 'prop:steel', [wa, wb], -1.05, { tile: 3, color: steel, flip });
+        skirt(builder, 'prop:steel', [wa, wb], -1.05, { tile: 3, color: steel, flip: !flip });
+        break;
+      }
+    }
+  }
 }

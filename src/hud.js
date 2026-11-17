@@ -251,7 +251,8 @@ export function createHud({ data, places, go, flags = () => [], onDrive = () => 
     ctx.textAlign = 'center';
     // The towns first, then the neighborhoods, each name only where it does not cover one already written.
     const taken = [];
-    for (const p of [...places].sort((a, b) => (a.kind === 'town' ? 0 : 1) - (b.kind === 'town' ? 0 : 1))) {
+    // (The landmarks are on the list of places, not the map: a building's name is not a place's.)
+    for (const p of places.filter((q) => q.kind !== 'landmark').sort((a, b) => (a.kind === 'town' ? 0 : 1) - (b.kind === 'town' ? 0 : 1))) {
       const [px, py] = P(p.x, p.z);
       const town = p.kind === 'town';
       ctx.font = `${town ? 600 : 500} ${(town ? 13 : 11) * dpr}px system-ui, sans-serif`;

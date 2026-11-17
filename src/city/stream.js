@@ -8,6 +8,7 @@ import { metroShared, tileBox } from './metro.js';
 import { cityGroup, cityWorld, chooseLods, dropMaterial, signMaterial } from './scene.js';
 import { paintAtlas } from './storefronts.js';
 import { fullTrees } from './trees.js';
+import { Designs, groundOf } from './rt/buildings.js';
 import { BASE, SCALE } from './config.js';
 
 const WORKERS = Math.max(1, Math.min(3, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2));
@@ -73,7 +74,11 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
   function place(key, t, built) {
     // The names on its shops' boards, painted here (a worker has no fonts to hand), before its meshes ask for them.
     if (built.signs?.length) signMaterial(GFX, key, paintAtlas(built.signs));
-    const group = cityGroup(GFX, built.parts, bounds, painted, { cells: new Map(built.trees), make: fullTrees });
+    const designs = new Designs({ ground: groundOf(built.ground), streetDir: () => null, creative: true });
+    const group = cityGroup(GFX, built.parts, bounds, painted, [
+      { cells: new Map(built.trees), make: fullTrees },
+      { cells: new Map(built.designs ?? []), make: (entries) => designs.detail(entries), range: 'hi', one: true, shells: built.shells ?? [] },
+    ]);
     scene.add(group);
     const world = cityWorld(World, built.solid, bounds, built.trunks, built.reach);
     worlds.add(world);
@@ -118,7 +123,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
       for (const worker of pool) if (!worker.busy) worker.ready.then(() => { if (!worker.busy) give(worker); });
     },
     /** Shows each built tile's trees and lamps by distance from (x, z) tiles. */
-    chooseLods(x, z) { for (const t of tiles.values()) if (t.group) chooseLods(t.group, x, z); },
+    chooseLods(x, z, eye = null) { for (const t of tiles.values()) if (t.group) chooseLods(t.group, x, z, eye); },
     /** Whether the tile under (x, z) metres is built (or there is none, being downtown or off the map). */
     built(x, z) {
       const i = Math.floor((x - index.x0) / index.tile), j = Math.floor((z - index.z0) / index.tile);

@@ -145,6 +145,23 @@ export class Terrain {
     return y;
   }
 
+  /** Lifts the ground within `r` metres of (cx, cz) to at least `y`: a bank built up to a level, as behind a wall. */
+  embank(cx, cz, r, y) {
+    const i0 = Math.max(0, Math.floor((cx - r - this.x0) / this.cell)), i1 = Math.min(this.nx - 1, Math.ceil((cx + r - this.x0) / this.cell));
+    const j0 = Math.max(0, Math.floor((cz - r - this.z0) / this.cell)), j1 = Math.min(this.nz - 1, Math.ceil((cz + r - this.z0) / this.cell));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      if (Math.hypot(this.x0 + i * this.cell - cx, this.z0 + j * this.cell - cz) < r) this.h[j * this.nx + i] = Math.max(this.h[j * this.nx + i], y);
+    }
+  }
+
+  /** Raises a low hill `height` metres high at (cx, cz), easing out to nothing `r` metres off: a park's mound. */
+  mound(cx, cz, r, height) {
+    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
+      const d = Math.hypot(this.x0 + i * this.cell - cx, this.z0 + j * this.cell - cz);
+      if (d < r) this.h[j * this.nx + i] += height * Math.cos((Math.PI * d) / (2 * r)) ** 2;
+    }
+  }
+
   /**
    * A point `lift` metres over the ground at (x, z), lifted a little more where the ground is steep: a strip
    * is flat between its points and the ground is not, so on a slope it would sink through between them.
@@ -185,12 +202,23 @@ export class Terrain {
         if (skip && skip(this.x0 + (i + 0.5) * cell, this.z0 + (j + 0.5) * cell)) continue;
         const p = (a, b) => [this.x0 + a * cell, this.h[b * nx + a], this.z0 + b * cell];
         const a = p(i, j), b = p(i, j + 1), c = p(i + 1, j + 1), d = p(i + 1, j);
+        // Shaded smooth, as Rivertown's ground is: each corner's normal from the slope round it (shaded flat, the
+        // grid's slightly tilted triangles showed as streaks).
+        const nrm = (gi, gj) => {
+          const h = (x, y) => this.h[Math.max(0, Math.min(nz - 1, y)) * nx + Math.max(0, Math.min(nx - 1, x))];
+          const dx = h(gi + 1, gj) - h(gi - 1, gj), dz = h(gi, gj + 1) - h(gi, gj - 1), l = Math.hypot(dx, 2 * cell, dz);
+          return [-dx / l, (2 * cell) / l, -dz / l];
+        };
+        const ns = [nrm(i, j), nrm(i, j + 1), nrm(i + 1, j + 1), nrm(i + 1, j)];
         const uv = (q) => [q[0] / tile, q[2] / tile];
         const urbanTile = 3;
         const k = (i * 7 + j * 13) % 4;
         const urban = built ? built(this.x0 + (i + 0.5) * cell, this.z0 + (j + 0.5) * cell) : false;
         const at = urban ? (q) => [q[0] / urbanTile, q[2] / urbanTile] : uv;
-        builder.quad(urban ? pavedMaterial : grassMaterial, a, b, c, d, at(a), at(b), at(c), at(d), urban ? grey[k] : green[k]);
+        // Under the river (all of it below the water): silt, dark as a riverbed is, not lawn seen through the shallows.
+        const level = this.surface ? this.surface(a[0], a[2]) : this.waterLevel;
+        const under = !urban && level !== null && level !== undefined && Math.max(a[1], b[1], c[1], d[1]) < level - 0.02;
+        builder.quad(urban ? pavedMaterial : under ? 'ground:riverbed' : grassMaterial, a, b, c, d, at(a), at(b), at(c), at(d), urban ? grey[k] : under ? [1, 1, 1] : green[k], ns);
         builder.collide(a, b, c);
         builder.collide(a, c, d);
       }

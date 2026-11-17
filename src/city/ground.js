@@ -52,12 +52,28 @@ export function sideways(pts) {
  * bridges.js), held at the heights that gives it wherever it is raised over the ground. Returns the strip's
  * edges as [[x, y, z]] left and right, and for each point whether it is raised, for what goes along them.
  */
-export function ribbon(builder, terrain, material, line, width, { lift = 0.08, deckLift = 0, tile = 6, color = [1, 1, 1], deck = null, collide = false, step = 5, snug = 0.45 } = {}) {
+export function ribbon(builder, terrain, material, line, width, { lift = 0.08, deckLift = 0, tile = 6, color = [1, 1, 1], deck = null, collide = false, step = 5, snug = 0.45, ends = null, slabs = 0 } = {}) {
   // Off a bridge, a strip follows the ground closely: points every `step` metres, lifted at most `snug` more on a slope
   // so it does not sink into the ground between them (the closer the points, the less it needs).
   const pts = deck ? deck.pts : sampleLine(line, step);
   if (pts.length < 2) return null;
   const side = sideways(pts);
+  // Where the road carries straight on as the map's next road (`ends`: that road's heading, as this one runs, at the
+  // start and at the end), its end is cut on the bisector of the two, mitred, so the corners of the two strips meet
+  // and no wedge of ground shows between them, nor one laps over the other.
+  if (ends) {
+    for (const [i, j, v] of [[0, 1, ends[0]], [pts.length - 1, pts.length - 2, ends[1]]]) {
+      if (!v) continue;
+      let ux = i ? pts[i][0] - pts[j][0] : pts[j][0] - pts[i][0], uz = i ? pts[i][1] - pts[j][1] : pts[j][1] - pts[i][1];
+      const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+      let tx = ux + v[0], tz = uz + v[1];
+      const tl = Math.hypot(tx, tz);
+      if (tl < 1e-6) continue;
+      tx /= tl; tz /= tl;
+      const k = 1 / Math.max(0.6, tx * ux + tz * uz);
+      side[i] = [-tz * k, tx * k];
+    }
+  }
   const left = [], right = [], raised = [];
   pts.forEach((p, i) => {
     const [nx, nz] = side[i], h = width / 2;
@@ -90,9 +106,15 @@ export function ribbon(builder, terrain, material, line, width, { lift = 0.08, d
       if (lift_ > 0) { left[i][1] += lift_; right[i][1] += lift_; }
     }
   }
+  // A pavement poured in slabs (`slabs` metres along): its texture runs along it, a whole number of slabs across its
+  // width, the joints square across it, as a sidewalk is laid, not a grid at an angle to it.
+  const along = [0];
+  for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const across = slabs ? Math.max(1, Math.round(width / slabs)) * slabs : 0;
+  const uvL = (i) => (slabs ? [0, along[i] / tile] : uvAt(left[i], tile)), uvR = (i) => (slabs ? [across / tile, along[i] / tile] : uvAt(right[i], tile));
   for (let i = 0; i < pts.length - 1; i++) {
     const a = left[i], b = left[i + 1], c = right[i + 1], d = right[i];
-    builder.quad(material, a, b, c, d, uvAt(a, tile), uvAt(b, tile), uvAt(c, tile), uvAt(d, tile), color, [0, 1, 0]);
+    builder.quad(material, a, b, c, d, uvL(i), uvL(i + 1), uvR(i + 1), uvR(i), color, [0, 1, 0]);
     // The ball rolls on a deck, and on the ramps up to it; on the ground it rolls on the ground (or on this, where asked). The physics' triangles are one-sided and wound counter-clockwise seen from above, to face up.
     if (collide || raised[i] || raised[i + 1]) { builder.collide(a, b, c); builder.collide(a, c, d); }
   }
@@ -184,37 +206,156 @@ function tube(builder, terrain, line) {
  * a little above it, solid or dashed (`dash`: [paint, gap] metres), and stopped `trim` metres short of each end.
  */
 function stripe(builder, { left, right }, f, { width = 0.15, color = [1.7, 1.7, 1.65], dash = null, trim = 0, lift = 0.04, clear = null } = {}) {
+  const [trim0, trim1] = Array.isArray(trim) ? trim : [trim, trim];
   const pts = left.map((l, i) => [l[0] + (right[i][0] - l[0]) * f, l[1] + (right[i][1] - l[1]) * f + lift, l[2] + (right[i][2] - l[2]) * f]);
   const s = [0];
   for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2]));
   const total = s[s.length - 1];
-  if (total < trim * 2 + 2) return;
+  if (total < trim0 + trim1 + 2) return;
   const at = (d) => {
     let i = 1;
     while (i < s.length - 1 && s[i] < d) i++;
     const t = (d - s[i - 1]) / (s[i] - s[i - 1] || 1), a = pts[i - 1], b = pts[i];
     return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], dir: [b[0] - a[0], b[2] - a[2]] };
   };
-  const piece = (d0, d1) => {
-    const a = at(d0), b = at(d1);
-    // Not across another road: where a street (a ramp merging, a road crossing) lies over this one's surface at its
-    // height, its own paint is the line to follow, and this one's stops at its edge.
-    if (clear && [a.p, [(a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2, (a.p[2] + b.p[2]) / 2], b.p].some((q) => clear(q[0], q[2], q[1]))) return;
-    const quad = [];
-    for (const { p, dir } of [a, b]) {
-      const l = Math.hypot(dir[0], dir[1]) || 1, nx = -dir[1] / l * width / 2, nz = dir[0] / l * width / 2;
-      quad.push([p[0] + nx, p[1], p[2] + nz], [p[0] - nx, p[1], p[2] - nz]);
-    }
-    const [al, ar, bl, br] = quad;
-    if (probes.paint) probes.paint.push({ road: probes.road, a: a.p, b: b.p, width, color });
-    builder.quad('road:concrete', al, bl, br, ar, [0, 0], [0, 1], [1, 1], [1, 0], color, [0, 1, 0]);
-  };
-  const [on, off] = dash ?? [Infinity, 0];
-  for (let d = trim; d < total - trim; d += on + off) {
-    const end = Math.min(total - trim, d + on);
-    // Solid lines in pieces of a few metres, so they follow the curve and the slope.
-    for (let e = d; e < end - 0.01; e += 5) piece(e, Math.min(end, e + 5));
+  // Rivertown's paint: in pieces of 1.5 m, so it follows the street's curve and slope closely; a piece is left out
+  // where it would cross another road (`clear`), and so is what is left of the line between two such places if it is
+  // shorter than 4 m (a stub between a junction and a crosswalk). Then dashed, if it is.
+  const STEP = 1.5, d0 = trim0, d1 = total - trim1;
+  const cuts = [];
+  for (let d = d0; d < d1 - 0.01; d += STEP) cuts.push([d, Math.min(d1, d + STEP)]);
+  const ok = cuts.map(([e0, e1]) => {
+    if (!clear) return true;
+    const a = at(e0).p, b = at(e1).p;
+    return ![a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], b].some((q) => clear(q[0], q[2], q[1]));
+  });
+  for (let i = 0; i < cuts.length;) {
+    if (!ok[i]) { i++; continue; }
+    let j = i;
+    while (j < cuts.length && ok[j]) j++;
+    if (cuts[j - 1][1] - cuts[i][0] < 4) for (let k = i; k < j; k++) ok[k] = false;
+    i = j;
   }
+  const [on, off] = dash ?? [Infinity, 0];
+  const material = color[2] < 0.6 ? 'road:paint-yellow' : 'road:paint-white';
+  cuts.forEach(([e0, e1], i) => {
+    if (!ok[i]) return;
+    // Dashed: the parts of the piece within a painted stretch.
+    const period = on + off;
+    let a0 = e0;
+    while (a0 < e1 - 0.01) {
+      const phase = dash ? (a0 - d0) % period : 0;
+      if (phase >= on) { a0 += period - phase; continue; }
+      const a1 = Math.min(e1, a0 + (on - phase));
+      const a = at(a0), b = at(a1);
+      const quad = [];
+      for (const { p, dir } of [a, b]) {
+        const l = Math.hypot(dir[0], dir[1]) || 1, nx = -dir[1] / l * width / 2, nz = dir[0] / l * width / 2;
+        quad.push([p[0] + nx, p[1], p[2] + nz], [p[0] - nx, p[1], p[2] - nz]);
+      }
+      const [al, ar, bl, br] = quad;
+      if (probes.paint) probes.paint.push({ road: probes.road, a: a.p, b: b.p, width, color });
+      builder.quad(material, al, bl, br, ar, [0, 0], [0, 1], [1, 1], [1, 0], [1, 1, 1], [0, 1, 0]);
+      a0 = a1;
+    }
+  });
+}
+
+/** The streets that are painted, by class: their rank (Rivertown's: the main streets 6 and up). */
+const MARKED = { motorway: 9, trunk: 8, primary: 7, secondary: 6, tertiary: 5 };
+const WHITE = [1.7, 1.7, 1.65], YELLOW = [1.6, 1.25, 0.15];
+
+/**
+ * A street's lane lines as American streets are painted (MUTCD): lanes about 3.4 m, as many as the asphalt holds;
+ * dashed white between lanes going the same way (3 m painted, 9 m gap); a double yellow down the middle of a two-way
+ * street; on a freeway, a divided street's carriageway or a one-way street, yellow on its left and white on its
+ * right; solid white edge lines on the main streets. Stopped short of a junction (not of where the street only runs
+ * on as the map's next piece), of a crosswalk and of another road's surface.
+ */
+function markings(builder, road, edges, width, clear, [t0, t1], isDivided) {
+  const rank = MARKED[road.class], LANE = 3.4, EDGE = 0.3, DASH = [3, 9];
+  const edge = width / 2 - EDGE, at = (o) => 0.5 + o / width;
+  const trim = [t0 ? 9 : 0, t1 ? 9 : 0];
+  const line = (o, color, w, dash = null) => stripe(builder, edges, at(o), { width: w, color, dash, trim, clear });
+  if (((road.class === 'motorway' || road.class === 'trunk') && road.subclass !== 'link') || isDivided || /One Way/.test(road.name ?? '')) {
+    // One way, drawn in the direction of travel: yellow on the left (by the median), white on the right.
+    const n = Math.max(rank >= 6 ? 2 : 1, Math.floor((2 * edge) / LANE));
+    line(-edge, YELLOW, 0.13);
+    line(edge, WHITE, 0.15);
+    for (let i = 1; i < n; i++) line(-edge + (2 * edge * i) / n, WHITE, 0.12, DASH);
+    return;
+  }
+  // Two-way: the double yellow, then each half's lanes (two each way on the main streets).
+  line(0.1, YELLOW, 0.1);
+  line(-0.1, YELLOW, 0.1);
+  const n = Math.max(rank >= 6 ? 2 : 1, Math.floor(edge / LANE));
+  for (let i = 1; i < n; i++) for (const sg of [1, -1]) line((sg * edge * i) / n, WHITE, 0.12, DASH);
+  if (rank >= 6) { line(edge, WHITE, 0.15); line(-edge, WHITE, 0.15); }
+}
+
+/** Each road -> [whether its start, its end is at a junction]: not when it only runs on into one other road there. */
+function junctionEnds(roads, miters) {
+  const key = (p) => `${Math.round(p[0] * 2)},${Math.round(p[1] * 2)}`;
+  const count = new Map();
+  const driven = roads.filter((r) => r.subtype === 'road' && !r.ctx && r.line?.length > 1 && !WALKS.has(r.class) && r.subclass !== 'crosswalk');
+  for (const r of driven) for (const p of [r.line[0], r.line.at(-1)]) count.set(key(p), (count.get(key(p)) ?? 0) + 1);
+  return (r) => {
+    const m = miters.get(r);
+    return [r.line[0], r.line.at(-1)].map((p, i) => !(count.get(key(p)) === 2 && m?.[i]));
+  };
+}
+
+/** Whether a road is one carriageway of a divided street: the same street beside it, 4 to 30 m off, running the other way. */
+function dividedOf(roads) {
+  const byName = new Map();
+  for (const r of roads) if (r.name && r.subtype === 'road' && r.line?.length > 1) {
+    if (!byName.has(r.name)) byName.set(r.name, []);
+    byName.get(r.name).push(r);
+  }
+  const memo = new Map();
+  return (r) => {
+    if (memo.has(r)) return memo.get(r);
+    let found = false;
+    const same = r.name ? byName.get(r.name) : null;
+    if (same && same.length > 1) {
+      const i = Math.max(1, r.line.length >> 1), a = r.line[i - 1], b = r.line[i];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, hx = (b[0] - a[0]) / L, hz = (b[1] - a[1]) / L;
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      for (const o of same) {
+        if (o === r || found) continue;
+        for (let k = 1; k < o.line.length && !found; k++) {
+          const p = o.line[k - 1], q = o.line[k], dx = q[0] - p[0], dz = q[1] - p[1], l2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((mx - p[0]) * dx + (mz - p[1]) * dz) / l2));
+          const d = Math.hypot(p[0] + dx * t - mx, p[1] + dz * t - mz);
+          if (d >= 4 && d <= 30 && (dx * hx + dz * hz) / Math.sqrt(l2) < -0.9) found = true;
+        }
+      }
+    }
+    memo.set(r, found);
+    return found;
+  };
+}
+
+/** (x, z) -> whether it is within 2.5 m of a crosswalk (the lane lines stop short of its stripes). */
+function crosswalks(roads) {
+  const C = 16, grid = new Map();
+  for (const r of roads) if (r.subclass === 'crosswalk' && r.line?.length > 1) for (let k = 1; k < r.line.length; k++) {
+    const a = r.line[k - 1], b = r.line[k];
+    for (let i = Math.floor(Math.min(a[0], b[0]) / C) - 1; i <= Math.floor(Math.max(a[0], b[0]) / C) + 1; i++)
+      for (let j = Math.floor(Math.min(a[1], b[1]) / C) - 1; j <= Math.floor(Math.max(a[1], b[1]) / C) + 1; j++) {
+        const key = `${i},${j}`;
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push([a, b]);
+      }
+  }
+  return (x, z) => {
+    for (const [a, b] of grid.get(`${Math.floor(x / C)},${Math.floor(z / C)}`) ?? []) {
+      const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+      if (Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < 2.5) return true;
+    }
+    return false;
+  };
 }
 
 /**
@@ -239,6 +380,49 @@ export const paved = (road) => {
   });
 };
 
+/**
+ * The through joints: where one driven road ends and the map's next begins, heading on (within about 45 degrees),
+ * through a junction or not. Each road's [start, end] gets the other's heading there as this one runs, or null.
+ */
+function throughJoints(roads, sky) {
+  const key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
+  const nodes = new Map();
+  for (const r of roads) {
+    if (r.subtype !== 'road' || r.ctx || r.line.length < 2 || WALKS.has(r.class) || sky.has(r) || tunnelled(r) || r.subclass === 'crosswalk') continue;
+    const n = r.line.length;
+    for (const end of [0, 1]) {
+      const p = r.line[end ? n - 1 : 0], q = r.line[end ? n - 2 : 1];
+      const dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1;
+      const k = key(p[0], p[1]);
+      if (!nodes.has(k)) nodes.set(k, []);
+      nodes.get(k).push({ r, end, away: [dx / l, dz / l] });
+    }
+  }
+  const out = new Map();
+  for (const list of nodes.values()) {
+    if (list.length < 2) continue;
+    // The pairs that head on through the joint (A's way in is B's way out), the straightest first; each road end in one pair.
+    const pairs = [];
+    for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
+      const along = -(list[a].away[0] * list[b].away[0] + list[a].away[1] * list[b].away[1]);
+      if (along >= 0.7) pairs.push([along, list[a], list[b]]);
+    }
+    pairs.sort((p, q) => q[0] - p[0]);
+    const used = new Set();
+    for (const [, A, B] of pairs) {
+    if (used.has(A) || used.has(B)) continue;
+    used.add(A); used.add(B);
+    for (const [me, other] of [[A, B], [B, A]]) {
+      // The other road's heading, in this road's direction of running: out of the joint if this one ends there, into it if this one starts there.
+      const v = me.end ? other.away : [-other.away[0], -other.away[1]];
+      if (!out.has(me.r)) out.set(me.r, [null, null]);
+      out.get(me.r)[me.end] = v;
+    }
+    }
+  }
+  return out;
+}
+
 /** A builder that keeps nothing: for working out where a strip would lie without drawing it. */
 const GHOST = { quad() {}, tri() {}, collide() {} };
 
@@ -250,6 +434,12 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   const bridges = [];
   const paint = [];
   const laid = surfaces();
+  const miters = throughJoints(roads, sky);
+  // Where each road's ends meet another (a junction: the paint stops short of it) or only the map's next piece of
+  // the same street (it carries on).
+  const ends = junctionEnds(roads, miters);
+  const divided = dividedOf(roads);
+  const walks = crosswalks(roads);
   for (const road of [...roads].sort((a, b) => order(a) - order(b))) {
     const line = road.line;
     probes.road = road;
@@ -280,11 +470,12 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
         const wide = 1.6;
         const a = [px + nx * wide, 0, pz + nz * wide], b = [px - nx * wide, 0, pz - nz * wide];
         const tx = nz * 0.22, tz = -nx * 0.22;
-        // On the street it crosses: a bridge's deck where that is up off the ground.
-        // On the road where there is one (a few centimetres over its surface); on bare ground, laid on it like a pavement.
-        const at = (x, z) => { const y = laid.top(x, z); return y !== null ? y + 0.04 : terrain.over(x, z, 0.2, 0.08); };
-        const corners = [[a[0] - tx, a[2] - tz], [a[0] + tx, a[2] + tz], [b[0] + tx, b[2] + tz], [b[0] - tx, b[2] - tz]].map(([x, z]) => [x, at(x, z), z]);
-        builder.quad(stone, corners[0], corners[1], corners[2], corners[3], uvAt(corners[0], 3), uvAt(corners[1], 3), uvAt(corners[2], 3), uvAt(corners[3], 3), [1.5, 1.5, 1.45], [0, 1, 0]);
+        // On the street it crosses (a bridge's deck where that is up off the ground), a few centimetres over its
+        // surface; only over the street itself: not where the crosswalk runs on over a pavement or the ground.
+        const corners = [[a[0] - tx, a[2] - tz], [a[0] + tx, a[2] + tz], [b[0] + tx, b[2] + tz], [b[0] - tx, b[2] - tz]].map(([x, z]) => [x, laid.top(x, z), z]);
+        if (corners.some((c) => c[1] === null)) continue;
+        for (const c of corners) c[1] += 0.04;
+        builder.quad('road:paint-white', corners[0], corners[1], corners[2], corners[3], uvAt(corners[0], 3), uvAt(corners[1], 3), uvAt(corners[2], 3), uvAt(corners[3], 3), [1, 1, 1], [0, 1, 0]);
       }
       continue;
     }
@@ -293,7 +484,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
       // Flush with the street (a few centimetres under it, so where the two overlap or cross the street is what is
       // seen, and the ball rolls from one to the other without a step) and with the lawn.
       const edges = ribbon(builder, terrain, pavement, line, width, {
-        lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08,
+        lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08, slabs: 1.5,
       });
       laid.add(road, edges);
       if (probes.strips && edges) probes.strips.push({ road, ...edges, width, deck, walk: true });
@@ -311,8 +502,8 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     const minor = (brick && !through(road)) || road.class === 'service' || road.class === 'unknown';
     const lift = brick && through(road) ? 0.25 : minor ? 0.19 : 0.22;
     const edges = brick
-      ? ribbon(builder, terrain, 'ground:pavers', line, width, { lift, tile: 1.6, color: [0.86, 0.66, 0.6], deck, collide: true, step: 3, snug: 0.08 })
-      : ribbon(builder, terrain, asphalt, line, width, { lift, tile: 2, color: tone, deck, collide: true, step: wide ? 2.5 : 3, snug: wide ? 0.15 : 0.08 });
+      ? ribbon(builder, terrain, 'ground:pavers', line, width, { lift, tile: 1.6, color: [0.86, 0.66, 0.6], deck, collide: true, step: 3, snug: 0.08, ends: miters.get(road) })
+      : ribbon(builder, terrain, asphalt, line, width, { lift, tile: 2, color: tone, deck, collide: true, step: wide ? 2.5 : 3, snug: wide ? 0.15 : 0.08, ends: miters.get(road) });
     laid.add(road, edges);
     if (probes.strips && edges) probes.strips.push({ road, ...edges, width, deck });
     if (deck && edges?.raised.some(Boolean)) bridges.push({ ...edges, deck, width, road });
@@ -320,24 +511,14 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     // The paint: a highway's lanes (solid edge lines, dashed lines between the lanes), and the yellow centre line on the
     // streets that carry both ways, stopped short of the junctions at either end so it does not run across the street it meets.
     // Laid once every road is down (`paint`, below), so each line can tell where another road lies over it.
-    if (road.class === 'motorway' || road.class === 'trunk') {
-      paint.push({ road, edges, run: (clear) => {
-        const lanes = Math.max(1, Math.round((width - 1.2) / 3.7));
-        const white = [1.7, 1.7, 1.65], edge = 0.55 / width;
-        stripe(builder, edges, edge, { width: 0.15, color: [1.6, 1.25, 0.15], clear });
-        stripe(builder, edges, 1 - edge, { width: 0.15, color: white, clear });
-        for (let k = 1; k < lanes; k++) stripe(builder, edges, edge + (1 - 2 * edge) * (k / lanes), { width: 0.13, color: white, dash: [3, 9], clear });
-      } });
-    } else if (['primary', 'secondary', 'tertiary'].includes(road.class) && !road.name?.includes('One Way') && !brick) {
-      paint.push({ road, edges, run: (clear) => stripe(builder, edges, 0.5, { width: 0.16, color: [1.6, 1.25, 0.15], trim: 9, clear }) });
-    }
+    if (MARKED[road.class] && !brick) paint.push({ road, edges, run: (clear) => markings(builder, road, edges, width, clear, ends(road), divided(road)) });
   }
   // The paint: a highway's lanes (solid edge lines, dashed lines between the lanes), and the yellow centre line on the
   // streets that carry both ways, stopped short of the junctions at either end so it does not run across the street it
   // meets, and not run across another road that lies over it at its height (a ramp merging, a road crossing).
   for (const { road, run } of paint) {
     probes.road = road;
-    run((x, z, y) => laid.over(x, z, road, 0.3).some((h) => Math.abs(h - y) < 1.0));
+    run((x, z, y) => walks(x, z) || laid.over(x, z, road, 0.3).some((h) => Math.abs(h - y) < 1.0));
   }
   probes.road = null;
   junctions(builder, terrain, roads, decks, sky);
@@ -563,31 +744,85 @@ function member(builder, material, a, b, t, color) {
 }
 
 /**
- * The Blue Bridge: a through truss of blue steel along each side of a footbridge, with its top chord, verticals,
- * diagonals and cross-bracing, as in the photographs; and stone piers standing in the river.
+ * The Blue Bridge (1892), as in the photographs: a run of through-truss spans of bright blue steel over the deck,
+ * parallel chords some 6 m up on inclined end posts, a vertical at every panel and crossed diagonals in each, the
+ * two trusses tied over head by struts and X-bracing, and a latticed portal at each end of every span; stone piers
+ * between the spans where the water is deep.
  */
-function truss(builder, terrain, { left, right }, { rise = 5.4, bay = 2 } = {}) {
-  const blue = [0.045, 0.19, 0.5];
+function truss(builder, terrain, { left, right }, { H = 6.2, panel = 5.2, spanLength = 36 } = {}) {
+  const blue = [0.03, 0.17, 0.62];
   const stone = [0.7, 0.68, 0.64];
   const up = (p, h) => [p[0], p[1] + h, p[2]];
-  const sides = [left, right];
   const n = left.length;
-  for (const edge of sides) {
-    for (let i = 0; i + bay < n; i += bay) {
-      const a = edge[i], b = edge[Math.min(n - 1, i + bay)];
-      // The panel's height tapers to nothing at the ends: a rise of a few metres at the middle, none at the abutments.
-      const ra = rise * Math.sin(Math.PI * i / (n - 1)) ** 0.5, rb = rise * Math.sin(Math.PI * Math.min(n - 1, i + bay) / (n - 1)) ** 0.5;
-      member(builder, 'prop:steel', up(a, ra), up(b, rb), 0.34, blue); // top chord
-      member(builder, 'prop:steel', up(a, 0.95), up(b, 0.95), 0.2, blue); // handrail
-      member(builder, 'prop:steel', up(a, 0), up(a, ra), 0.22, blue); // vertical
-      member(builder, 'prop:steel', up(a, 0.2), up(b, rb), 0.2, blue); // diagonal
+  // Distance along the middle of the deck, to place panel points on both edges at the same place.
+  const along = [0];
+  for (let i = 1; i < n; i++) {
+    const m0 = [(left[i - 1][0] + right[i - 1][0]) / 2, (left[i - 1][2] + right[i - 1][2]) / 2];
+    const m1 = [(left[i][0] + right[i][0]) / 2, (left[i][2] + right[i][2]) / 2];
+    along.push(along[i - 1] + Math.hypot(m1[0] - m0[0], m1[1] - m0[1]));
+  }
+  const L = along[n - 1];
+  const at = (edge, s) => {
+    let i = 1;
+    while (i < n - 1 && along[i] < s) i++;
+    const t = Math.max(0, Math.min(1, (s - along[i - 1]) / ((along[i] - along[i - 1]) || 1)));
+    return [0, 1, 2].map((k) => edge[i - 1][k] + (edge[i][k] - edge[i - 1][k]) * t);
+  };
+  const spans = Math.max(1, Math.round(L / spanLength));
+  const piers = [];
+  for (let sp = 0; sp < spans; sp++) {
+    const s0 = (L * sp) / spans + (sp ? 0.4 : 0), s1 = (L * (sp + 1)) / spans - (sp < spans - 1 ? 0.4 : 0);
+    if (sp) piers.push(L * sp / spans);
+    const panels = Math.max(3, Math.round((s1 - s0) / panel));
+    const node = (edge, k) => at(edge, s0 + ((s1 - s0) * k) / panels);
+    for (const edge of [left, right]) {
+      const lo = (k) => up(node(edge, k), 0.15), hi = (k) => up(node(edge, k), H);
+      member(builder, 'prop:steel', lo(0), lo(panels), 0.32, blue); // bottom chord
+      member(builder, 'prop:steel', up(node(edge, 0), 1.1), up(node(edge, panels), 1.1), 0.08, [0.85, 0.86, 0.86]); // the white rail inside
+      member(builder, 'prop:steel', hi(1), hi(panels - 1), 0.4, blue); // top chord
+      member(builder, 'prop:steel', lo(0), hi(1), 0.4, blue); // the inclined end posts
+      member(builder, 'prop:steel', lo(panels), hi(panels - 1), 0.4, blue);
+      for (let k = 1; k < panels; k++) member(builder, 'prop:steel', lo(k), hi(k), 0.26, blue); // verticals
+      for (let k = 1; k < panels - 1; k++) {
+        member(builder, 'prop:steel', lo(k), hi(k + 1), 0.14, blue); // crossed diagonals
+        member(builder, 'prop:steel', hi(k), lo(k + 1), 0.14, blue);
+      }
+    }
+    // Over head: a strut at every panel point, X-bracing between them.
+    for (let k = 1; k < panels; k++) {
+      member(builder, 'prop:steel', up(node(left, k), H), up(node(right, k), H), 0.18, blue);
+      if (k < panels - 1) {
+        member(builder, 'prop:steel', up(node(left, k), H), up(node(right, k + 1), H), 0.1, blue);
+        member(builder, 'prop:steel', up(node(right, k), H), up(node(left, k + 1), H), 0.1, blue);
+      }
+    }
+    // The portals: a lattice girder across each end, below the first strut.
+    for (const k of [1, panels - 1]) {
+      const a = node(left, k), b = node(right, k);
+      member(builder, 'prop:steel', up(a, H - 1.3), up(b, H - 1.3), 0.16, blue);
+      const m = 6;
+      for (let j = 0; j < m; j++) {
+        const p = (t, h) => up([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], h);
+        member(builder, 'prop:steel', p(j / m, H - 1.3), p((j + 0.5) / m, H), 0.08, blue);
+        member(builder, 'prop:steel', p((j + 0.5) / m, H), p((j + 1) / m, H - 1.3), 0.08, blue);
+      }
     }
   }
-  // Cross-bracing between the two sides at every other panel, across the top.
-  for (let i = bay; i + bay < n; i += bay * 2) {
-    const r = rise * Math.sin(Math.PI * i / (n - 1)) ** 0.5;
-    member(builder, 'prop:steel', up(left[i], r), up(right[i], r), 0.16, blue);
+  // Piers: stone, between the spans, where the water is deep.
+  for (const s of piers) {
+    const l = at(left, s), r = at(right, s);
+    const c = [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2];
+    const bed = terrain.heightAt(c[0], c[2]) - 1;
+    if (c[1] - bed < 2.5) continue;
+    const half = Math.hypot(l[0] - r[0], l[2] - r[2]) / 2 + 0.6;
+    const ux = (l[0] - r[0]) / (2 * half - 1.2 || 1), uz = (l[2] - r[2]) / (2 * half - 1.2 || 1);
+    const a = [c[0] - ux * half, bed, c[2] - uz * half], b = [c[0] + ux * half, bed, c[2] + uz * half];
+    member(builder, 'road:concrete', up(a, 0), up(a, c[1] - bed - 0.3), 1.5, stone);
+    member(builder, 'road:concrete', up(b, 0), up(b, c[1] - bed - 0.3), 1.5, stone);
   }
+}
+
+function oldPiers(builder, terrain, left, right, n, up, stone) {
   // Piers: a stone pier every third of the span where the water is deep.
   for (const f of [0.33, 0.66]) {
     const i = Math.round((n - 1) * f);

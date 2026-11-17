@@ -104,9 +104,11 @@ export function rosaParks(builder, terrain) {
   let r = R, y = base;
   for (let k = 0; k < rings; k++) {
     const up = y + rise;
-    drum(builder, 'road:concrete', C, r, y - 0.3, up, curb, { tile: 1 });
+    // Each riser faces the plaza (the rings step up away from it): seen from the plaza, outward faces were not drawn.
+    drum(builder, 'road:concrete', C, r, y - 0.3, up, curb, { tile: 1, inward: true });
     annulus(builder, 'road:concrete', C, r, r + 0.4, up, curb, { tile: 1 });
-    annulus(builder, 'ground:path', C, r + 0.4, r + tread, up, dust, { tile: 2 });
+    // The seat: plain stone, not slabs.
+    annulus(builder, 'ground:stone', C, r + 0.4, r + tread, up, dust, { tile: 2 });
     r += tread; y = up;
   }
   // The outermost curb, and the ground beyond it brought up to meet it: a skirt down to the terrain round about.

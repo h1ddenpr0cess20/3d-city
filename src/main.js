@@ -31,6 +31,7 @@ import { createHud } from './hud.js';
 import { createFlags } from './flags.js';
 import { nightTick, setNight } from './city/night.js';
 import { createDrive } from './drive.js';
+import { createSpire } from './spire.js';
 import { PLAYERS, PLAYER_LIST } from './players.js';
 import { loadAddresses, search as searchAddresses } from './addresses.js';
 import { driveRoads, driveLots } from './city/ground.js';
@@ -110,7 +111,7 @@ await say('laying the streets…');
 const painted = await painting;
 // The names on downtown's shop signs, painted before the meshes ask for them.
 if (city.signs.length) signMaterial(GFX, 'core', paintAtlas(city.signs));
-const group = cityGroup(GFX, parts, city.bounds, painted, { cells: city.builder.fullTrees, make: fullTrees });
+const group = cityGroup(GFX, parts, city.bounds, painted, [{ cells: city.builder.fullTrees, make: fullTrees }, city.builder.designs].filter(Boolean));
 parts = null;
 scene.add(group);
 // The physics: downtown's piece, and the tiles' as they are built round it.
@@ -128,9 +129,26 @@ const groundAt = (x, z) => {
   return (inCore ? null : metro?.heightAt(x, z)) ?? t.heightAt(x, z);
 };
 
-// Where we start: on a main street near the middle of town.
+// The spire in East Grand Rapids, by Grand Rapids Ophthalmology: Alan on top, watching downtown.
+const spire = hasMetro ? createSpire(GFX, { at: [6390, -1322], groundAt, toTiles: (x, z) => [(x - city.bounds.x0) / SCALE, (z - city.bounds.z0) / SCALE], scale: SCALE }) : null;
+if (spire) scene.add(spire.group);
+
+// Where we start: on Monroe Center, downtown's brick street, right beside Rosa Parks Circle (or, without it, a main
+// street near the middle of town).
 const toTiles = (x, z) => [(x - city.bounds.x0) / SCALE, (z - city.bounds.z0) / SCALE];
 function startPoint() {
+  const [cx, cz] = ROSA_PARKS.centre;
+  let near = null;
+  for (const r of roads) {
+    if (r.subtype !== 'road' || !/^Monroe Center/.test(r.name ?? '')) continue;
+    for (let i = 1; i < r.line.length; i++) {
+      const [a, b] = [r.line[i - 1], r.line[i]], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((cx - a[0]) * dx + (cz - a[1]) * dz) / l2)), x = a[0] + dx * t, z = a[1] + dz * t;
+      const d = Math.hypot(x - cx, z - cz);
+      if (!near || d < near.d) near = { d, x, z };
+    }
+  }
+  if (near) return near;
   let best = null;
   for (const r of roads) {
     if (!['primary', 'secondary', 'tertiary'].includes(r.class) || r.subtype !== 'road' || r.flags?.some((f) => f.values?.includes('is_bridge'))) continue;
@@ -468,6 +486,7 @@ document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
 
 stage.run((dt) => {
+  spire?.update(dt);
   {
     // Turn the current to the river's way where the camera is, smoothly, so a bend is not a jolt.
     const [fx, fz] = flowAt(stage.target.x * SCALE + city.bounds.x0, stage.target.z * SCALE + city.bounds.z0);
@@ -480,11 +499,13 @@ stage.run((dt) => {
   if (Math.abs(nightAim - nightNow) > 1e-3) { nightNow += Math.sign(nightAim - nightNow) * Math.min(Math.abs(nightAim - nightNow), dt / 5); setNight(nightNow); }
   nightTick(clock);
   lightLamps(stage.target.x * SCALE + city.bounds.x0, stage.target.z * SCALE + city.bounds.z0);
-  chooseLods(group, stage.target.x, stage.target.z);
+  // (Where the camera itself is, in metres: a building it is inside is drawn as from afar.)
+  const cam = stage.camera.position, eye = [cam.x * SCALE + city.bounds.x0, cam.y * SCALE, cam.z * SCALE + city.bounds.z0];
+  chooseLods(group, stage.target.x, stage.target.z, eye);
   if (metro) {
     // The tiles round where the camera looks (the ball, or where `look` points it), asked for as it goes.
     metro.update(stage.target.x * SCALE + city.bounds.x0, stage.target.z * SCALE + city.bounds.z0);
-    metro.chooseLods(stage.target.x, stage.target.z);
+    metro.chooseLods(stage.target.x, stage.target.z, eye);
   }
   for (const p of input.take()) {
     if (p === 'mute') audio.toggleMute();
@@ -537,13 +558,21 @@ stage.run((dt) => {
       // On the roads it helps to keep along them: let go of the wheel and it straightens to the road's line, which also
       // slides it off a kerb it has run at instead of stopping against it.
       let steer = -Math.max(-1, Math.min(1, k.x));
+      // A key is the whole lock at once, and at speed that whips a car round (the car's lock at 38 m/s turns it 170° a
+      // second): by hand it turns at most about 65° a second, however fast it goes.
+      const D = car.drive, v = Math.abs(car.speed);
+      if (D && v > 1) {
+        const lock = D.steerLock * (1 - Math.min(v / D.steerFade, D.steerFadeMax));
+        steer *= Math.min(1, 1.1 / ((v / D.wheelbase) * Math.tan(lock)));
+      }
       if (hud.drive && !k.x && Math.abs(car.speed) > 1) {
-        const [wx, wz] = metresOf(), way = drive.along(wx, wz);
+        const h = car.heading, [wx, wz] = metresOf(), way = drive.along(wx, wz, 40, [Math.sin(h), Math.cos(h)]);
         if (way) {
           const sgn = Math.sign(car.speed);
-          let a = Math.atan2(way[0], way[1]);
-          const h = car.heading, off = ((a - h + Math.PI * 1.5) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;  // -90..90: the nearer sense
-          steer = Math.max(-1, Math.min(1, off * 2.5)) * sgn;
+          const a = Math.atan2(way[0], way[1]);
+          const off = ((a - h + Math.PI * 1.5) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;  // -90..90: the nearer sense
+          // Only a small straightening (a street at a sharp angle to the car is one it is not on), and gently.
+          if (Math.abs(off) < 0.5) steer = Math.max(-0.4, Math.min(0.4, off * 1.2)) * sgn;
         }
       }
       // Shift or Space is the boost: more shove from the engine and a higher top speed (eased in and out).

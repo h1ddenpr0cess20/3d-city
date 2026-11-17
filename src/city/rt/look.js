@@ -235,7 +235,7 @@ export function setGlow(night) {
 const GROUND = {
   'road:paint-white': ['M_Lane_White', 1], 'road:paint-yellow': ['M_Lane_Yellow', 1],
   'road:asphalt': ['M_Asphalt', 2], 'road:lot': ['M_Asphalt_Old', 2], 'road:concrete': ['M_Curb', 3], 'road:sidewalk': ['M_Sidewalk', 3],
-  'ground:turf': ['M_Grass', 1.5], 'ground:lawn': ['M_Grass', 1.5], 'ground:riverbed': ['M_Ground_Riverbed', 1.5], 'ground:pavers': ['M_Pavers_Brick', 1.6], 'ground:plaza': ['M_Plaza', 3], 'ground:path': ['M_Plaza', 2],
+  'ground:turf': ['M_Grass', 1.5], 'ground:lawn': ['M_Grass', 1.5], 'ground:riverbed': ['M_Ground_Riverbed', 1.5], 'ground:pavers': ['M_Pavers_Brick', 1.6], 'ground:plaza': ['M_Plaza', 3], 'ground:path': ['M_Plaza', 2], 'ground:stone': ['M_Curb', 2],
   'ground:ballast': ['M_Ballast', 2], 'surface:dirt': ['M_Ground_Dirt', 2], 'surface:concrete': ['M_Concrete_Dark', 3],
 };
 export const dressesGround = (name) => name in GROUND;

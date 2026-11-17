@@ -35,9 +35,7 @@ export class Mesh {
     this.at = at;
     this.coarse = coarse;
     this.solid = solid;
-    // Faces already drawn, by their corners (welded to 2 mm, in any order): as Rivertown's GLB writer did, a face
-    // drawn again (the underside of a roof given as the top reversed, after the top was turned to face up) is left
-    // out, or the two flicker.
+    // Faces already drawn, by their corners (welded to 2 mm, in any order) and the way they face (poly).
     this.seen = new Set();
   }
 
@@ -45,9 +43,6 @@ export class Mesh {
   poly(pts, material, facing = null, uv = null) {
     const m = pts.length;
     if (m < 3) return;
-    const id = pts.map((p) => `${Math.round(p[0] * 500)},${Math.round(p[1] * 500)},${Math.round(p[2] * 500)}`).sort().join('|');
-    if (this.seen.has(id)) return;
-    this.seen.add(id);
     let nx = 0, ny = 0, nz = 0;
     let [x2, y2, z2] = pts[m - 1];
     for (const [x1, y1, z1] of pts) {
@@ -63,6 +58,12 @@ export class Mesh {
     }
     const L = Math.hypot(nx, ny, nz);
     if (L < 1e-12) return;
+    // A face drawn twice (the same corners, welded to 2 mm, facing the same way) is drawn once: the two flickered.
+    // The same corners facing the other way (an underside) are another face.
+    const id = pts.map((p) => `${Math.round(p[0] * 500)},${Math.round(p[1] * 500)},${Math.round(p[2] * 500)}`).sort().join('|')
+      + `|${Math.round((nx / L) * 4)},${Math.round((ny / L) * 4)},${Math.round((nz / L) * 4)}`;
+    if (this.seen.has(id)) return;
+    this.seen.add(id);
     const [sx, sy] = sizeOf(material);
     if (!uv) {
       if (Math.abs(nz) > 0.7 * L) uv = pts.map((p) => [p[0] / sx, p[1] / sy]);

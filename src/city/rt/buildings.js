@@ -764,18 +764,18 @@ export class Designs {
       for (const sb of [-1, 1]) {
         const q = [P(-A - o, sb * (B + o), low), P(A + o, sb * (B + o), low), P(r1, 0, ridge), P(r0, 0, ridge)];
         M.poly(q, mat, [v[0] * sb, v[1] * sb, 1]);
-        if (!M.coarse) M.poly(rev(q), trim);
+        if (!M.coarse) M.poly(q, trim, [-v[0] * sb, -v[1] * sb, -1]); // its underside, facing down
       }
       for (const [sa, r] of [[-1, r0], [1, r1]]) {
         const q = [P(sa * (A + o), -B - o, low), P(sa * (A + o), B + o, low), P(r, 0, ridge)];
         M.poly(q, mat, [u[0] * sa, u[1] * sa, 1]);
-        if (!M.coarse) M.poly(rev(q), trim);
+        if (!M.coarse) M.poly(q, trim, [-u[0] * sa, -u[1] * sa, -1]);
       }
     } else {
       for (const sb of [-1, 1]) {
         const q = [P(-A - o, sb * (B + o), low), P(A + o, sb * (B + o), low), P(A + o, 0, ridge), P(-A - o, 0, ridge)];
         M.poly(q, mat, [v[0] * sb, v[1] * sb, 1]);
-        if (!M.coarse) M.poly(rev(q), trim);
+        if (!M.coarse) M.poly(q, trim, [-v[0] * sb, -v[1] * sb, -1]); // its underside, facing down
       }
       for (const sa of [-1, 1]) {
         M.poly([P(sa * A, -B, eave), P(sa * A, B, eave), P(sa * A, 0, ridge)], gableMat, [u[0] * sa, u[1] * sa, 0]);
@@ -918,7 +918,7 @@ export class Designs {
     const top = z + fh - 0.3;
     const p = [e.P(u - w / 2 - 0.2, top + 0.6, 0), e.P(u + w / 2 + 0.2, top + 0.6, 0), e.P(u + w / 2 + 0.2, top, -d - 0.3), e.P(u - w / 2 - 0.2, top, -d - 0.3)];
     M.poly(p, roof, [e.n[0], e.n[1], 2]);
-    if (!M.coarse) M.poly(p.slice().reverse(), trim);
+    if (!M.coarse) M.poly(p, trim, [-e.n[0], -e.n[1], -2]); // its underside, facing down
   }
 
   b_shed(M, c) {

@@ -168,7 +168,7 @@ export function storefront(M, e, xs, z0, z1, st, signMat, doorEvery = 3, awning 
       const a0 = xs[i] + 0.12, a1 = xs[i + 1] - 0.12;
       const p = [e.P(a0, top), e.P(a1, top), e.P(a1, top - 0.85, -out), e.P(a0, top - 0.85, -out)];
       M.poly(p, awning, [e.n[0], e.n[1], 1.0]);
-      M.poly(p.slice().reverse(), awning);
+      M.poly(p, awning, [-e.n[0], -e.n[1], -1.0]); // its underside, facing down
       M.poly([e.P(a0, top - 0.85, -out), e.P(a1, top - 0.85, -out), e.P(a1, top - 1.1, -out), e.P(a0, top - 1.1, -out)], awning, e.n);
     }
   }

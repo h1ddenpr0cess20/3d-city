@@ -185,6 +185,14 @@ export class Terrain {
         if (skip && skip(this.x0 + (i + 0.5) * cell, this.z0 + (j + 0.5) * cell)) continue;
         const p = (a, b) => [this.x0 + a * cell, this.h[b * nx + a], this.z0 + b * cell];
         const a = p(i, j), b = p(i, j + 1), c = p(i + 1, j + 1), d = p(i + 1, j);
+        // Shaded smooth, as Rivertown's ground is: each corner's normal from the slope round it (shaded flat, the
+        // grid's slightly tilted triangles showed as streaks).
+        const nrm = (gi, gj) => {
+          const h = (x, y) => this.h[Math.max(0, Math.min(nz - 1, y)) * nx + Math.max(0, Math.min(nx - 1, x))];
+          const dx = h(gi + 1, gj) - h(gi - 1, gj), dz = h(gi, gj + 1) - h(gi, gj - 1), l = Math.hypot(dx, 2 * cell, dz);
+          return [-dx / l, (2 * cell) / l, -dz / l];
+        };
+        const ns = [nrm(i, j), nrm(i, j + 1), nrm(i + 1, j + 1), nrm(i + 1, j)];
         const uv = (q) => [q[0] / tile, q[2] / tile];
         const urbanTile = 3;
         const k = (i * 7 + j * 13) % 4;
@@ -193,7 +201,7 @@ export class Terrain {
         // Under the river (all of it below the water): silt, dark as a riverbed is, not lawn seen through the shallows.
         const level = this.surface ? this.surface(a[0], a[2]) : this.waterLevel;
         const under = !urban && level !== null && level !== undefined && Math.max(a[1], b[1], c[1], d[1]) < level - 0.02;
-        builder.quad(urban ? pavedMaterial : under ? 'ground:riverbed' : grassMaterial, a, b, c, d, at(a), at(b), at(c), at(d), urban ? grey[k] : under ? [1, 1, 1] : green[k]);
+        builder.quad(urban ? pavedMaterial : under ? 'ground:riverbed' : grassMaterial, a, b, c, d, at(a), at(b), at(c), at(d), urban ? grey[k] : under ? [1, 1, 1] : green[k], ns);
         builder.collide(a, b, c);
         builder.collide(a, c, d);
       }

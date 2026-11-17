@@ -298,5 +298,5 @@ export function acrisureAmphitheater(builder, terrain) {
     both(builder, 'prop:steel', [foot[0] - 1, edge[1], foot[2]], [foot[0] + 1, edge[1], foot[2]], [edge[0] + 1, edge[1] + 0.5, edge[2]], [edge[0] - 1, edge[1] + 0.5, edge[2]], silver);
   }
   // The plaza from Market Ave to the gates, paved.
-  top(builder, 'ground:pavers', P(-sd - 26, -sw - 30, y0 + 0.02), P(-sd - 26, sw + 30, y0 + 0.02), P(-sd - 46, sw + 30, y0 + 0.02), P(-sd - 46, -sw - 30, y0 + 0.02), [0.9, 0.84, 0.78], { tile: 1.6 });
+  top(builder, 'ground:plaza', P(-sd - 26, -sw - 30, y0 + 0.02), P(-sd - 26, sw + 30, y0 + 0.02), P(-sd - 46, sw + 30, y0 + 0.02), P(-sd - 46, -sw - 30, y0 + 0.02), [0.9, 0.84, 0.78], { tile: 1.6 });
 }

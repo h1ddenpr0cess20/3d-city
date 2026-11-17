@@ -233,6 +233,7 @@ export function setGlow(night) {
  * texture coordinates covers there (its surfaces' `tile`)].
  */
 const GROUND = {
+  'road:paint-white': ['M_Lane_White', 1], 'road:paint-yellow': ['M_Lane_Yellow', 1],
   'road:asphalt': ['M_Asphalt', 2], 'road:lot': ['M_Asphalt_Old', 2], 'road:concrete': ['M_Curb', 3], 'road:sidewalk': ['M_Sidewalk', 3],
   'ground:turf': ['M_Grass', 1.5], 'ground:lawn': ['M_Grass', 1.5], 'ground:riverbed': ['M_Ground_Riverbed', 1.5], 'ground:pavers': ['M_Pavers_Brick', 1.6], 'ground:plaza': ['M_Plaza', 3], 'ground:path': ['M_Plaza', 2],
   'ground:ballast': ['M_Ballast', 2], 'surface:dirt': ['M_Ground_Dirt', 2], 'surface:concrete': ['M_Concrete_Dark', 3],
@@ -240,10 +241,11 @@ const GROUND = {
 export const dressesGround = (name) => name in GROUND;
 
 /** The engine material for one of 3d-city's ground surfaces, in Rivertown's look: its own copy of the texture,
- * repeated to the scan's real size, tinted by 3d-city's colours at each corner. */
+ * repeated to the scan's real size, in the material's own colour (as Rivertown's: not 3d-city's tints). */
 export function groundMaterial(GFX, name) {
   if (made.has(name)) return made.get(name);
   const [key, tile] = GROUND[name];
+  if (key.startsWith('M_Lane_')) { const m = materialFor(GFX, key); made.set(name, m); return m; } // paint: its flat colour
   const r = recipe(key), f = flat(key);
   const t = textureOf(GFX, r.kind, r.size, r.painted);
   const own = (color) => {
@@ -256,8 +258,9 @@ export function groundMaterial(GFX, name) {
     return x;
   };
   const map = own(true), bump = own(false);
-  const m = new GFX.MeshStandardMaterial({ name, color: new GFX.Color(r.tint ?? f.color).multiplyScalar(r.lift ?? 1), vertexColors: true, map, bumpMap: bump, bumpScale: r.bump ?? 0.6, roughness: 0.88, metalness: 0 });
-  m.antiTile = true;
+  const m = new GFX.MeshStandardMaterial({ name, color: new GFX.Color(r.tint ?? f.color).multiplyScalar(r.lift ?? 1), map, bumpMap: bump, bumpScale: r.bump ?? 0.6, roughness: 0.88, metalness: 0 });
+  // (Not 3d-city's anti-tiling, which mixes turned and shifted copies of the texture: it broke the slabs' grid
+  // into extra joints and blotches. Rivertown's materials repeat plainly.)
   made.set(name, m);
   return m;
 }

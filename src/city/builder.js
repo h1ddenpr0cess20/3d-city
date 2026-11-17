@@ -58,15 +58,19 @@ export class Builder {
     color = mul(color, baseOf(material));
     const p = this.part(material, (a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3);
     p.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-    for (let i = 0; i < 3; i++) p.nor.push(n[0], n[1], n[2]);
+    // One normal for the triangle, or one at each corner ([na, nb, nc]: a smooth surface, the ground).
+    if (Array.isArray(n[0])) for (const v of n) p.nor.push(v[0], v[1], v[2]);
+    else for (let i = 0; i < 3; i++) p.nor.push(n[0], n[1], n[2]);
     p.uv.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
     for (let i = 0; i < 3; i++) p.col.push(color[0], color[1], color[2]);
   }
 
   /** A quad a, b, c, d in order round it, with one normal. */
   quad(material, a, b, c, d, ua, ub, uc, ud, color, n = null) {
-    this.tri(material, a, b, c, ua, ub, uc, color, n);
-    this.tri(material, a, c, d, ua, uc, ud, color, n);
+    // (`n` may be one normal, or one at each corner [na, nb, nc, nd].)
+    const each = n && Array.isArray(n[0]);
+    this.tri(material, a, b, c, ua, ub, uc, color, each ? [n[0], n[1], n[2]] : n);
+    this.tri(material, a, c, d, ua, uc, ud, color, each ? [n[0], n[2], n[3]] : n);
   }
 
   /** A copy of a template's `part` (triangles, y up) stood at (x, y, z), turned by `yaw` and stretched `sx` across and `sy` up, its colours multiplied by `tint`. */

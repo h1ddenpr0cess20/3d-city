@@ -218,26 +218,47 @@ function stripe(builder, { left, right }, f, { width = 0.15, color = [1.7, 1.7, 
     const t = (d - s[i - 1]) / (s[i] - s[i - 1] || 1), a = pts[i - 1], b = pts[i];
     return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], dir: [b[0] - a[0], b[2] - a[2]] };
   };
-  const piece = (d0, d1) => {
-    const a = at(d0), b = at(d1);
-    // Not across another road: where a street (a ramp merging, a road crossing) lies over this one's surface at its
-    // height, its own paint is the line to follow, and this one's stops at its edge.
-    if (clear && [a.p, [(a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2, (a.p[2] + b.p[2]) / 2], b.p].some((q) => clear(q[0], q[2], q[1]))) return;
-    const quad = [];
-    for (const { p, dir } of [a, b]) {
-      const l = Math.hypot(dir[0], dir[1]) || 1, nx = -dir[1] / l * width / 2, nz = dir[0] / l * width / 2;
-      quad.push([p[0] + nx, p[1], p[2] + nz], [p[0] - nx, p[1], p[2] - nz]);
-    }
-    const [al, ar, bl, br] = quad;
-    if (probes.paint) probes.paint.push({ road: probes.road, a: a.p, b: b.p, width, color });
-    builder.quad('road:concrete', al, bl, br, ar, [0, 0], [0, 1], [1, 1], [1, 0], color, [0, 1, 0]);
-  };
-  const [on, off] = dash ?? [Infinity, 0];
-  for (let d = trim0; d < total - trim1; d += on + off) {
-    const end = Math.min(total - trim1, d + on);
-    // Solid lines in pieces of a few metres, so they follow the curve and the slope.
-    for (let e = d; e < end - 0.01; e += 5) piece(e, Math.min(end, e + 5));
+  // Rivertown's paint: in pieces of 1.5 m, so it follows the street's curve and slope closely; a piece is left out
+  // where it would cross another road (`clear`), and so is what is left of the line between two such places if it is
+  // shorter than 4 m (a stub between a junction and a crosswalk). Then dashed, if it is.
+  const STEP = 1.5, d0 = trim0, d1 = total - trim1;
+  const cuts = [];
+  for (let d = d0; d < d1 - 0.01; d += STEP) cuts.push([d, Math.min(d1, d + STEP)]);
+  const ok = cuts.map(([e0, e1]) => {
+    if (!clear) return true;
+    const a = at(e0).p, b = at(e1).p;
+    return ![a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], b].some((q) => clear(q[0], q[2], q[1]));
+  });
+  for (let i = 0; i < cuts.length;) {
+    if (!ok[i]) { i++; continue; }
+    let j = i;
+    while (j < cuts.length && ok[j]) j++;
+    if (cuts[j - 1][1] - cuts[i][0] < 4) for (let k = i; k < j; k++) ok[k] = false;
+    i = j;
   }
+  const [on, off] = dash ?? [Infinity, 0];
+  const material = color[2] < 0.6 ? 'road:paint-yellow' : 'road:paint-white';
+  cuts.forEach(([e0, e1], i) => {
+    if (!ok[i]) return;
+    // Dashed: the parts of the piece within a painted stretch.
+    const period = on + off;
+    let a0 = e0;
+    while (a0 < e1 - 0.01) {
+      const phase = dash ? (a0 - d0) % period : 0;
+      if (phase >= on) { a0 += period - phase; continue; }
+      const a1 = Math.min(e1, a0 + (on - phase));
+      const a = at(a0), b = at(a1);
+      const quad = [];
+      for (const { p, dir } of [a, b]) {
+        const l = Math.hypot(dir[0], dir[1]) || 1, nx = -dir[1] / l * width / 2, nz = dir[0] / l * width / 2;
+        quad.push([p[0] + nx, p[1], p[2] + nz], [p[0] - nx, p[1], p[2] - nz]);
+      }
+      const [al, ar, bl, br] = quad;
+      if (probes.paint) probes.paint.push({ road: probes.road, a: a.p, b: b.p, width, color });
+      builder.quad(material, al, bl, br, ar, [0, 0], [0, 1], [1, 1], [1, 0], [1, 1, 1], [0, 1, 0]);
+      a0 = a1;
+    }
+  });
 }
 
 /** The streets that are painted, by class: their rank (Rivertown's: the main streets 6 and up). */
@@ -454,7 +475,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
         const corners = [[a[0] - tx, a[2] - tz], [a[0] + tx, a[2] + tz], [b[0] + tx, b[2] + tz], [b[0] - tx, b[2] - tz]].map(([x, z]) => [x, laid.top(x, z), z]);
         if (corners.some((c) => c[1] === null)) continue;
         for (const c of corners) c[1] += 0.04;
-        builder.quad(stone, corners[0], corners[1], corners[2], corners[3], uvAt(corners[0], 3), uvAt(corners[1], 3), uvAt(corners[2], 3), uvAt(corners[3], 3), [1.5, 1.5, 1.45], [0, 1, 0]);
+        builder.quad('road:paint-white', corners[0], corners[1], corners[2], corners[3], uvAt(corners[0], 3), uvAt(corners[1], 3), uvAt(corners[2], 3), uvAt(corners[3], 3), [1, 1, 1], [0, 1, 0]);
       }
       continue;
     }

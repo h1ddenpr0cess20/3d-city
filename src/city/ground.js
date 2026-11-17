@@ -423,6 +423,40 @@ function throughJoints(roads, sky) {
   return out;
 }
 
+/**
+ * Where exactly two pavements or paths meet end to end (their ends within 1 m), each one's heading on from there,
+ * as `ribbon`'s `ends` takes it ([at its start, at its end], as the road runs, or null): road -> ends.
+ */
+function footJoints(roads, isWalk, { reach = 1.0 } = {}) {
+  const ends = [];
+  for (const r of roads) {
+    if (!isWalk(r) || r.ctx || !r.line || r.line.length < 2) continue;
+    const l = r.line;
+    ends.push({ r, start: true, p: l[0], next: l[1] }, { r, start: false, p: l.at(-1), next: l.at(-2) });
+  }
+  const grid = new Map(), cell = (v) => Math.floor(v / reach);
+  ends.forEach((e, k) => { const key = `${cell(e.p[0])},${cell(e.p[1])}`; if (!grid.has(key)) grid.set(key, []); grid.get(key).push(k); });
+  const out = new Map();
+  ends.forEach((e, k) => {
+    const near = [];
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const o of grid.get(`${cell(e.p[0]) + di},${cell(e.p[1]) + dj}`) ?? []) {
+      if (o !== k && Math.hypot(ends[o].p[0] - e.p[0], ends[o].p[1] - e.p[1]) <= reach) near.push(o);
+    }
+    if (near.length !== 1) return;
+    const o = ends[near[0]];
+    if (o.r === e.r) return;
+    // The other's heading away from the meeting point, taken the way this road runs: into the point at this one's
+    // start, on out of it at this one's end.
+    let vx = o.next[0] - o.p[0], vz = o.next[1] - o.p[1];
+    const vl = Math.hypot(vx, vz) || 1;
+    vx /= vl; vz /= vl;
+    const m = out.get(e.r) ?? [null, null];
+    m[e.start ? 0 : 1] = e.start ? [-vx, -vz] : [vx, vz];
+    out.set(e.r, m);
+  });
+  return out;
+}
+
 /** A builder that keeps nothing: for working out where a strip would lie without drawing it. */
 const GHOST = { quad() {}, tri() {}, collide() {} };
 
@@ -440,6 +474,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   const ends = junctionEnds(roads, miters);
   const divided = dividedOf(roads);
   const walks = crosswalks(roads);
+  const footMiters = footJoints(roads, (r) => order(r) === 2 && r.subclass !== 'crosswalk');
   for (const road of [...roads].sort((a, b) => order(a) - order(b))) {
     const line = road.line;
     probes.road = road;
@@ -483,8 +518,11 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     if (walk) {
       // Flush with the street (a few centimetres under it, so where the two overlap or cross the street is what is
       // seen, and the ball rolls from one to the other without a step) and with the lawn.
+      // Where it meets another pavement end to end, its end is cut on the bisector of the two (mitred), so their
+      // corners meet: no notch at the outside of the corner, and neither laps over the other.
       const edges = ribbon(builder, terrain, pavement, line, width, {
         lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08, slabs: 1.5,
+        ends: deck ? null : footMiters.get(road),
       });
       laid.add(road, edges);
       if (probes.strips && edges) probes.strips.push({ road, ...edges, width, deck, walk: true });

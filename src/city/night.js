@@ -1,3 +1,4 @@
+import { glowing as designGlow } from './rt/look.js';
 /**
  * The city at night: what glows, and how much, as the sky turns from day to night (`setNight(f)`, 0 for day, 1 for
  * night). Each material is dressed for it as it is made (scene.js `materialFor` calls `dressForNight`):
@@ -82,6 +83,10 @@ export function dressForNight(GFX, name, m) {
     m.emissiveMap = m.map;
     m.emissive = new GFX.Color('#ffffff');
     glow(m, 0, 0.95);
+  } else if (name.startsWith('M_')) {
+    // Rivertown's designs: windows warm by night, shop fronts most, signs and lamps lit (rt/look.js says how much).
+    const g = designGlow.find(([mm]) => mm === m);
+    if (g) glow(m, 0, g[1]);
   } else if (name === 'prop:glow') {
     glow(m, 0.9, 3.2);
   } else if (name === 'prop:glass') {

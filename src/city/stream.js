@@ -8,6 +8,7 @@ import { metroShared, tileBox } from './metro.js';
 import { cityGroup, cityWorld, chooseLods, dropMaterial, signMaterial } from './scene.js';
 import { paintAtlas } from './storefronts.js';
 import { fullTrees } from './trees.js';
+import { Designs, groundOf } from './rt/buildings.js';
 import { BASE, SCALE } from './config.js';
 
 const WORKERS = Math.max(1, Math.min(3, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2));
@@ -73,7 +74,11 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
   function place(key, t, built) {
     // The names on its shops' boards, painted here (a worker has no fonts to hand), before its meshes ask for them.
     if (built.signs?.length) signMaterial(GFX, key, paintAtlas(built.signs));
-    const group = cityGroup(GFX, built.parts, bounds, painted, { cells: new Map(built.trees), make: fullTrees });
+    const designs = new Designs({ ground: groundOf(built.ground), streetDir: () => null, creative: true });
+    const group = cityGroup(GFX, built.parts, bounds, painted, [
+      { cells: new Map(built.trees), make: fullTrees },
+      { cells: new Map(built.designs ?? []), make: (entries) => designs.detail(entries), range: 'hi', one: true },
+    ]);
     scene.add(group);
     const world = cityWorld(World, built.solid, bounds, built.trunks, built.reach);
     worlds.add(world);

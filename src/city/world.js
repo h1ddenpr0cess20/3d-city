@@ -1,5 +1,6 @@
 import { Builder } from './builder.js';
-import { building, footOf } from './buildings.js';
+import { footOf } from './buildings.js';
+import { Designs } from './rt/buildings.js';
 import { shopfronts, signs } from './storefronts.js';
 import { MARKET, downtownMarket } from './market.js';
 import { STATION, stationCanopy } from './transit.js';
@@ -122,6 +123,49 @@ function streetward(roads) {
       if (!best || d < best.d) best = { d, x, z };
     }
     return best ? [(best.x - cx) / (best.d || 1), (best.z - cz) / (best.d || 1)] : null;
+  };
+}
+
+/** (x, y) in Blender's frame -> a unit vector toward the nearest street within 80 m, or null (Rivertown's street_dir). */
+function towardStreet(roads) {
+  const C = 40, grid = new Map();
+  for (const r of roads) {
+    if (r.subtype !== 'road' || ['footway', 'path', 'steps', 'cycleway', 'pedestrian', 'track', 'bridleway'].includes(r.class)) continue;
+    for (const [x, z] of sampleLine(r.line, 3)) {
+      const k = `${Math.floor(x / C)},${Math.floor(-z / C)}`;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push([x, -z]);
+    }
+  }
+  return (x, y) => {
+    let best = null;
+    const i0 = Math.floor(x / C), j0 = Math.floor(y / C);
+    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) for (const [px, py] of grid.get(`${i0 + di},${j0 + dj}`) ?? []) {
+      const d = Math.hypot(px - x, py - y);
+      if (!best || d < best[0]) best = [d, px, py];
+    }
+    if (!best || best[0] > 80 || best[0] < 1e-6) return null;
+    return [(best[1] - x) / best[0], (best[2] - y) / best[0]];
+  };
+}
+
+/** A footprint ([x, z] ring) -> [the businesses inside it, those within 80 m], lower case. */
+function placeIndex(places) {
+  const C = 100, grid = new Map();
+  for (const [name, x, z] of places) {
+    const k = `${Math.floor(x / C)},${Math.floor(z / C)}`;
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push([String(name).toLowerCase(), x, z]);
+  }
+  return (ring) => {
+    let cx = 0, cz = 0;
+    for (const [x, z] of ring) { cx += x / ring.length; cz += z / ring.length; }
+    const names = [], near = [];
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) for (const [n, x, z] of grid.get(`${Math.floor(cx / C) + di},${Math.floor(cz / C) + dj}`) ?? []) {
+      if ((x - cx) ** 2 + (z - cz) ** 2 < 80 ** 2) near.push(n);
+      if (inside([ring], x, z)) names.push(n);
+    }
+    return [names, near];
   };
 }
 
@@ -249,16 +293,23 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   }
 
   // The buildings; in a tile, those with a shop, a bar or a restaurant in them dressed as a main street's, with signs.
-  const front = streetward(data.roads);
   if (data.places) boards = shopfronts(data.buildings, data.places, data.roads);
+  // Every other footprint is built as its kind of building in Rivertown's designs (rt/buildings.js), on 3d-city's
+  // ground; they work in Blender's frame (x east, y north), so a point (x, z) here is (x, -z) there.
+  // Their full detail is made a cell at a time as the camera comes near (builder.designs, for scene.js): here now
+  // only their far versions.
+  const designs = new Designs({ ground: (x, y) => terrain.heightAt(x, -y), streetDir: towardStreet(data.roads), creative: Boolean(tile), lazy: new Map() });
+  builder.designs = { cells: designs.lazy, make: (entries) => designs.detail(entries), range: 'hi', one: true };
+  const placesAt = placeIndex(data.places ?? []);
   data.buildings.forEach((b, i) => {
     if (b.id === STAGE_ID) return;
     if (b.name === MARKET) { downtownMarket(builder, terrain, b, data.lidar?.[b.id], i); return; }
     if (b.id === STATION.canopy) { stationCanopy(builder, terrain, b); return; }
-    const [x, z] = b.rings[0][0];
-    // (The station's terminal: its roof is planted.)
-    const roofColor = b.id === STATION.terminal ? [96, 132, 70, 0.3] : data.roofs?.[b.id];
-    building(builder, terrain, { ...b, measured: data.lidar?.[b.id], roofColor, front: inHeritageHill(x, z) || b.use === 'house' || FEATURED_HOUSES.has(b.name) ? front(b.rings[0]) : null }, i);
+    const outer = b.rings?.[0];
+    if (!outer || outer.length < 3) return;
+    if (!b.id) b = { ...b, id: `${tile?.key ?? 'core'}_${i}` };
+    const [names, near] = placesAt(outer);
+    designs.build(builder, { ...b, measured: data.lidar?.[b.id] }, names, near);
   });
   if (boards.length) signs(builder, terrain, boards, tile?.key ?? 'core', (b) => footOf(terrain, b));
 

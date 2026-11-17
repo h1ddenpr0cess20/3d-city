@@ -52,7 +52,7 @@ export function sideways(pts) {
  * bridges.js), held at the heights that gives it wherever it is raised over the ground. Returns the strip's
  * edges as [[x, y, z]] left and right, and for each point whether it is raised, for what goes along them.
  */
-export function ribbon(builder, terrain, material, line, width, { lift = 0.08, deckLift = 0, tile = 6, color = [1, 1, 1], deck = null, collide = false, step = 5, snug = 0.45, ends = null } = {}) {
+export function ribbon(builder, terrain, material, line, width, { lift = 0.08, deckLift = 0, tile = 6, color = [1, 1, 1], deck = null, collide = false, step = 5, snug = 0.45, ends = null, slabs = 0 } = {}) {
   // Off a bridge, a strip follows the ground closely: points every `step` metres, lifted at most `snug` more on a slope
   // so it does not sink into the ground between them (the closer the points, the less it needs).
   const pts = deck ? deck.pts : sampleLine(line, step);
@@ -106,9 +106,15 @@ export function ribbon(builder, terrain, material, line, width, { lift = 0.08, d
       if (lift_ > 0) { left[i][1] += lift_; right[i][1] += lift_; }
     }
   }
+  // A pavement poured in slabs (`slabs` metres along): its texture runs along it, a whole number of slabs across its
+  // width, the joints square across it, as a sidewalk is laid, not a grid at an angle to it.
+  const along = [0];
+  for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const across = slabs ? Math.max(1, Math.round(width / slabs)) * slabs : 0;
+  const uvL = (i) => (slabs ? [0, along[i]] : uvAt(left[i], tile)), uvR = (i) => (slabs ? [across, along[i]] : uvAt(right[i], tile));
   for (let i = 0; i < pts.length - 1; i++) {
     const a = left[i], b = left[i + 1], c = right[i + 1], d = right[i];
-    builder.quad(material, a, b, c, d, uvAt(a, tile), uvAt(b, tile), uvAt(c, tile), uvAt(d, tile), color, [0, 1, 0]);
+    builder.quad(material, a, b, c, d, uvL(i), uvL(i + 1), uvR(i + 1), uvR(i), color, [0, 1, 0]);
     // The ball rolls on a deck, and on the ramps up to it; on the ground it rolls on the ground (or on this, where asked). The physics' triangles are one-sided and wound counter-clockwise seen from above, to face up.
     if (collide || raised[i] || raised[i + 1]) { builder.collide(a, b, c); builder.collide(a, c, d); }
   }
@@ -353,7 +359,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
       // Flush with the street (a few centimetres under it, so where the two overlap or cross the street is what is
       // seen, and the ball rolls from one to the other without a step) and with the lawn.
       const edges = ribbon(builder, terrain, pavement, line, width, {
-        lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08,
+        lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08, slabs: 1.5,
       });
       laid.add(road, edges);
       if (probes.strips && edges) probes.strips.push({ road, ...edges, width, deck, walk: true });
@@ -623,31 +629,85 @@ function member(builder, material, a, b, t, color) {
 }
 
 /**
- * The Blue Bridge: a through truss of blue steel along each side of a footbridge, with its top chord, verticals,
- * diagonals and cross-bracing, as in the photographs; and stone piers standing in the river.
+ * The Blue Bridge (1892), as in the photographs: a run of through-truss spans of bright blue steel over the deck,
+ * parallel chords some 6 m up on inclined end posts, a vertical at every panel and crossed diagonals in each, the
+ * two trusses tied over head by struts and X-bracing, and a latticed portal at each end of every span; stone piers
+ * between the spans where the water is deep.
  */
-function truss(builder, terrain, { left, right }, { rise = 5.4, bay = 2 } = {}) {
-  const blue = [0.045, 0.19, 0.5];
+function truss(builder, terrain, { left, right }, { H = 6.2, panel = 5.2, spanLength = 36 } = {}) {
+  const blue = [0.03, 0.17, 0.62];
   const stone = [0.7, 0.68, 0.64];
   const up = (p, h) => [p[0], p[1] + h, p[2]];
-  const sides = [left, right];
   const n = left.length;
-  for (const edge of sides) {
-    for (let i = 0; i + bay < n; i += bay) {
-      const a = edge[i], b = edge[Math.min(n - 1, i + bay)];
-      // The panel's height tapers to nothing at the ends: a rise of a few metres at the middle, none at the abutments.
-      const ra = rise * Math.sin(Math.PI * i / (n - 1)) ** 0.5, rb = rise * Math.sin(Math.PI * Math.min(n - 1, i + bay) / (n - 1)) ** 0.5;
-      member(builder, 'prop:steel', up(a, ra), up(b, rb), 0.34, blue); // top chord
-      member(builder, 'prop:steel', up(a, 0.95), up(b, 0.95), 0.2, blue); // handrail
-      member(builder, 'prop:steel', up(a, 0), up(a, ra), 0.22, blue); // vertical
-      member(builder, 'prop:steel', up(a, 0.2), up(b, rb), 0.2, blue); // diagonal
+  // Distance along the middle of the deck, to place panel points on both edges at the same place.
+  const along = [0];
+  for (let i = 1; i < n; i++) {
+    const m0 = [(left[i - 1][0] + right[i - 1][0]) / 2, (left[i - 1][2] + right[i - 1][2]) / 2];
+    const m1 = [(left[i][0] + right[i][0]) / 2, (left[i][2] + right[i][2]) / 2];
+    along.push(along[i - 1] + Math.hypot(m1[0] - m0[0], m1[1] - m0[1]));
+  }
+  const L = along[n - 1];
+  const at = (edge, s) => {
+    let i = 1;
+    while (i < n - 1 && along[i] < s) i++;
+    const t = Math.max(0, Math.min(1, (s - along[i - 1]) / ((along[i] - along[i - 1]) || 1)));
+    return [0, 1, 2].map((k) => edge[i - 1][k] + (edge[i][k] - edge[i - 1][k]) * t);
+  };
+  const spans = Math.max(1, Math.round(L / spanLength));
+  const piers = [];
+  for (let sp = 0; sp < spans; sp++) {
+    const s0 = (L * sp) / spans + (sp ? 0.4 : 0), s1 = (L * (sp + 1)) / spans - (sp < spans - 1 ? 0.4 : 0);
+    if (sp) piers.push(L * sp / spans);
+    const panels = Math.max(3, Math.round((s1 - s0) / panel));
+    const node = (edge, k) => at(edge, s0 + ((s1 - s0) * k) / panels);
+    for (const edge of [left, right]) {
+      const lo = (k) => up(node(edge, k), 0.15), hi = (k) => up(node(edge, k), H);
+      member(builder, 'prop:steel', lo(0), lo(panels), 0.32, blue); // bottom chord
+      member(builder, 'prop:steel', up(node(edge, 0), 1.1), up(node(edge, panels), 1.1), 0.08, [0.85, 0.86, 0.86]); // the white rail inside
+      member(builder, 'prop:steel', hi(1), hi(panels - 1), 0.4, blue); // top chord
+      member(builder, 'prop:steel', lo(0), hi(1), 0.4, blue); // the inclined end posts
+      member(builder, 'prop:steel', lo(panels), hi(panels - 1), 0.4, blue);
+      for (let k = 1; k < panels; k++) member(builder, 'prop:steel', lo(k), hi(k), 0.26, blue); // verticals
+      for (let k = 1; k < panels - 1; k++) {
+        member(builder, 'prop:steel', lo(k), hi(k + 1), 0.14, blue); // crossed diagonals
+        member(builder, 'prop:steel', hi(k), lo(k + 1), 0.14, blue);
+      }
+    }
+    // Over head: a strut at every panel point, X-bracing between them.
+    for (let k = 1; k < panels; k++) {
+      member(builder, 'prop:steel', up(node(left, k), H), up(node(right, k), H), 0.18, blue);
+      if (k < panels - 1) {
+        member(builder, 'prop:steel', up(node(left, k), H), up(node(right, k + 1), H), 0.1, blue);
+        member(builder, 'prop:steel', up(node(right, k), H), up(node(left, k + 1), H), 0.1, blue);
+      }
+    }
+    // The portals: a lattice girder across each end, below the first strut.
+    for (const k of [1, panels - 1]) {
+      const a = node(left, k), b = node(right, k);
+      member(builder, 'prop:steel', up(a, H - 1.3), up(b, H - 1.3), 0.16, blue);
+      const m = 6;
+      for (let j = 0; j < m; j++) {
+        const p = (t, h) => up([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], h);
+        member(builder, 'prop:steel', p(j / m, H - 1.3), p((j + 0.5) / m, H), 0.08, blue);
+        member(builder, 'prop:steel', p((j + 0.5) / m, H), p((j + 1) / m, H - 1.3), 0.08, blue);
+      }
     }
   }
-  // Cross-bracing between the two sides at every other panel, across the top.
-  for (let i = bay; i + bay < n; i += bay * 2) {
-    const r = rise * Math.sin(Math.PI * i / (n - 1)) ** 0.5;
-    member(builder, 'prop:steel', up(left[i], r), up(right[i], r), 0.16, blue);
+  // Piers: stone, between the spans, where the water is deep.
+  for (const s of piers) {
+    const l = at(left, s), r = at(right, s);
+    const c = [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2];
+    const bed = terrain.heightAt(c[0], c[2]) - 1;
+    if (c[1] - bed < 2.5) continue;
+    const half = Math.hypot(l[0] - r[0], l[2] - r[2]) / 2 + 0.6;
+    const ux = (l[0] - r[0]) / (2 * half - 1.2 || 1), uz = (l[2] - r[2]) / (2 * half - 1.2 || 1);
+    const a = [c[0] - ux * half, bed, c[2] - uz * half], b = [c[0] + ux * half, bed, c[2] + uz * half];
+    member(builder, 'road:concrete', up(a, 0), up(a, c[1] - bed - 0.3), 1.5, stone);
+    member(builder, 'road:concrete', up(b, 0), up(b, c[1] - bed - 0.3), 1.5, stone);
   }
+}
+
+function oldPiers(builder, terrain, left, right, n, up, stone) {
   // Piers: a stone pier every third of the span where the water is deep.
   for (const f of [0.33, 0.66]) {
     const i = Math.round((n - 1) * f);

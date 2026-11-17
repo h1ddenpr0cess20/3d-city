@@ -110,7 +110,7 @@ await say('laying the streets…');
 const painted = await painting;
 // The names on downtown's shop signs, painted before the meshes ask for them.
 if (city.signs.length) signMaterial(GFX, 'core', paintAtlas(city.signs));
-const group = cityGroup(GFX, parts, city.bounds, painted, { cells: city.builder.fullTrees, make: fullTrees });
+const group = cityGroup(GFX, parts, city.bounds, painted, [{ cells: city.builder.fullTrees, make: fullTrees }, city.builder.designs].filter(Boolean));
 parts = null;
 scene.add(group);
 // The physics: downtown's piece, and the tiles' as they are built round it.

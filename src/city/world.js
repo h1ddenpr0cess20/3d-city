@@ -486,7 +486,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   const roadsBlock = blockedBy(data.roads, buildingIndex(data.buildings));
   const blocked = (x, z) => roadsBlock(x, z) || onPavement(x, z) !== null;
   if (data.trees) {
-    plant(builder, terrain, data.trees, { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || blocked(x, z) });
+    plant(builder, terrain, [...data.trees, ...woodInfill(terrain, data)], { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || blocked(x, z) });
   } else if (tile) {
     plant(builder, terrain, scatterTrees(terrain, data, built, hole, tile.box), { blocked });
   }
@@ -517,6 +517,42 @@ function padOf(data, [x0, z0, x1, z1]) {
 
 /** How likely a tree is on a patch of each kind of land, per point of a 16 m grid. */
 const WOODED = { forest: 0.85, wood: 0.85, park: 0.32, cemetery: 0.3, golf_course: 0.12, nature_reserve: 0.7, recreation_ground: 0.1, grass: 0.12, meadow: 0.05, wetland: 0.3, scrub: 0.4 };
+
+/**
+ * The lidar's crowns run thin in a wood (the canopy closes up and its tops merge into one), so seen from above a wood
+ * looked like a park. Where the map says forest, wood or reserve, fill the gaps between the crowns found: a jittered
+ * grid of about 5 m, a tree wherever none stands within 3.6 m, off the water.
+ */
+function woodInfill(terrain, data) {
+  const WOODS = new Set(['forest', 'wood', 'nature_reserve', 'scrub']), step = 5, near = 3.6;
+  const hash = new Map(), cell = 8;
+  const key = (x, z) => `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
+  const crowded = (x, z) => {
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      for (const [tx, tz, , rad] of hash.get(`${Math.floor(x / cell) + a},${Math.floor(z / cell) + b}`) ?? []) if (Math.hypot(tx - x, tz - z) < Math.max(near, rad * 0.8)) return true;
+    }
+    return false;
+  };
+  const add = (t) => { const k = key(t[0], t[1]); if (!hash.has(k)) hash.set(k, []); hash.get(k).push(t); };
+  for (const t of data.trees ?? []) add(t);
+  const water = data.water.filter((w) => w.rings), out = [];
+  for (const l of [...data.landuse, ...data.land]) {
+    if (!l.rings || !WOODS.has(l.class ?? l.subtype)) continue;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of l.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    for (let z = z0; z < z1; z += step) for (let x = x0; x < x1; x += step) {
+      const seed = `w${Math.round(x)},${Math.round(z)}`;
+      const px = x + unit(`${seed}x`) * step, pz = z + unit(`${seed}z`) * step;
+      if (!inside(l.rings, px, pz) || crowded(px, pz)) continue;
+      if (terrain.heightAt(px, pz) < terrain.waterLevel + 0.5 || water.some((w) => inside(w.rings, px, pz))) continue;
+      const conifer = unit(`${seed}c`) < 0.15 ? 1 : 0;
+      const h = 10 + unit(`${seed}h`) * 12, rad = conifer ? 2 + unit(`${seed}r`) : 2.8 + unit(`${seed}r`) * 2;
+      const t = [px, pz, h, rad, conifer, 78 + unit(`${seed}rr`) * 18, 100 + unit(`${seed}g`) * 26, 62 + unit(`${seed}bb`) * 14];
+      add(t); out.push(t);
+    }
+  }
+  return out;
+}
 
 /**
  * Trees for ground the lidar was not flown over: on a jittered grid, more in the parks and woods (the map's land

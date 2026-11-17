@@ -181,11 +181,20 @@ export class Terrain {
     const color = [0.95, 0.98, 0.9];
     const uv = (q) => [q[0] / tile, q[2] / tile];
     const p = (x, z) => [x, this.heightAt(x, z), z];
-    for (let z = z0 - reach; z < z1 + reach; z += cell) {
-      for (let x = x0 - reach; x < x1 + reach; x += cell) {
+    // The cells' lines, with the map's own edges among them: a cell that straddled an edge lay over the map's ground
+    // in a strip all round it, grass flickering through its pavements.
+    const lines = (lo, hi) => {
+      const out = new Set([lo, hi]);
+      for (let v = lo - reach; v < hi + reach; v += cell) out.add(v);
+      return [...out].sort((a, b) => a - b);
+    };
+    const xs = lines(x0, x1), zs = lines(z0, z1);
+    for (let jz = 0; jz < zs.length - 1; jz++) {
+      for (let ix = 0; ix < xs.length - 1; ix++) {
+        const x = xs[ix], z = zs[jz], xe = xs[ix + 1], ze = zs[jz + 1];
         // Skip what the map itself already covers.
-        if (x >= x0 && x + cell <= x1 && z >= z0 && z + cell <= z1) continue;
-        const a = p(x, z), b = p(x, z + cell), c = p(x + cell, z + cell), d = p(x + cell, z);
+        if (x >= x0 && xe <= x1 && z >= z0 && ze <= z1) continue;
+        const a = p(x, z), b = p(x, ze), c = p(xe, ze), d = p(xe, z);
         builder.quad(material, a, b, c, d, uv(a), uv(b), uv(c), uv(d), color);
       }
     }

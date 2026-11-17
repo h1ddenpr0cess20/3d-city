@@ -363,6 +363,9 @@ export class Designs {
         if (lo > 0.5 && level > 0) { pr = inset(pr, 0.25 * level); pa = ringArea(pr); if (pa < 4) continue; }
         const pc = { ...ctx, ring: pr, area: pa, gz: gz + lo, top: gz + hi, h: hi - lo, front: this.frontEdge(pr) };
         if (lo > 0.5) pc.upper = true;
+        // A level with another standing on it has no plant or penthouse on its roof: they stood up inside the level
+        // above, their tops in its floors and roofs.
+        if (parts.some(([lo2]) => lo2 > lo && lo2 < hi + 1.5)) pc.covered = true;
         this[`b_${kind}`](M, pc);
       }
       return kind;
@@ -411,13 +414,15 @@ export class Designs {
     const cap = st.cornice ? st.cornice[0] : st.cap ?? 'M_Concrete';
     // (A planted roof where there is one: Rapid Central Station's terminal.)
     const inner = F.parapetAndRoof(M, ring, top, par, st.wall || st.spandrel, c.b.greenRoof ? 'M_Roof_Green' : st.roof ?? 'M_Roof_Membrane', cap);
-    if (rooftop) this.rooftop(M, c, inner, top, st);
+    if (rooftop && !c.covered) this.rooftop(M, c, inner, top, st);
     return top;
   }
 
   edge(M, e, c, st, gz, gh, floors, upperTop, wallTop, front) {
     const wall = st.wall || st.base, base = st.base || wall;
-    F.plain(M, e, 0, e.L, gz - 0.8, gz, base);
+    // Its foot carried down below the ground, for a slope. (Not a level standing on another: there it hung down in
+    // front of the level under it, as far in as that level's windows are set, and lay over their glass.)
+    if (!c.upper) F.plain(M, e, 0, e.L, gz - 0.8, gz, base);
     if (e.L < 1.4) { F.plain(M, e, 0, e.L, gz, wallTop, wall); return; }
     const kind = st.kind, margin = kind === 'curtain' ? 0 : Math.min(0.7, e.L * 0.12);
     // Ground floor.
@@ -483,18 +488,25 @@ export class Designs {
         if (st.balconies && (front || (xs.length - 2) % 2 === 0) && e.L > 6) {
           for (let i = 0; i < xs.length - 1; i++) if ((i + Math.floor(z0)) % 2 === 0) this.balcony(M, e, (xs[i] + xs[i + 1]) / 2, z0, xs[i + 1] - xs[i] - 0.4);
         }
-        if (st.ledges) F.bar(M, e, e.L / 2, z0 - 0.12, -0.08, e.L, 0.16, 0.12, st.ledges);
+        // (Not on a belt course: the two lay one in the other, their tops in one plane.)
+        if (st.ledges && !(st.belt && z0 === floors[0][0])) F.bar(M, e, e.L / 2, z0 - 0.12, -0.08, e.L, 0.16, 0.12, st.ledges);
       }
     }
     F.plain(M, e, 0, e.L, upperTop, wallTop, wall);
   }
 
   balcony(M, e, u, z, w) {
+    // A slab, glass round its edge and a rail along the top of the glass. (The rails were solid sheets the height of
+    // the glass with the glass inside them, a centimetre from their faces: they flickered through each other.)
+    // (The slab's top 3 cm over the floor line: a belt course or a ledge along it lay flush with it.)
+    z += 0.03;
     F.bar(M, e, u, z - 0.15, -0.7, w, 1.4, 0.15, 'M_Concrete');
-    F.bar(M, e, u, z, -1.38, w, 0.04, 1.05, 'M_Mullion');
-    F.bar(M, e, u - w / 2 + 0.02, z, -0.7, 0.04, 1.4, 1.05, 'M_Mullion');
-    F.bar(M, e, u + w / 2 - 0.02, z, -0.7, 0.04, 1.4, 1.05, 'M_Mullion');
-    F.bar(M, e, u, z + 0.05, -1.36, w - 0.2, 0.02, 0.9, 'M_Glass_Silver');
+    F.bar(M, e, u, z, -1.37, w - 0.08, 0.02, 0.95, 'M_Glass_Silver');
+    F.bar(M, e, u - w / 2 + 0.02, z, -0.68, 0.02, 1.36, 0.95, 'M_Glass_Silver');
+    F.bar(M, e, u + w / 2 - 0.02, z, -0.68, 0.02, 1.36, 0.95, 'M_Glass_Silver');
+    F.bar(M, e, u, z + 0.95, -1.37, w, 0.06, 0.1, 'M_Mullion', { bottom: true });
+    F.bar(M, e, u - w / 2 + 0.02, z + 0.95, -0.67, 0.06, 1.34, 0.1, 'M_Mullion', { bottom: true });
+    F.bar(M, e, u + w / 2 - 0.02, z + 0.95, -0.67, 0.06, 1.34, 0.1, 'M_Mullion', { bottom: true });
   }
 
   rooftop(M, c, inner, top, st) {
@@ -952,11 +964,14 @@ export class Designs {
       glass: 'M_StoreGlass', win: [0.9, 0.8, 2.5], depth: 0.2 };
     c = { ...c, top: c.gz + 4.8 };
     const top = this.block(M, c, st);
-    // The entrance tower that carries the sign. (No pole sign out front: it stood in the street.)
+    // The raised panel that carries the sign, up from the top of the shop front and out past the cornice: from the
+    // ground it stood over a shop's window and its named board, and the cornice ran through its face. (No pole sign
+    // out front: it stood in the street.)
     const e = this.frontOf(c);
     if (e.L > 6) {
-      F.bar(M, e, e.L * 0.25, c.gz, 0.0, 3.6, 0.6, top - c.gz + 3.0, `M_Sign_${brand}`);
-      F.bar(M, e, e.L * 0.25, top + 3.0, -0.1, 4.0, 0.9, 0.3, `M_Sign_${accent}`);
+      const z0 = c.gz + st.ground_h;
+      F.bar(M, e, e.L * 0.25, z0, -0.2, 3.6, 0.8, top + 3.0 - z0, `M_Sign_${brand}`, { bottom: true });
+      F.bar(M, e, e.L * 0.25, top + 3.0, -0.3, 4.0, 1.0, 0.3, `M_Sign_${accent}`, { bottom: true });
     }
   }
 

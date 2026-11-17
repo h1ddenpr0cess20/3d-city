@@ -8,7 +8,7 @@ export { sampleLine };
 /**
  * The flat things laid over the ground (grass, streets, pavements, car parks,
  * crossings) as draped triangles: each point sits on the terrain, lifted by
- * the layer's `lift`, so one thing lies over another without flickering (the layers a few centimetres apart, which the depth buffer tells apart as the near plane goes out with the camera: lawns 0.08, car parks and ballast 0.12, pavements 0.16, streets 0.19 to 0.25, their centre lines and crossings 0.04 above (3 cm is the least a layer may stand over the one it lies on, or the paint flickers away): flush, with no kerb wall between).
+ * the layer's `lift`, so one thing lies over another without flickering (the layers a few centimetres apart, which the depth buffer tells apart as the near plane goes out with the camera: the ground's land use 0.04 to 0.1, car parks 0.12, pavements 0.16, streets 0.19 to 0.28, their centre lines and crossings 0.04 above (3 cm is the least a layer may stand over the one it lies on, or the paint flickers away): flush, with no kerb wall between).
  * Textures are laid in world space (`tile` metres to a repeat) so two pieces
  * of the same street line up wherever they meet.
  */
@@ -500,7 +500,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     // A brick street that carries traffic (Wealthy, Cherry) runs on through its junctions, over the streets that meet
     // it; Monroe Center, once a pedestrian mall, lies under the streets that cross it.
     const minor = (brick && !through(road)) || road.class === 'service' || road.class === 'unknown';
-    const lift = brick && through(road) ? 0.25 : minor ? 0.19 : 0.22;
+    const lift = brick && through(road) ? 0.28 : minor ? 0.19 : 0.22;
     const edges = brick
       ? ribbon(builder, terrain, 'ground:pavers', line, width, { lift, tile: 1.6, color: [0.86, 0.66, 0.6], deck, collide: true, step: 3, snug: 0.08, ends: miters.get(road) })
       : ribbon(builder, terrain, asphalt, line, width, { lift, tile: 2, color: tone, deck, collide: true, step: wide ? 2.5 : 3, snug: wide ? 0.15 : 0.08, ends: miters.get(road) });
@@ -701,7 +701,7 @@ function junctions(builder, terrain, roads, decks, sky) {
     const top = bricked[0] ?? major ?? here[0];
     const brick = bricked.length > 0 || (!major && here.every(paved));
     const radius = Math.max(...(bricked.length ? bricked : here).map(widthOf)) / 2 * 1.04;
-    const lift = bricked.length ? 0.25 : major ? 0.22 : 0.19, seg = 18;
+    const lift = bricked.length ? 0.28 : major ? 0.22 : 0.19, seg = 18;
     const tone = top.class === 'service' || top.class === 'unknown' ? [0.85, 0.85, 0.88] : top.class === 'motorway' || top.class === 'trunk' ? [0.78, 0.78, 0.8] : [1, 1, 1];
     const material = brick ? 'ground:pavers' : 'road:asphalt', tile = brick ? 1.6 : 2, color = brick ? [0.86, 0.66, 0.6] : tone;
     const at = (px, pz) => (up !== null ? up : terrain.over(px, pz, lift));

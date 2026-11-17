@@ -654,6 +654,14 @@ stage.run((dt) => {
 function teleport(x, z) {
   const [tx, tz] = toTiles(x, z);
   pinned = null;
+  // Flying: the camera's own point is what moves (the ball stays where it was), kept up over the ground it lands over.
+  if (flight) {
+    flight.x = tx; flight.z = tz; flight.vx = 0; flight.vz = 0;
+    flight.y = Math.max(flight.y, (groundAt(x, z) + FLY.floor) / SCALE);
+    metro?.update(x, z);
+    streetName = nameNear(x, z);
+    return;
+  }
   // The tiles there are asked for now; until the one under the ball is built, the ball waits over the far ground.
   metro?.update(x, z);
   placeBall(ball, tx, groundAt(x, z) / SCALE + ball.r + 0.5, tz);

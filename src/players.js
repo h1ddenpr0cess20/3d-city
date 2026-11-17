@@ -138,7 +138,7 @@ export const PLAYERS = {
     },
   },
   human: {
-    label: 'Human', blurb: 'A man in a t-shirt and jeans, on foot: he walks, runs and jumps.',
+    label: 'Man', blurb: 'A man in a t-shirt and jeans, on foot: he walks, runs and jumps.',
     radius: PERSON_RADIUS, speeds: FEET, drive: FEET, view: 0.45,
     make: person((GFX) => createHuman(GFX)),
   },

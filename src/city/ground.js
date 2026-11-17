@@ -423,6 +423,89 @@ function throughJoints(roads, sky) {
   return out;
 }
 
+/**
+ * Pavements and paths whose ends stop just short of the pavement or street ahead of them (the map's lines stop a
+ * metre or three off, and a strip of grass showed between): each such end carried on, the way it was going, onto
+ * what it meets. Returns road -> its line, for those changed.
+ */
+export function reachOut(roads, widthOf, isWalk, { most = 3, cell = 16 } = {}) {
+  const paved = roads.filter((r) => r.line?.length > 1 && r.subtype !== 'rail' && r.subtype !== 'water' && r.subclass !== 'crosswalk' && !r.ctx);
+  const grid = new Map(), key = (i, j) => `${i},${j}`;
+  for (const r of paved) for (let k = 0; k < r.line.length - 1; k++) {
+    const [a, b] = [r.line[k], r.line[k + 1]], pad = widthOf(r) / 2 + most;
+    for (let i = Math.floor((Math.min(a[0], b[0]) - pad) / cell); i <= Math.floor((Math.max(a[0], b[0]) + pad) / cell); i++) {
+      for (let j = Math.floor((Math.min(a[1], b[1]) - pad) / cell); j <= Math.floor((Math.max(a[1], b[1]) + pad) / cell); j++) {
+        const g = grid.get(key(i, j)) ?? grid.set(key(i, j), []).get(key(i, j));
+        g.push([r, a, b]);
+      }
+    }
+  }
+  const out = new Map();
+  for (const r of roads) {
+    if (!isWalk(r) || r.ctx || r.subclass === 'crosswalk' || !r.line || r.line.length < 2) continue;
+    let line = null;
+    for (const end of [0, 1]) {
+      const l = line ?? r.line, n = l.length, p = end ? l[n - 1] : l[0], q = end ? l[n - 2] : l[1];
+      let ux = p[0] - q[0], uz = p[1] - q[1];
+      const ul = Math.hypot(ux, uz);
+      if (ul < 1e-6) continue;
+      ux /= ul; uz /= ul;
+      // How far ahead, along the way it goes, the nearest other paved thing's edge is; none if it already reaches one.
+      let gap = Infinity;
+      for (const [o, a, b] of grid.get(key(Math.floor(p[0] / cell), Math.floor(p[1] / cell))) ?? []) {
+        if (o === r) continue;
+        const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L2));
+        const cx = a[0] + dx * t - p[0], cz = a[1] + dz * t - p[1], d = Math.hypot(cx, cz), edge = d - widthOf(o) / 2;
+        if (edge <= 0.15) { gap = Infinity; break; }
+        // Ahead of it, not off to the side or behind.
+        if ((cx * ux + cz * uz) / d > 0.7 && edge < gap) gap = edge;
+      }
+      if (gap > most) continue;
+      const k = gap + 0.3, moved = [p[0] + ux * k, p[1] + uz * k];
+      line = end ? [...l.slice(0, -1), moved] : [moved, ...l.slice(1)];
+    }
+    if (line) out.set(r, line);
+  }
+  return out;
+}
+
+/** The pavements' tint. */
+const WALK = [1.0, 0.98, 0.94];
+
+/**
+ * Where pavements and paths on the ground meet end to end (a corner, a bend the map splits in two, three or four
+ * meeting), a round of paving as wide as the widest of them over the meeting point: their strips end square, and at
+ * the outside of a corner left a notch of grass between them. `ends`: [[x, z, width]], two for each path.
+ */
+function corners(builder, terrain, material, ends, { lift = 0.16, snug = 0.08, tile = 3, reach = 1.0, sides = 16 } = {}) {
+  const grid = new Map(), cell = (v) => Math.floor(v / reach);
+  ends.forEach(([x, z], k) => { const key = `${cell(x)},${cell(z)}`; if (!grid.has(key)) grid.set(key, []); grid.get(key).push(k); });
+  const done = new Set();
+  ends.forEach(([x, z, w], k) => {
+    if (done.has(k)) return;
+    // The ends within `reach` of this one: one meeting.
+    const meet = [k];
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const o of grid.get(`${cell(x) + di},${cell(z) + dj}`) ?? []) {
+      if (o !== k && !done.has(o) && Math.hypot(ends[o][0] - x, ends[o][1] - z) <= reach) meet.push(o);
+    }
+    if (meet.length < 2) return;
+    for (const o of meet) done.add(o);
+    const cx = meet.reduce((s, o) => s + ends[o][0], 0) / meet.length, cz = meet.reduce((s, o) => s + ends[o][1], 0) / meet.length;
+    const r = Math.max(...meet.map((o) => ends[o][2])) / 2;
+    const at = (px, pz) => [px, terrain.over(px, pz, lift, snug), pz];
+    const c = at(cx, cz), uv = (q) => uvAt(q, tile);
+    let prev = at(cx + r, cz);
+    for (let i = 1; i <= sides; i++) {
+      const a = (2 * Math.PI * i) / sides, p = at(cx + r * Math.cos(a), cz + r * Math.sin(a));
+      // Wound to face up, as the strips' triangles are.
+      builder.tri(material, c, p, prev, uv(c), uv(p), uv(prev), WALK, [0, 1, 0]);
+      builder.collide(c, p, prev);
+      prev = p;
+    }
+  });
+}
+
 /** A builder that keeps nothing: for working out where a strip would lie without drawing it. */
 const GHOST = { quad() {}, tri() {}, collide() {} };
 
@@ -440,8 +523,10 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   const ends = junctionEnds(roads, miters);
   const divided = dividedOf(roads);
   const walks = crosswalks(roads);
+  const footEnds = [];
+  const reached = reachOut(roads, widthOf, (r) => order(r) === 2);
   for (const road of [...roads].sort((a, b) => order(a) - order(b))) {
-    const line = road.line;
+    const line = reached.get(road) ?? road.line;
     probes.road = road;
     if (line.length < 2) continue;
     // A neighbour's road (`ctx`, from a tile of a bigger map next to this one): not drawn here, but known, so a deck
@@ -483,10 +568,14 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     if (walk) {
       // Flush with the street (a few centimetres under it, so where the two overlap or cross the street is what is
       // seen, and the ball rolls from one to the other without a step) and with the lawn.
+      // Its paving's texture from where it is on the ground, not along the strip: where two pavements meet or cross
+      // they lie one in the other, and each with its joints its own way the two flickered through each other; laid
+      // the same way, what shows is the same whichever is in front. (On a bridge, along its deck.)
       const edges = ribbon(builder, terrain, pavement, line, width, {
-        lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08, slabs: 1.5,
+        lift: 0.16, deckLift: 0.1, tile: 3, color: WALK, deck, collide: true, step: 2.5, snug: 0.08, slabs: deck ? 1.5 : 0,
       });
       laid.add(road, edges);
+      if (!deck && edges) for (const p of [line[0], line.at(-1)]) footEnds.push([p[0], p[1], width]);
       if (probes.strips && edges) probes.strips.push({ road, ...edges, width, deck, walk: true });
       if (deck && edges?.raised.some(Boolean)) bridges.push({ ...edges, deck, width, walk: true, sidewalk: road.subclass === 'sidewalk', road });
       continue;
@@ -521,6 +610,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
     run((x, z, y) => walks(x, z) || laid.over(x, z, road, 0.3).some((h) => Math.abs(h - y) < 1.0));
   }
   probes.road = null;
+  corners(builder, terrain, pavement, footEnds);
   junctions(builder, terrain, roads, decks, sky);
   fill(builder, bridges, laid);
   // Of the footbridges over the river, one is the Blue Bridge: the one nearest where it stands.

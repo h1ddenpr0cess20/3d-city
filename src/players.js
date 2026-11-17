@@ -36,8 +36,12 @@ function person(make, { tint } = {}) {
     body.scale.setScalar(1 / SCALE);
     group.add(body);
     body.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
-    let yaw = 0, time = 0, air = 0;
+    let yaw = 0, time = 0, air = 0, stride = 0, clip = 'idle', from = null, mix = 1;  // `from`: the clip being faded out
     who.pose({ clip: 'idle', t: 0, time: 0 });
+    /** The engine's walk and run go through a stride at `time` x 9 and x 15 (radians): one stride is kept for both and
+     * handed to each as its own time, so going from one to the other does not jump the legs to another point of it. */
+    const RATE = { walk: 9, run: 15 };
+    const stateOf = (c) => ({ clip: c, t: c === 'jump' || c === 'leap' ? 0.42 : time, time: RATE[c] ? stride / RATE[c] : time, speed: 1 });
     return {
       group,
       who,
@@ -49,14 +53,23 @@ function person(make, { tint } = {}) {
           yaw += wrap(want - yaw) * Math.min(1, dt * 14);
         }
         air = st.grounded ? 0 : air + dt;
-        // Walk to about 3 m/s, run beyond; the stride quickens with the speed (a walk is a stride a 2 m/s, a run at 5).
-        let clip = 'idle', rate = 1;
-        if (st.flying) clip = 'leap';
-        else if (air > 0.3 && st.vy > -4) clip = 'jump';
-        else if (mps > 5.5) { clip = 'run'; rate = Math.max(0.6, Math.min(3.4, mps / 5)); }
-        else if (mps > 0.4) { clip = 'walk'; rate = Math.max(0.5, Math.min(2.4, mps / 2.4)); }
-        time += dt * (clip === 'idle' ? 1 : rate);
-        who.pose({ clip, t: clip === 'jump' || clip === 'leap' ? 0.42 : time, time, speed: 1 });
+        // Walk to about 3 m/s, run beyond (with a little room either side, so it does not flick between them at the
+        // edge); the stride quickens with the speed (a walk is a stride at 2.4 m/s, a run at 5).
+        let next = 'idle', rate = 1;
+        if (st.flying) next = 'leap';
+        else if (air > 0.3 && st.vy > -4) next = 'jump';
+        else if (mps > (clip === 'run' ? 5 : 6)) next = 'run';
+        else if (mps > (clip === 'idle' ? 0.5 : 0.3)) next = 'walk';
+        if (next === 'run') rate = Math.max(0.6, Math.min(3.4, mps / 5));
+        else if (next === 'walk') rate = Math.max(0.5, Math.min(2.4, mps / 2.4));
+        // Changing what they do, the old movement is faded into the new over a fifth of a second.
+        if (next !== clip) { from = clip; mix = 0; clip = next; }
+        time += dt;
+        if (RATE[clip]) stride += dt * RATE[clip] * rate;
+        mix = Math.min(1, mix + dt / 0.2);
+        const now = stateOf(clip);
+        if (mix < 1 && from) who.pose({ ...now, from: stateOf(from), mix: mix * mix * (3 - 2 * mix) });
+        else { from = null; who.pose(now); }
         group.position.set(st.x, st.y - (st.radius ?? PERSON_RADIUS), st.z);
         group.rotation.y = yaw;
       },

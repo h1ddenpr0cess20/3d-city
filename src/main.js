@@ -552,13 +552,21 @@ stage.run((dt) => {
       // On the roads it helps to keep along them: let go of the wheel and it straightens to the road's line, which also
       // slides it off a kerb it has run at instead of stopping against it.
       let steer = -Math.max(-1, Math.min(1, k.x));
+      // A key is the whole lock at once, and at speed that whips a car round (the car's lock at 38 m/s turns it 170° a
+      // second): by hand it turns at most about 65° a second, however fast it goes.
+      const D = car.drive, v = Math.abs(car.speed);
+      if (D && v > 1) {
+        const lock = D.steerLock * (1 - Math.min(v / D.steerFade, D.steerFadeMax));
+        steer *= Math.min(1, 1.1 / ((v / D.wheelbase) * Math.tan(lock)));
+      }
       if (hud.drive && !k.x && Math.abs(car.speed) > 1) {
-        const [wx, wz] = metresOf(), way = drive.along(wx, wz);
+        const h = car.heading, [wx, wz] = metresOf(), way = drive.along(wx, wz, 40, [Math.sin(h), Math.cos(h)]);
         if (way) {
           const sgn = Math.sign(car.speed);
-          let a = Math.atan2(way[0], way[1]);
-          const h = car.heading, off = ((a - h + Math.PI * 1.5) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;  // -90..90: the nearer sense
-          steer = Math.max(-1, Math.min(1, off * 2.5)) * sgn;
+          const a = Math.atan2(way[0], way[1]);
+          const off = ((a - h + Math.PI * 1.5) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;  // -90..90: the nearer sense
+          // Only a small straightening (a street at a sharp angle to the car is one it is not on), and gently.
+          if (Math.abs(off) < 0.5) steer = Math.max(-0.4, Math.min(0.4, off * 1.2)) * sgn;
         }
       }
       // Shift or Space is the boost: more shove from the engine and a higher top speed (eased in and out).

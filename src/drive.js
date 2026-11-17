@@ -178,13 +178,22 @@ export function createDrive({ slack = 0.25 } = {}) {
     return best;
   }
 
-  /** The way the nearest road runs at (x, z): a unit vector [dx, dz] (either of its two senses), or null if none is near. */
-  function along(x, z, within = 40) {
-    let best = null, bd = within;
+  /**
+   * The way the road runs at (x, z): a unit vector [dx, dz] (either of its two senses), or null if none is near. Given
+   * `heading` (a unit [dx, dz], the way the player goes), of the roads it is on it is the one most along that way, so at
+   * a junction it is the street being driven and not the one crossing it; on none, the nearest.
+   */
+  function along(x, z, within = 40, heading = null) {
+    let best = null, bd = within, on = null, onScore = -1;
     for (const seg of cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []) {
-      const p = probe(seg, x, z, 0), d = p.d - seg.hw * 0.0;
-      if (d < bd) { bd = d; best = seg; }
+      const p = probe(seg, x, z, 0);
+      if (p.d < bd) { bd = p.d; best = seg; }
+      if (heading && p.room >= 0) {
+        const score = Math.abs(seg.dx * heading[0] + seg.dz * heading[1]) / Math.sqrt(seg.len2);
+        if (score > onScore) { onScore = score; on = seg; }
+      }
     }
+    if (on) best = on;
     if (!best) return null;
     const l = Math.sqrt(best.len2);
     return [best.dx / l, best.dz / l];

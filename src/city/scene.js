@@ -149,11 +149,11 @@ export function chooseLods(group, x, z) {
   for (let i = pending.length - 1; i >= 0; i--) {
     const c = pending[i], d = Math.hypot(c.x - x, c.z - z) - CELL * 0.71 / SCALE;
     if (d >= RANGE[c.range] / SCALE) continue;
-    if (c.one) { if (!next || d < next.d) next = { i, d }; continue; }
+    if (c.one) { if (!next || d < next.d) next = { c, d }; continue; }
     group.userData.build(c);
     pending.splice(i, 1);
   }
-  if (next) { group.userData.build(pending[next.i]); pending.splice(next.i, 1); }
+  if (next) { pending.splice(pending.indexOf(next.c), 1); group.userData.build(next.c); }
   for (const [key, { c, meshes }] of detailed) {
     if (Math.hypot(c.x - x, c.z - z) - CELL * 0.71 / SCALE < near) continue;
     for (const m of meshes) {

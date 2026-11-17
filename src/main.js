@@ -79,6 +79,9 @@ const stage = await createStage(host, {
 const mood = MOODS[params.get('mood')];
 if (mood) stage.setMood(mood);
 const { scene } = stage;
+// The scene itself never moves: left to put its matrix together every frame, it would have every one of the city's
+// thousands of meshes work out its own again too (a parent that updates updates all under it).
+scene.matrixAutoUpdate = false;
 
 // The sky and the river: the engine's ocean, with a river's waves and a current, at the river's level.
 // `?sky=dawn|dusk|storm|night` for another time of day.

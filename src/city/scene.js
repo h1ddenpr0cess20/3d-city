@@ -2,6 +2,7 @@ import { surfaceMaterial, wallMaterial } from 'madness-engine/textures/town/text
 import { SURFACES, texturesOf } from './surfaces.js';
 import { SCALE } from './config.js';
 import { CELL } from './builder.js';
+import { CHUNK } from './config.js';
 import { dressForNight, forgetGlow } from './night.js';
 import { foliageTexture } from 'madness-engine/textures/foliage';
 import { insideOf } from './rt/buildings.js';
@@ -96,6 +97,36 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
   // Made apart for each, they were thousands of copies of the same few textures, more than a card holds.
   const cache = MATERIALS;
   const lods = [];
+  // The meshes are gathered by place, a chunk of the map to a group, each with a sphere round all that is in it: the
+  // renderer leaves out a place out of view (or out of the shadow's reach) whole, not mesh by mesh, and a city is
+  // thousands of meshes. Nothing in them moves, so their matrices are worked out once (`settle`), not every frame:
+  // a place keeps its own (`matrixWorldAutoUpdate` false), and the renderer's walk of the scene leaves it be.
+  const places = new Map(), unsettled = new Set();
+  const placeFor = (p, sphere) => {
+    const x = p.x ?? sphere.center.x, z = p.z ?? sphere.center.z;
+    const key = `${Math.floor(x / CHUNK)}|${Math.floor(z / CHUNK)}`;
+    let place = places.get(key);
+    if (!place) {
+      place = new GFX.Group();
+      place.matrixAutoUpdate = false;
+      place.matrixWorldAutoUpdate = false;
+      place.boundingSphere = sphere.clone();
+      places.set(key, place);
+      group.add(place);
+    } else {
+      grow(place.boundingSphere, sphere);
+    }
+    unsettled.add(place);
+    return place;
+  };
+  /** The places given meshes since last time: their world matrices, and their meshes', worked out (the group's own: the scene it is in never moves). */
+  const settle = () => {
+    for (const place of unsettled) {
+      place.matrixWorld.copy(group.matrix);
+      place.updateMatrixWorld(true);
+    }
+    unsettled.clear();
+  };
   const add = (p) => {
     const geometry = new GFX.BufferGeometry();
     geometry.setAttribute('position', new GFX.BufferAttribute(p.pos, 3));
@@ -107,6 +138,7 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
     // A city is millions of triangles that never change: once on the card, the page lets go of its own copy.
     for (const a of Object.values(geometry.attributes)) a.freeAfterUpload = true;
     const mesh = new GFX.Mesh(geometry, materialFor(GFX, p.material, cache, painted));
+    mesh.matrixAutoUpdate = false;
     if (p.lod) {
       // The cell's centre in tiles, and how far its corner is from it, for choosing by distance.
       mesh.userData.lod = { kind: p.lod, x: (p.x - bounds.x0) / SCALE, z: (p.z - bounds.z0) / SCALE, r: CELL * 0.71 / SCALE, key: `${Math.floor(p.x / CELL)}|${Math.floor(p.z / CELL)}` };
@@ -115,7 +147,7 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
     const solid = p.material.startsWith('wall:') || p.material.startsWith('tree:') || p.material.includes('roof') || p.material.includes('shingles') || p.material.includes('membrane');
     mesh.castShadow = solid;
     mesh.receiveShadow = p.material !== 'water';
-    group.add(mesh);
+    placeFor(p, geometry.boundingSphere).add(mesh);
     return mesh;
   };
   for (const p of parts) add(p);
@@ -132,13 +164,28 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
   group.userData.inside = shells.length ? insideOf(shells) : null;
   group.userData.build = (c) => {
     const made = c.make(c.items).map(add);
+    settle();
     // A building cell's detail is let go again when the camera is far from it (and made again if it comes back).
     if (c.one) group.userData.detailed.set(c.key, { c, meshes: made });
   };
   group.scale.setScalar(1 / SCALE);
   group.position.set(-bounds.x0 / SCALE, 0, -bounds.z0 / SCALE);
+  group.updateMatrix();
+  group.matrixAutoUpdate = false;
+  settle();
   group.userData.lods = lods;
   return group;
+}
+
+/** Grows `sphere` to hold `other` as well (both in the same frame). */
+function grow(sphere, other) {
+  const d = sphere.center.distanceTo(other.center);
+  if (d + other.radius <= sphere.radius) return;
+  if (d + sphere.radius <= other.radius) { sphere.copy(other); return; }
+  // The smallest sphere round both, a hair larger for the rounding.
+  const r = (d + sphere.radius + other.radius) / 2;
+  sphere.center.lerp(other.center, (r - sphere.radius) / d);
+  sphere.radius = r * (1 + 1e-6) + 1e-3;
 }
 
 /** How far, in metres, the full trees and the lamps are drawn, and the thin trees after them. */
@@ -154,7 +201,7 @@ export function chooseLods(group, x, z, eye = null) {
   const { pending, detailed } = group.userData;
   let next = null;
   for (let i = pending.length - 1; i >= 0; i--) {
-    const c = pending[i], d = Math.hypot(c.x - x, c.z - z) - CELL * 0.71 / SCALE;
+    const c = pending[i], d = Math.sqrt((c.x - x) ** 2 + (c.z - z) ** 2) - CELL * 0.71 / SCALE;
     if (d >= RANGE[c.range] / SCALE) continue;
     if (c.one) { if (!next || d < next.d) next = { c, d }; continue; }
     group.userData.build(c);
@@ -162,9 +209,9 @@ export function chooseLods(group, x, z, eye = null) {
   }
   if (next) { pending.splice(pending.indexOf(next.c), 1); group.userData.build(next.c); }
   for (const [key, { c, meshes }] of detailed) {
-    if (Math.hypot(c.x - x, c.z - z) - CELL * 0.71 / SCALE < near) continue;
+    if (Math.sqrt((c.x - x) ** 2 + (c.z - z) ** 2) - CELL * 0.71 / SCALE < near) continue;
     for (const m of meshes) {
-      group.remove(m);
+      m.parent?.remove(m);
       m.geometry.dispose();
       const k = group.userData.lods.indexOf(m);
       if (k >= 0) group.userData.lods.splice(k, 1);
@@ -176,7 +223,8 @@ export function chooseLods(group, x, z, eye = null) {
   for (const mesh of group.userData.lods) {
     const { kind, x: cx, z: cz, r, key } = mesh.userData.lod;
     const within = key === inCell;
-    const d = Math.hypot(cx - x, cz - z) - r;
+    // (A square root, not Math.hypot: this is every cell of the city, every frame.)
+    const dx = cx - x, dz = cz - z, d = Math.sqrt(dx * dx + dz * dz) - r;
     // A building's detail and its far version share a cell (and so `d`): exactly one of the two is drawn.
     mesh.visible = kind === 'hi' ? d < hi : kind === 'near' ? d < near : kind === 'detail' ? d < hi && !within : kind === 'far' ? d >= hi || !detailed.has(key) || within : d >= hi * 0.9 && d < lo;
   }

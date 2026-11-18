@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { editData, editTrees, offsetLine, roadKey } from '../src/city/edits.js';
+import { Terrain } from '../src/city/terrain.js';
+
+const square = (x, z, s) => [[[x, z], [x + s, z], [x + s, z + s], [x, z + s], [x, z]]];
+const data = () => ({
+  buildings: [{ id: 'a', rings: square(0, 0, 10), height: 8 }, { id: 'b', rings: square(50, 0, 10), height: 8 }, { rings: square(100, 0, 10), height: 8 }],
+  roads: [{ line: [[0, 20], [100, 20]], class: 'residential', subtype: 'road' }],
+  lidar: {},
+});
+
+test('dev mode edits take buildings away, restyle, move and put them up', () => {
+  const d = editData(data(), [
+    { kind: 'remove', id: 'a' },
+    { kind: 'style', id: 'b', style: 'church', height: 30 },
+    { kind: 'move', id: 'core_2', dx: 5, dz: -5, turn: 0 },
+    { kind: 'building', id: 'n', ring: [[200, 0], [210, 0], [210, 10], [200, 10]], style: 'office', height: 40 },
+  ]);
+  assert.deepEqual(d.buildings.map((b) => b.id), ['b', 'core_2', 'n']);
+  assert.equal(d.buildings[0].style, 'church');
+  assert.equal(d.buildings[0].height, 30);
+  assert.ok(d.buildings[0].fixedHeight);
+  assert.deepEqual(d.buildings[1].rings[0][0], [105, -5]);
+  assert.equal(d.buildings[2].style, 'office');
+});
+
+test('dev mode edits lay roads with their pavements and take roads away, each built once', () => {
+  const line = [[0, 100], [50, 100]];
+  const d = editData(data(), [{ kind: 'unroad', key: roadKey(data().roads[0]) }, { kind: 'road', class: 'residential', line, walks: true }], { own: [-10, -10, 60, 200] });
+  assert.equal(d.roads.length, 3, 'the street and a pavement each side');
+  assert.ok(d.roads.every((r) => r.line[0][1] !== 20), 'the old road is gone');
+  const other = editData(data(), [{ kind: 'road', class: 'residential', line }], { own: [500, 500, 600, 600] });
+  assert.equal(other.roads.length, 1, 'not laid by a piece its middle is not in');
+  const off = offsetLine([[0, 0], [10, 0]], 2);
+  assert.deepEqual(off, [[0, 2], [10, 2]]);
+});
+
+test('dev mode edits cut, plant and move trees', () => {
+  const trees = [[0, 0, 10, 3, 0, 90, 120, 70], [20, 0, 10, 3, 0, 90, 120, 70], [40, 0, 10, 3, 0, 90, 120, 70]];
+  const [kept, planted] = editTrees(trees, [
+    { kind: 'cut', x: 1, z: 0, r: 3 },
+    { kind: 'tree', x: 60, z: 0, h: 9 },
+    { kind: 'treemove', from: [20.5, 0], to: [30, 30] },
+  ]);
+  assert.deepEqual(kept.map((t) => t[0]), [40]);
+  assert.deepEqual(planted.map((t) => [t[0], t[1]]), [[60, 0], [30, 30]]);
+});
+
+test('the landscape brush raises, lowers, flattens and smooths', () => {
+  const heights = Array.from({ length: 20 }, () => Array(20).fill(100));
+  const elevation = { x0: 0, z0: 0, step: 10, cols: 20, rows: 20, heights };
+  const t = new Terrain(elevation, [], { cell: 4 });
+  const h0 = t.heightAt(80, 80);
+  t.brush('raise', 80, 80, 20, 2);
+  assert.ok(Math.abs(t.heightAt(80, 80) - h0 - 2) < 1e-6);
+  assert.ok(Math.abs(t.heightAt(80, 110) - h0) < 1e-6, 'nothing past the brush');
+  t.brush('flatten', 80, 80, 20, 1, h0);
+  assert.ok(Math.abs(t.heightAt(80, 80) - h0) < 1e-6);
+  t.brush('lower', 80, 80, 12, 3);
+  const dip = t.heightAt(80, 80);
+  t.brush('smooth', 80, 80, 12, 1);
+  assert.ok(t.heightAt(80, 80) > dip, 'smoothed out');
+});

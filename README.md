@@ -21,6 +21,17 @@ T opens the places to go to (the landmarks, the neighborhoods, the venues, the t
 
 See `docs/next.md` for what is planned and how to pick it up.
 
+## Dev mode: editing the city by hand
+
+Under `npm run dev` (or with `?dev`), **`** (the backtick key) opens dev mode, a city builder's tools over the game. With a tool chosen, the mouse uses it; the keys still move the ball and the view. Esc puts the tool down.
+
+- **Land**: Raise, Lower / dig, Smooth, Flatten (to the height where the stroke starts) and Level (to a height set; Alt+click samples one). Drag them as a brush, with its size and strength set.
+- **Ground**: Paint: click round a patch and press Enter (or double-click) to lay it in any surface the city is drawn in. That covers the ground's own surfaces, the roofs' and facades', and every building material in every color the designs use. Water: click round a pond; it is dug out and filled.
+- **Build**: Road: click along it, then press Enter. It can be any kind of road, from a freeway to a footpath, optionally with sidewalks each side. Building: click round a footprint and press Enter; it is built as any kind of building, or as any downtown landmark looks, to any height, and with walls, roof and glass in any material. Tree: click to plant one.
+- **Edit**: Select: click a building to restyle it in the same ways, change its height, or move it. To move it, use Move and then click where it goes; arrow keys nudge it 1 m (5 m with Shift) and [ ] turn it 15°. Delete removes it. Delete road: click a road or path. Cut trees: a brush. Move tree: click one, then where it goes.
+
+Undo is Ctrl+Z. Painting shows at once. Everything else is outlined over the game and built into the city at the next **Rebuild**, which builds the city again with your camera where it was. The edits are saved as you make them to `public/data/edits.json` (`src/city/edits.js` says what each one is), so they can be committed. Without the dev server they are kept in the browser instead, with a button to download the file.
+
 `npm run audit` rolls a ball along every street and path (downtown and a spread of the greater city's tiles, or `node scripts/audit.mjs all`) and lists where it sticks or falls, and what is in its way.
 `?texture=2048` paints the ground at full resolution (default 1536; 1024 loads fastest); `?mood=noir` shoots it in any of the engine's moods; `?sky=dawn|dusk|storm|night` changes the time of day.
 

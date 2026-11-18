@@ -86,6 +86,8 @@ export class Mesh {
 
   /** A polygon of [x, y, z] points; wound to face `facing` if given. */
   poly(pts, material, facing = null, uv = null) {
+    // (A building reskinned by hand in dev mode: its walls, roofs or glass in another material.)
+    if (this.remap) material = this.remap(material);
     const m = pts.length;
     if (m < 3) return;
     let nx = 0, ny = 0, nz = 0;
@@ -140,6 +142,7 @@ export class Mesh {
   }
 
   tri(material, a, b, c, ua, ub, uc, n) {
+    if (this.remap) material = this.remap(material);
     if (this.solid && isSolid(material)) this.b.collide(a, b, c);
     if (this.lod) {
       // The Builder's tri files by chunk; a level of detail needs its own cell: write to that part directly.

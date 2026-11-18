@@ -29,6 +29,7 @@ import { FORD_GRAVE, ROSA_PARKS, VITESSE } from './city/landmarks.js';
 import { createBeacon } from './waypoint.js';
 import { createHud } from './hud.js';
 import { createFlags } from './flags.js';
+import { createDevMode, loadEdits, takeView } from './devmode.js';
 import { nightTick, setNight } from './city/night.js';
 import { createDrive } from './drive.js';
 import { createSpire } from './spire.js';
@@ -49,6 +50,9 @@ const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar,
 );
 // Downtown's bars, restaurants and shops, for their signs (scripts/metro.py `places`), if they have been fetched.
 const places = await get('places').catch(() => null);
+// The city as fixed by hand in dev mode (devmode.js, public/data/edits.json): ` to open it, under `npm run dev` or with ?dev.
+const DEV = import.meta.env.DEV || params.has('dev');
+const edits = await loadEdits(import.meta.env.BASE_URL);
 
 // The ground's textures paint in workers while the city is built here.
 let paintedCount = 0;
@@ -61,7 +65,7 @@ const hasMetro = params.get('metro') !== '0' && await fetch(`${metroBase}index.j
 await say(`raising ${buildings.length.toLocaleString()} buildings…`);
 // The greater area's heights, for downtown's ground past its edge, where its streets run on into the tiles.
 const outer = hasMetro ? await fetch(`${metroBase}elevation.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green, places }, { alone: !hasMetro, outer });
+const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green, places, edits }, { alone: !hasMetro, outer });
 let parts = city.builder.finish();
 // The builder's own lists are done with once they are typed arrays.
 city.builder.parts.clear();
@@ -124,7 +128,7 @@ city.builder.solid = [];
 const t = city.terrain;
 const metro = hasMetro ? await createMetro({
   GFX, scene, World, worlds: world, bounds: city.bounds, painted, coreLevel: t.waterLevel, base: metroBase,
-  hole: t.drawn,
+  hole: t.drawn, edits,
 }) : null;
 /** The ground's height at (x, z) metres: downtown's, a built tile's, or the far ground's. */
 const groundAt = (x, z) => {
@@ -162,7 +166,9 @@ function startPoint() {
   }
   return best ?? { x: 0, z: 0 };
 }
-const spot = startPoint();
+// (Or, after dev mode's Rebuild, where the camera was.)
+const saved = DEV ? takeView() : null;
+const spot = saved ?? startPoint();
 const [sx, sz] = toTiles(spot.x, spot.z);
 const sy = city.terrain.heightAt(spot.x, spot.z) / SCALE + RADIUS + 0.4;
 const start = [sx, sy, sz];
@@ -400,6 +406,22 @@ const flags = createFlags({
   toScene: (x, y, z) => [(x - city.bounds.x0) / SCALE, y / SCALE, (z - city.bounds.z0) / SCALE],
 });
 
+const devmode = DEV ? createDevMode({
+  GFX, stage, scene, bounds: city.bounds, painted, edits, toWorld, groundAt, host, toast: (m) => hud.toast(m),
+  toScene: (x, y, z) => [(x - city.bounds.x0) / SCALE, y / SCALE, (z - city.bounds.z0) / SCALE],
+  /** The camera's ray through a point of the page, in metres. */
+  ray(px, py) {
+    const r = stage.renderer.domElement.getBoundingClientRect();
+    const d = new GFX.Vector3(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1, 0.5).unproject(stage.camera).sub(stage.camera.position).normalize();
+    const o = stage.camera.position;
+    return { o: [o.x * SCALE + city.bounds.x0, o.y * SCALE, o.z * SCALE + city.bounds.z0], d: [d.x, d.y, d.z] };
+  },
+  view: () => ({ x: ball.x * SCALE + city.bounds.x0, z: ball.z * SCALE + city.bounds.z0, camera: { yaw: stage.view.yaw, pitch: stage.view.pitch, zoom: stage.view.zoom } }),
+  *shells() { yield* city.builder.designs?.shells ?? []; if (metro) yield* metro.shells(); },
+  *roads() { yield* city.pick.roads; if (metro) yield* metro.roads(); },
+  *trees() { for (const list of city.builder.fullTrees?.values() ?? []) yield* list; if (metro) yield* metro.trees(); },
+}) : null;
+
 const input = createInput(host, {
   presses: { ...PRESSES, KeyR: 'restart' },
   // Shift or Space (or the pad's right trigger, or the on-screen button) to go faster.
@@ -470,6 +492,7 @@ let accumulator = 0, boostK = 1;
 let pinned = null;
 stage.target.set(...start);
 stage.view.step(1, true);
+if (saved?.camera) { Object.assign(stage.view.aim, saved.camera); Object.assign(stage.view, saved.camera); stage.view.step(1, true); }
 // The buildings round the start in full detail before the city is shown, not sharpening as you watch.
 await say('finishing the buildings…');
 primeLods(group, stage.target.x, stage.target.z);
@@ -491,6 +514,7 @@ document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
 
 stage.run((dt) => {
+  devmode?.update();
   spire?.update(dt);
   {
     // Turn the current to the river's way where the camera is, smoothly, so a bend is not a jolt.

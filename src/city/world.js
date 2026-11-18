@@ -7,7 +7,7 @@ import { MARKET, downtownMarket } from './market.js';
 import { STATION, stationCanopy } from './transit.js';
 import { dress, drape, groundRoads, lay, skirt, widthOf } from './ground.js';
 import { Terrain } from './terrain.js';
-import { paintGround, shapeGround } from './edits.js';
+import { drawPonds, editData, editTrees, paintGround, roadKey, shapeGround } from './edits.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
 import { rangesOf, skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
@@ -259,6 +259,8 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // Downtown's does too, where the greater area's heights (`outer`) are given for past its edge.
   const e = data.elevation;
   const own = tile ? tile.box : [e.x0, e.z0, e.x0 + Math.floor((e.cols - 1) * e.step / 8) * 8, e.z0 + Math.floor((e.rows - 1) * e.step / 8) * 8];
+  // What was changed by hand in dev mode (edits.js): buildings, roads and ponds, before anything is built of them.
+  data = editData(data, data.edits, { own, hole: tile?.hole ?? null, key: tile?.key ?? 'core' });
   const reach = tile || outer ? padOf(data, own) : 0;
   const terrain = tile
     ? new Terrain(data.elevation, data.water, { box: [own[0] - reach, own[1] - reach, own[2] + reach, own[3] + reach], level: tile.level, surface: tile.surface, floor: tile.level })
@@ -359,6 +361,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   }
   // The ground painted by hand in dev mode (edits.js): over the lawns, lots and pavements, under the streets.
   paintGround(builder, terrain, data.edits, own, hole);
+  drawPonds(builder, data.ponds);
   // Walls that hold the ground up.
   for (const w of data.infrastructure) {
     if (!w.line || w.class !== 'retaining_wall') continue;
@@ -459,14 +462,14 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   const boarded = new Set(boards.map((s) => s.b));
   data.buildings.forEach((b, i) => {
     if (b.id === STAGE_ID) return;
-    if (b.name === MARKET) { downtownMarket(builder, terrain, b, data.lidar?.[b.id], i); return; }
-    if (b.id === STATION.canopy) { stationCanopy(builder, terrain, b); return; }
-    if (b.name === 'DeVos Place Convention Center' && b.rings?.[0]) { devosPlace(builder, (x, y) => terrain.heightAt(x, -y), b.rings[0]); return; }
+    if (b.name === MARKET && !b.style && !b.look) { downtownMarket(builder, terrain, b, data.lidar?.[b.id], i); return; }
+    if (b.id === STATION.canopy && !b.style && !b.look) { stationCanopy(builder, terrain, b); return; }
+    if (b.name === 'DeVos Place Convention Center' && b.rings?.[0] && !b.style && !b.look) { devosPlace(builder, (x, y) => terrain.heightAt(x, -y), b.rings[0]); return; }
     const outer = b.rings?.[0];
     if (!outer || outer.length < 3) return;
     if (!b.id) b = { ...b, id: `${tile?.key ?? 'core'}_${i}` };
     const [names, near] = placesAt(outer);
-    designs.build(builder, { ...b, measured: data.lidar?.[b.id], boarded: boarded.has(data.buildings[i]), greenRoof: b.id === STATION.terminal }, names, near);
+    designs.build(builder, { ...b, measured: b.fixedHeight ? undefined : data.lidar?.[b.id], boarded: boarded.has(data.buildings[i]), greenRoof: b.id === STATION.terminal }, names, near);
   });
   if (boards.length) signs(builder, terrain, boards, tile?.key ?? 'core', (b) => footOf(terrain, b));
 
@@ -497,10 +500,15 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   const onPavement = surfaceOf(builder, ['road:asphalt', 'road:lot', 'ground:pavers']);
   const roadsBlock = blockedBy(data.roads, buildingIndex(data.buildings));
   const blocked = (x, z) => roadsBlock(x, z) || onPavement(x, z) !== null;
+  // (Those cut, moved and planted by hand in dev mode, edits.js: the planted wherever they were put.)
   if (data.trees) {
-    plant(builder, terrain, data.trees, { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || Math.hypot(x - FORD_GRAVE[0], z - FORD_GRAVE[1]) < 8 || blocked(x, z) });
+    const [kept, planted] = editTrees(data.trees, data.edits, own, null);
+    plant(builder, terrain, kept, { near: ROSA_PARKS.centre, blocked: (x, z) => inRosaParks(x, z) || Math.hypot(x - FORD_GRAVE[0], z - FORD_GRAVE[1]) < 8 || blocked(x, z) });
+    plant(builder, terrain, planted, { near: ROSA_PARKS.centre });
   } else if (tile) {
-    plant(builder, terrain, scatterTrees(terrain, data, built, hole, tile.box), { blocked });
+    const [kept, planted] = editTrees(scatterTrees(terrain, data, built, hole, tile.box), data.edits, own, hole);
+    plant(builder, terrain, kept, { blocked });
+    plant(builder, terrain, planted);
   }
 
   // The edge of the world: a wall all the way round, so the ball stays in (when there is nothing round it).
@@ -515,7 +523,9 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
 
   // What the tile's sign atlas is to say: each board's name, kind and slot.
   const signed = boards.map(({ name, kind, slot, used }) => ({ name, kind, slot, used }));
-  return { builder, terrain, bridges, bounds: { x0, x1, z0, z1 }, signs: signed };
+  // For dev mode to pick a road by: each one's key, line and width.
+  const pick = { roads: data.roads.filter((r) => !r.ctx && r.line?.length > 1).map((r) => [roadKey(r), r.line, widthOf(r)]) };
+  return { builder, terrain, bridges, bounds: { x0, x1, z0, z1 }, signs: signed, pick };
 }
 
 /** How far past a tile's `box` its streets, paths and buildings reach, in whole 8 m cells (at most 1.2 km). */

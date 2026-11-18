@@ -53,6 +53,7 @@ export function buildTile(data, i, j, shared) {
     // Its buildings' full detail, made on the page's thread a cell at a time as the camera comes near.
     designs: [...(city.builder.designs?.cells ?? new Map())],
     shells: city.builder.designs?.shells ?? [],
+    roads: city.pick.roads,
     signs: city.signs,
     lamps: city.builder.lamps ?? [],
     // Its streets, for keeping a player on the roads (drive mode).

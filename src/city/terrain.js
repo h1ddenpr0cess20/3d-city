@@ -162,6 +162,47 @@ export class Terrain {
     }
   }
 
+  /** Each point of the grid within [x0, z0, x1, z1]: its height becomes what `fn(x, z, h)` gives. */
+  each(x0, z0, x1, z1, fn) {
+    const i0 = Math.max(0, Math.floor((x0 - this.x0) / this.cell)), i1 = Math.min(this.nx - 1, Math.ceil((x1 - this.x0) / this.cell));
+    const j0 = Math.max(0, Math.floor((z0 - this.z0) / this.cell)), j1 = Math.min(this.nz - 1, Math.ceil((z1 - this.z0) / this.cell));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = j * this.nx + i;
+      this.h[k] = fn(this.x0 + i * this.cell, this.z0 + j * this.cell, this.h[k]);
+    }
+  }
+
+  /**
+   * One dab of a city builder's brush at (cx, cz), `r` metres round, strongest in the middle: `raise` and `lower` by
+   * `strength` metres; `smooth` toward the ground round about; `flatten`/`level` toward `target` metres, by `strength`
+   * (0 to 1) of the way.
+   */
+  brush(op, cx, cz, r, strength, target = null) {
+    const before = op === 'smooth' ? Float32Array.from(this.h) : null;
+    const near = (x, z) => {
+      // The mean of the ground a cell round, in the grid as it was before this dab.
+      const i = Math.round((x - this.x0) / this.cell), j = Math.round((z - this.z0) / this.cell);
+      let s = 0, n = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const a = i + di, b = j + dj;
+        if (a < 0 || b < 0 || a >= this.nx || b >= this.nz) continue;
+        s += before[b * this.nx + a]; n++;
+      }
+      return s / n;
+    };
+    this.each(cx - r, cz - r, cx + r, cz + r, (x, z, h) => {
+      const d = Math.hypot(x - cx, z - cz);
+      if (d >= r) return h;
+      const f = Math.cos((Math.PI * d) / (2 * r)) ** 2;
+      if (op === 'raise') return h + strength * f;
+      if (op === 'lower') return h - strength * f;
+      const k = Math.min(1, Math.max(0, strength)) * f;
+      if (op === 'smooth') return h + (near(x, z) - h) * k;
+      if ((op === 'flatten' || op === 'level') && target !== null && target !== undefined) return h + (target - h) * k;
+      return h;
+    });
+  }
+
   /**
    * A point `lift` metres over the ground at (x, z), lifted a little more where the ground is steep: a strip
    * is flat between its points and the ground is not, so on a slope it would sink through between them.

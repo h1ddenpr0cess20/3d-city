@@ -1,26 +1,107 @@
 /**
  * Edits made by hand in dev mode (src/devmode.js), kept in public/data/edits.json and built into the city each time it
- * is built (world.js): a patch of ground painted with one of the city's surfaces, and the landscape raised, lowered or
- * flattened. Positions are metres from the middle of downtown (x east, z south), as everywhere else.
+ * is built (world.js). Positions are metres from the middle of downtown (x east, z south), as everywhere else. In the
+ * order they were made, a later one over an earlier:
  *
- *   { id, kind: 'paint', material, ring: [[x, z], …] }
- *   { id, kind: 'raise' | 'lower', x, z, r, amount }   (amount in metres, always positive)
- *   { id, kind: 'flatten', x, z, r }                    (to the average height within r)
+ *   { kind: 'paint', material, ring: [[x, z], …] }          a patch of ground laid with one of the city's surfaces
+ *   { kind: 'terrain', op, r, strength, target?, pts }      a brush stroke on the landscape: op 'raise' | 'lower' |
+ *                                                           'smooth' | 'flatten' | 'level' (to `target` metres)
+ *   { kind: 'raise' | 'lower', x, z, r, amount }            (one click: a smooth rise or dip)
+ *   { kind: 'flatten', x, z, r }                            (one click: levelled to its mean)
+ *   { kind: 'water', ring, level }                          a pond, dug out under its surface at `level`
+ *   { kind: 'road', class, line, width?, walks? }           a street or path; `walks`: with a pavement each side
+ *   { kind: 'unroad', key }                                 a road of the map taken away (`roadKey`)
+ *   { kind: 'tree', x, z, h, r, conifer? }                  a tree planted
+ *   { kind: 'cut', x, z, r }                                every tree within r taken away
+ *   { kind: 'treemove', from: [x, z], to: [x, z] }          the tree nearest `from` moved to `to`
+ *   { kind: 'building', id, ring, height, style | look, wall?, roof?, glass? }
+ *                                                           a building put up on a footprint drawn
+ *   { kind: 'remove', id }                                  a building taken away
+ *   { kind: 'style', id, style?, look?, height?, wall?, roof?, glass? }
+ *                                                           a building built as another kind (or as a landmark looks),
+ *                                                           to another height, or in other materials
+ *   { kind: 'move', id, dx, dz, turn? }                     a building moved (and turned, radians, about its middle)
+ *
+ * Each also has an `id` of its own (the edit's, for undoing it). What is put somewhere (a road, a building, a pond, a
+ * tree) is built by the piece of the city its middle is in, so it is built once.
  */
-import { drape } from './ground.js';
+import { drape, widthOf } from './ground.js';
+import { edgeDistance, inside } from './geometry.js';
+import { SURFACES } from './surfaces.js';
+import { recipe } from './rt/look.js';
+import { LOOKS } from './rt/looks.js';
+import { PALETTES } from './rt/buildings.js';
 
-/** What may be painted: the ground's own surfaces, as world.js and ground.js lay them. */
-export const PAINTS = [
-  { material: 'road:sidewalk', label: 'Sidewalk (stone)', tile: 3, color: [1.0, 0.98, 0.94] },
-  { material: 'road:concrete', label: 'Concrete', tile: 3, color: [0.9, 0.9, 0.9] },
-  { material: 'ground:lawn', label: 'Grass', tile: 1.5, color: [0.95, 1.0, 0.9] },
-  { material: 'road:asphalt', label: 'Asphalt (street)', tile: 2, color: [1, 1, 1] },
-  { material: 'road:lot', label: 'Parking lot', tile: 2, color: [1, 1, 1] },
-  { material: 'ground:plaza', label: 'Plaza slabs', tile: 3, color: [1, 1, 1] },
-  { material: 'ground:pavers', label: 'Brick pavers', tile: 1.6, color: [0.86, 0.66, 0.6] },
-  { material: 'surface:dirt', label: 'Dirt', tile: 2, color: [0.9, 0.9, 0.9] },
+/**
+ * Every surface the city is drawn in, that may be painted on the ground: [group, [material, label], …]. The ground's
+ * own (as world.js and ground.js lay them), the painted surfaces of the roofs and walls, and every material the
+ * buildings are built in (rt/look.js), in each colour the designs give them.
+ */
+const GROUND_PAINTS = [
+  ['road:sidewalk', 'Sidewalk (stone)'], ['road:concrete', 'Concrete'], ['surface:concrete', 'Concrete, dark'], ['road:asphalt', 'Asphalt (street)'],
+  ['road:lot', 'Asphalt, old (parking lot)'], ['ground:plaza', 'Plaza slabs'], ['ground:path', 'Plaza path'], ['ground:stone', 'Stone'],
+  ['ground:pavers', 'Brick pavers'], ['ground:lawn', 'Grass'], ['ground:turf', 'Turf'], ['surface:dirt', 'Dirt'], ['ground:ballast', 'Gravel (ballast)'],
+  ['ground:riverbed', 'Riverbed silt'], ['road:paint-white', 'Road paint, white'], ['road:paint-yellow', 'Road paint, yellow'], ['water', 'Water (flat)'],
 ];
-const PAINT = Object.fromEntries(PAINTS.map((p) => [p.material, p]));
+const PAINTED = [
+  ['ground:gravel-roof', 'Roof gravel'], ['ground:shingles-charcoal', 'Shingles, charcoal'], ['ground:shingles-brown', 'Shingles, brown'],
+  ['ground:membrane-white', 'Roof membrane, white'], ['ground:membrane-grey', 'Roof membrane, grey'],
+  ...['curtain', 'precast', 'terracotta', 'sandstone', 'glass-bronze', 'glass-blue', 'glass-teal', 'glass-dark', 'limestone', 'historic', 'historic-arched', 'concrete']
+    .map((k) => [`ground:facade-${k}`, `Facade, ${k.replace('-', ' ')}`]),
+];
+const PLAIN = ['Limestone', 'Sandstone', 'Terracotta', 'Stone_Base', 'Precast', 'Concrete', 'Concrete_Dark', 'Concrete_Board', 'Curb', 'Asphalt', 'Asphalt_Old',
+  'Pavers_Brick', 'Sidewalk', 'Plaza', 'Grass', 'Ground_Dirt', 'Ballast', 'Bark', 'Wood', 'Slate', 'Roof_Gravel', 'Roof_Green', 'Roof_Membrane',
+  'Metal_Panel', 'Metal_Panel_Dark', 'GarageDoor', 'Rubber', 'Steel_Dark', 'Fascia', 'Frame_White', 'Mullion', 'Mullion_Silver', 'Spandrel',
+  'Glass_Blue', 'Glass_Dark', 'Glass_Teal', 'Glass_Bronze', 'Glass_Silver', 'Window', 'StoreGlass', 'StainedGlass', 'Interior', 'Water'];
+const name = (m) => m.replace(/^M_/, '').replace(/_/g, ' ');
+export const MATERIALS = {
+  brick: PALETTES.BRICKS.map((c) => `M_Brick_${c}`),
+  siding: PALETTES.SIDINGS.map((c) => `M_Siding_${c}`),
+  stucco: PALETTES.STUCCO.map((c) => `M_Stucco_${c}`),
+  shingles: PALETTES.SHINGLES.map((c) => `M_Shingles_${c}`),
+  plain: PLAIN.map((m) => `M_${m}`),
+};
+export const PAINTS = [
+  ['Ground', GROUND_PAINTS],
+  ['Roofs and facades', PAINTED],
+  ['Brick', MATERIALS.brick.map((m) => [m, `Brick #${m.slice(8)}`])],
+  ['Siding', MATERIALS.siding.map((m) => [m, `Siding #${m.slice(9)}`])],
+  ['Stucco', MATERIALS.stucco.map((m) => [m, `Stucco #${m.slice(9)}`])],
+  ['Shingles', MATERIALS.shingles.map((m) => [m, `Shingles #${m.slice(11)}`])],
+  ['Building materials', MATERIALS.plain.map((m) => [m, name(m)])],
+];
+/** What a building's walls, roofs and glass may be built in instead (dev mode's Select). */
+export const WALL_MATERIALS = [...MATERIALS.brick, ...MATERIALS.siding, ...MATERIALS.stucco,
+  ...['Limestone', 'Sandstone', 'Terracotta', 'Stone_Base', 'Precast', 'Concrete', 'Concrete_Dark', 'Concrete_Board', 'Metal_Panel', 'Metal_Panel_Dark', 'Wood', 'Glass_Blue', 'Glass_Dark', 'Glass_Teal', 'Glass_Bronze', 'Glass_Silver'].map((m) => `M_${m}`)];
+export const ROOF_MATERIALS = [...MATERIALS.shingles, ...['Slate', 'Roof_Membrane', 'Roof_Gravel', 'Roof_Green', 'Metal_Panel', 'Metal_Panel_Dark', 'Concrete'].map((m) => `M_${m}`)];
+export const GLASS_MATERIALS = ['Glass_Blue', 'Glass_Dark', 'Glass_Teal', 'Glass_Bronze', 'Glass_Silver', 'Window', 'StoreGlass', 'StainedGlass'].map((m) => `M_${m}`);
+export const materialName = (m) => PAINTS.flatMap(([, l]) => l).find(([k]) => k === m)?.[1] ?? name(m);
+
+/** How a painted surface repeats (metres a repeat) and its tint. */
+const GROUND_TILE = { 'road:paint-white': 1, 'road:paint-yellow': 1, 'road:asphalt': 2, 'road:lot': 2, 'road:concrete': 3, 'road:sidewalk': 3, 'ground:turf': 1.5,
+  'ground:lawn': 1.5, 'ground:riverbed': 1.5, 'ground:pavers': 1.6, 'ground:plaza': 3, 'ground:path': 2, 'ground:stone': 2, 'ground:ballast': 2, 'surface:dirt': 2, 'surface:concrete': 3, water: 8 };
+function paintOf(material) {
+  if (GROUND_TILE[material]) return { tile: GROUND_TILE[material], color: [1, 1, 1] };
+  const k = material.slice(material.indexOf(':') + 1);
+  if (/^(ground|road):/.test(material) && SURFACES[k]) return { tile: SURFACES[k].tile, color: [1, 1, 1] };
+  // Rivertown's materials: as their designs lay them, a repeat their real size (rt/mesh.js).
+  if (material.startsWith('M_')) return { tile: recipe(material).size?.[0] ?? 1, color: [1, 1, 1] };
+  return null;
+}
+
+/** The kinds of road that may be laid: the map's classes, as ground.js lays them. */
+export const ROADS = [
+  { class: 'motorway', label: 'Freeway' }, { class: 'trunk', label: 'Highway' }, { class: 'primary', label: 'Main road' },
+  { class: 'secondary', label: 'Secondary road' }, { class: 'tertiary', label: 'Avenue' }, { class: 'residential', label: 'Street' },
+  { class: 'unclassified', label: 'Minor road' }, { class: 'living_street', label: 'Shared street' }, { class: 'service', label: 'Alley / drive' },
+  { class: 'pedestrian', label: 'Pedestrian street' }, { class: 'footway', label: 'Sidewalk / footpath' }, { class: 'path', label: 'Park path' },
+  { class: 'cycleway', label: 'Bike path' }, { class: 'track', label: 'Dirt track' }, { class: 'bridleway', label: 'Trail' }, { class: 'steps', label: 'Steps' },
+];
+
+/** The kinds of building a building may be built as: rt/buildings.js's archetypes, and each landmark's look. */
+export const STYLES = ['house', 'heritage', 'townhouse', 'apartments', 'mainstreet', 'mixed', 'office', 'hotel', 'school', 'college',
+  'hospital', 'civic', 'church', 'fastfood', 'mart', 'bigbox', 'factory', 'warehouse', 'parking', 'station', 'stadium', 'shed', 'canopy'];
+export const LANDMARKS = Object.keys(LOOKS);
 
 /**
  * How high a painted patch lies over the ground: over the lawns, plazas, car parks and pavements (0.16), under the
@@ -28,25 +109,188 @@ const PAINT = Object.fromEntries(PAINTS.map((p) => [p.material, p]));
  */
 const LIFT = 0.165, STEP = 0.008, LAYERS = 3;
 
-/** The landscape's edits, made to `terrain` before anything is laid on it. */
-export function shapeGround(terrain, edits = []) {
+const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+const mid = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+
+/** Whether (x, z) is within `box` ([x0, z0, x1, z1]) and not in `hole`: built by this piece of the city. */
+export function owns(x, z, box, hole = null) {
+  if (box && (x < box[0] || x >= box[2] || z < box[1] || z >= box[3])) return false;
+  return !(hole && x > hole[0] && x < hole[2] && z > hole[1] && z < hole[3]);
+}
+/** Whether a ring's (or a line's) middle is this piece's. */
+export const ownsRing = (ring, box, hole = null) => owns(...mid(ring), box, hole);
+
+/** A road of the map, known again: by its two ends, to a decimetre. */
+export const roadKey = (r) => (r.line?.length ? `${r.line[0].map((v) => Math.round(v * 10)).join(',')}|${r.line.at(-1).map((v) => Math.round(v * 10)).join(',')}` : '');
+
+/** A line moved `d` metres to its left (as it runs), its corners mitred. */
+export function offsetLine(line, d) {
+  const out = [];
+  for (let i = 0; i < line.length; i++) {
+    const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], p = line[i];
+    const seg = (u, v) => { const L = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1; return [-(v[1] - u[1]) / L, (v[0] - u[0]) / L]; };
+    const n1 = seg(i ? a : p, i ? p : b), n2 = seg(i < line.length - 1 ? p : a, i < line.length - 1 ? b : p);
+    let nx = n1[0] + n2[0], nz = n1[1] + n2[1];
+    const L = Math.hypot(nx, nz) || 1;
+    nx /= L; nz /= L;
+    const k = Math.min(3, 1 / Math.max(0.3, nx * n1[0] + nz * n1[1]));
+    out.push([+(p[0] + nx * d * k).toFixed(2), +(p[1] + nz * d * k).toFixed(2)]);
+  }
+  return out;
+}
+
+const roadOf = (e, line = e.line, cls = e.class, width = e.width) => ({
+  line, subtype: 'road', class: cls, subclass: cls === 'footway' && e.walks ? 'sidewalk' : null, surface: null, flags: null, level: null,
+  width: width ? [{ value: +width, between: null }] : null, name: e.name ?? null, edited: true,
+});
+
+/** Turns and moves a ring about (cx, cz). */
+const shift = (ring, cx, cz, dx, dz, turn) => {
+  const c = Math.cos(turn), s = Math.sin(turn);
+  return ring.map(([x, z]) => [cx + (x - cx) * c - (z - cz) * s + dx, cz + (x - cx) * s + (z - cz) * c + dz]);
+};
+
+/**
+ * The map as edited, before anything is built of it: buildings taken away, moved, built otherwise and put up; roads
+ * taken away and laid; ponds. `own`, `hole`: what this piece of the city builds; `key`: its name (for the ids of its
+ * buildings that have none, from where they are in its list, as world.js would name them).
+ */
+export function editData(data, edits = [], { own = null, hole = null, key = 'core' } = {}) {
+  if (!edits?.length) return data;
+  const of = (k) => edits.filter((e) => e.kind === k);
+  let buildings = data.buildings.map((b, i) => (b.id ? b : { ...b, id: `${key}_${i}` }));
+  let lidar = data.lidar;
+  const gone = new Set(of('remove').map((e) => e.id));
+  const restyle = new Map(), moves = new Map();
+  for (const e of of('style')) {
+    const was = restyle.get(e.id) ?? {}, now = { ...was };
+    for (const k of ['style', 'look', 'height', 'wall', 'roof', 'glass']) if (e[k]) now[k] = e[k];
+    // A kind chosen undoes a look chosen before it, and a look a kind.
+    if (e.style) delete now.look;
+    if (e.look) delete now.style;
+    restyle.set(e.id, now);
+  }
+  for (const e of of('move')) {
+    const m = moves.get(e.id) ?? { dx: 0, dz: 0, turn: 0 };
+    moves.set(e.id, { dx: m.dx + (e.dx ?? 0), dz: m.dz + (e.dz ?? 0), turn: m.turn + (e.turn ?? 0) });
+  }
+  // Put up by hand (in this piece, where its middle is).
+  for (const e of of('building')) {
+    if (!e.ring || e.ring.length < 3 || !ownsRing(e.ring, own, hole)) continue;
+    buildings.push({ id: e.id, rings: [[...e.ring, e.ring[0]]], height: e.height ?? 8, fixedHeight: true, floors: null, min: null, class: null, subtype: null, name: null, use: null, ...(e.look ? { look: e.look } : { style: e.style ?? 'mainstreet' }), ...(e.wall ? { wall: e.wall } : {}), ...(e.roof ? { roof: e.roof } : {}), ...(e.glass ? { glass: e.glass } : {}) });
+  }
+  if (gone.size || restyle.size || moves.size) {
+    buildings = buildings.filter((b) => !gone.has(b.id)).map((b) => {
+      const st = restyle.get(b.id), mv = moves.get(b.id);
+      if (!st && !mv) return b;
+      let out = { ...b };
+      if (st?.style) { out.style = st.style; delete out.look; }
+      if (st?.look) { out.look = st.look; delete out.style; }
+      for (const k of ['wall', 'roof', 'glass']) if (st?.[k]) out[k] = st[k];
+      if (st?.height) { out.height = st.height; out.floors = null; out.fixedHeight = true; }
+      if (mv) {
+        const [cx, cz] = mid(b.rings[0]);
+        out.rings = b.rings.map((r) => shift(r, cx, cz, mv.dx, mv.dz, mv.turn));
+        const m = lidar?.[b.id];
+        if (m) {
+          const parts = m.parts?.map(([lo, hi, pieces]) => [lo, hi, pieces.map((rings) => rings.map((r) => shift(r, cx, cz, mv.dx, mv.dz, mv.turn)))]);
+          lidar = { ...lidar, [b.id]: { ...m, parts } };
+        }
+      }
+      return out;
+    });
+  }
+  // Roads: those taken away, and those laid (a street with its pavements).
+  const unroad = new Set(of('unroad').map((e) => e.key));
+  let roads = unroad.size ? data.roads.filter((r) => !unroad.has(roadKey(r))) : data.roads;
+  const laid = [];
+  for (const e of of('road')) {
+    if (!e.line || e.line.length < 2 || !ownsRing(e.line, own, hole) || unroad.has(roadKey(e))) continue;
+    const r = roadOf(e);
+    laid.push(r);
+    if (e.walks && !['footway', 'path', 'cycleway'].includes(e.class)) {
+      const d = widthOf(r) / 2 + 1.25;
+      for (const s of [1, -1]) laid.push({ ...roadOf({ ...e, walks: true }, offsetLine(e.line, d * s), 'footway', 2.2) });
+    }
+  }
+  if (laid.length) roads = [...roads, ...laid];
+  // Ponds: water the city knows of, at their own level (in this piece, where their middle is).
+  const ponds = of('water').filter((e) => e.ring?.length >= 3 && ownsRing(e.ring, own, hole));
+  return { ...data, buildings, lidar, roads, ponds };
+}
+
+/**
+ * The trees as edited: those cut and moved, and those planted (in this piece). `trees` in scripts/trees.py's
+ * format, [x, z, height, crown radius, conifer?, r, g, b]. Returns [kept, planted]: the planted are planted wherever
+ * they are put, the pavement or not.
+ */
+export function editTrees(trees = [], edits = [], own = null, hole = null) {
+  let kept = trees, planted = [];
+  for (const e of edits) {
+    if (e.kind === 'cut') {
+      const r2 = e.r * e.r, out = (t) => (t[0] - e.x) ** 2 + (t[1] - e.z) ** 2 > r2;
+      kept = kept.filter(out); planted = planted.filter(out);
+    } else if (e.kind === 'tree') {
+      if (owns(e.x, e.z, own, hole)) planted.push([e.x, e.z, e.h ?? 12, e.r ?? 4, e.conifer ? 1 : 0, 92, 120, 70]);
+    } else if (e.kind === 'treemove') {
+      let best = null, list = null;
+      for (const l of [kept, planted]) for (const t of l) {
+        const d = Math.hypot(t[0] - e.from[0], t[1] - e.from[1]);
+        if (d < 1.5 && (!best || d < best.d)) { best = { t, d }; list = l; }
+      }
+      if (!best) continue;
+      if (list === kept) kept = kept.filter((t) => t !== best.t); else planted = planted.filter((t) => t !== best.t);
+      if (owns(e.to[0], e.to[1], own, hole)) planted.push([e.to[0], e.to[1], ...best.t.slice(2)]);
+    }
+  }
+  return [kept, planted];
+}
+
+/** The landscape's edits, made to `terrain` before anything is laid on it (ponds dug last, under their water). */
+export function shapeGround(terrain, edits = [], ponds = []) {
   for (const e of edits) {
     if (e.kind === 'raise') terrain.mound(e.x, e.z, e.r, Math.abs(e.amount));
     else if (e.kind === 'lower') terrain.mound(e.x, e.z, e.r, -Math.abs(e.amount));
     else if (e.kind === 'flatten') terrain.level(e.x, e.z, e.r, Math.max(4, e.r * 0.5));
+    else if (e.kind === 'terrain') stroke(terrain, e);
+    else if (e.kind === 'water') dig(terrain, e);
   }
 }
 
-/** Whether a ring's middle is within `box` ([x0, z0, x1, z1]) and not in `hole`: the patch this build lays. */
-export function ownsRing(ring, box, hole = null) {
-  const x = ring.reduce((s, p) => s + p[0], 0) / ring.length, z = ring.reduce((s, p) => s + p[1], 0) / ring.length;
-  if (box && (x < box[0] || x > box[2] || z < box[1] || z > box[3])) return false;
-  return !(hole && x > hole[0] && x < hole[2] && z > hole[1] && z < hole[3]);
+/** One brush stroke: a dab every third of the brush along it, each eased out to nothing at its rim. */
+function stroke(terrain, e) {
+  const pts = e.pts ?? [];
+  const gap = Math.max(1, e.r / 3);
+  const dabs = [];
+  for (let i = 0; i < pts.length; i++) {
+    if (!i) { dabs.push(pts[0]); continue; }
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i], L = Math.hypot(bx - ax, bz - az);
+    for (let t = gap; t <= L; t += gap) dabs.push([ax + (bx - ax) * (t / L), az + (bz - az) * (t / L)]);
+  }
+  for (const [x, z] of dabs) terrain.brush(e.op, x, z, e.r, e.strength ?? 0.5, e.target);
+}
+
+/** A pond's bed: dug under its water, deepest in the middle, its banks rising to its edge. */
+function dig(terrain, e) {
+  const ring = e.ring, xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+  const rings = [[...ring, ring[0]]], depth = e.depth ?? 1.8;
+  terrain.each(Math.min(...xs) - 6, Math.min(...zs) - 6, Math.max(...xs) + 6, Math.max(...zs) + 6, (x, z, h) => {
+    const d = edgeDistance(rings, x, z);
+    if (inside(rings, x, z)) return Math.min(h, e.level - 0.25 - depth * smooth(d / 8));
+    // Its banks: no higher than a little over the water right at its edge, so it does not leave a moat.
+    if (d < 6) return Math.min(h, Math.max(e.level + 0.15, h - (h - e.level - 0.15) * (1 - smooth(d / 6))));
+    return h;
+  });
+}
+
+/** The ponds' water, as planes at their levels. */
+export function drawPonds(builder, ponds = []) {
+  for (const e of ponds) drape(builder, { heightAt: () => e.level }, 'water', [[...e.ring, e.ring[0]]], { lift: 0, tile: 8, color: [1, 1, 1], most: 40 });
 }
 
 /** One painted patch, into `builder`; `order`: its place among the patches (a later one lies over an earlier). */
 export function paintPatch(builder, terrain, e, order = 0) {
-  const p = PAINT[e.material];
+  const p = paintOf(e.material);
   if (!p || !e.ring || e.ring.length < 3) return;
   drape(builder, terrain, e.material, [e.ring], { lift: LIFT + STEP * (order % LAYERS), tile: p.tile, color: p.color, most: 3, collide: true });
 }

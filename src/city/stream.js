@@ -82,7 +82,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     scene.add(group);
     const world = cityWorld(World, built.solid, bounds, built.trunks, built.reach);
     worlds.add(world);
-    Object.assign(t, { state: 'built', group, world, ground: built.ground, names: built.names, lamps: built.lamps ?? [], drive: built.drive ?? [], lots: built.lots ?? [] });
+    Object.assign(t, { state: 'built', group, world, shells: built.shells ?? [], roads: built.roads ?? [], trees: built.trees ?? [], ground: built.ground, names: built.names, lamps: built.lamps ?? [], drive: built.drive ?? [], lots: built.lots ?? [] });
     const b = backdrops.get(key);
     if (b) b.visible = false;
     metro.onTile?.(key, t);
@@ -150,6 +150,10 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
       const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
       return Math.max(coreLevel + 0.3, (heights[j][i] * (1 - tx) + heights[j][i + 1] * tx) * (1 - tz) + (heights[j + 1][i] * (1 - tx) + heights[j + 1][i + 1] * tx) * tz - BASE);
     },
+    /** For dev mode: the built tiles' buildings ([cell, ring, top, id]), roads ([key, line, width]) and trees ([cell, [placed]]). */
+    *shells() { for (const t of tiles.values()) if (t.shells) yield* t.shells; },
+    *roads() { for (const t of tiles.values()) if (t.roads) yield* t.roads; },
+    *trees() { for (const t of tiles.values()) if (t.trees) for (const [, list] of t.trees) yield* list; },
     /** The street lamps of the built tiles: [x, y, z] metres, where each one's light hangs. */
     *lamps() { for (const t of tiles.values()) if (t.lamps) yield* t.lamps; },
     /** The named streets of the built tiles: [{ name, line }]. */

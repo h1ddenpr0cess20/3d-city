@@ -15,6 +15,7 @@ import { buildingOf, drawMedians, drawPonds, editData, editSigns, paintPatch, sh
 import { edgeDistance, inside } from './city/geometry.js';
 import { lay } from './city/ground.js';
 import { cityGroup, cityWorld, signMaterial } from './city/scene.js';
+import { rayHit } from './city/pick.js';
 import { BOARD_AT, BOARD_HIGH, boardOn, paintAtlas, signOwner, signs } from './city/storefronts.js';
 import { footOf } from './city/buildings.js';
 import { solid as isSolid } from './city/rt/look.js';
@@ -524,6 +525,15 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   function surfaceAt(px, py, camera, rect) {
     raycaster.setFromCamera(new GFX.Vector2(((px - rect.left) / rect.width) * 2 - 1, -((py - rect.top) / rect.height) * 2 + 1), camera);
     const roots = [...pieces().map((p) => p.group), ...extra].filter(Boolean);
+    // Quickly, first: where the ray meets the ball's world (a grid, fast), and then only the triangles drawn within a
+    // few metres of there (each mesh's every triangle along the whole ray was a pause on every click).
+    const { origin: o, direction: d } = raycaster.ray;
+    const t = rayHit(worlds, [o.x, o.y, o.z], [d.x, d.y, d.z]);
+    if (t !== null) {
+      const O = [o.x * SCALE + bounds.x0, o.y * SCALE, o.z * SCALE + bounds.z0], D = [d.x, d.y, d.z], T = t * SCALE;
+      const near = nearest(roots, O, D, T - 4, T + 2);
+      if (near) return near;
+    }
     for (const hit of raycaster.intersectObjects(roots, true)) {
       const m = hit.object, name = m.userData.material;
       if (!name || !shown(m) || !m.geometry.attributes.position.array.length) continue;
@@ -532,6 +542,45 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       return { material: name, point, mesh: m, face: hit.faceIndex };
     }
     return null;
+  }
+
+  /**
+   * The first triangle drawn along the ray from O along D (metres), between `t0` and `t1` along it: { material,
+   * point, mesh, face } or null. Only the meshes and triangles near that stretch of the ray are tried.
+   */
+  function nearest(roots, O, D, t0, t1) {
+    const P = [O[0] + D[0] * (t0 + t1) / 2, O[1] + D[1] * (t0 + t1) / 2, O[2] + D[2] * (t0 + t1) / 2], R = (t1 - t0) / 2 + 0.5;
+    let best = null;
+    for (const g of roots) g.traverse((m) => {
+      const name = m.userData?.material, a = m.geometry?.attributes?.position?.array;
+      if (!m.isMesh || !name || !a?.length || !shown(m)) return;
+      const s = m.geometry.boundingSphere;
+      if (s && Math.hypot(s.center.x - P[0], s.center.y - P[1], s.center.z - P[2]) > s.radius + R) return;
+      for (let k = 0; k < a.length; k += 9) {
+        // (Not near that stretch: no need to try it.)
+        if (Math.abs(a[k] - P[0]) > R + 150 || Math.abs(a[k + 2] - P[2]) > R + 150) continue;
+        const h = hit(a, k, O, D);
+        if (h > t0 && h < t1 && (!best || h < best.h)) best = { h, m, k };
+      }
+    });
+    if (!best) return null;
+    const { m, k } = best, a = m.geometry.attributes.position.array;
+    return { material: m.userData.material, point: [(a[k] + a[k + 3] + a[k + 6]) / 3, (a[k + 1] + a[k + 4] + a[k + 7]) / 3, (a[k + 2] + a[k + 5] + a[k + 8]) / 3], mesh: m, face: k / 9 };
+  }
+  /** How far along the ray (O, D) it meets the triangle at a[k..k+8], either face, or -1 (Möller–Trumbore). */
+  function hit(a, k, O, D) {
+    const ax = a[k], ay = a[k + 1], az = a[k + 2];
+    const e1x = a[k + 3] - ax, e1y = a[k + 4] - ay, e1z = a[k + 5] - az, e2x = a[k + 6] - ax, e2y = a[k + 7] - ay, e2z = a[k + 8] - az;
+    const px = D[1] * e2z - D[2] * e2y, py = D[2] * e2x - D[0] * e2z, pz = D[0] * e2y - D[1] * e2x;
+    const det = e1x * px + e1y * py + e1z * pz;
+    if (Math.abs(det) < 1e-12) return -1;
+    const inv = 1 / det, sx = O[0] - ax, sy = O[1] - ay, sz = O[2] - az;
+    const u = (sx * px + sy * py + sz * pz) * inv;
+    if (u < 0 || u > 1) return -1;
+    const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+    const v = (D[0] * qx + D[1] * qy + D[2] * qz) * inv;
+    if (v < 0 || u + v > 1) return -1;
+    return (e2x * qx + e2y * qy + e2z * qz) * inv;
   }
 
   /**
@@ -625,6 +674,13 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       }
     }
     if (!loops.length) return null;
+    // (Not the specks under a post or a trunk: a hole under a quarter of a square metre is filled; and no more than
+    // the 150 largest. They made a patch of thousands of corners, slow to lay.)
+    {
+      const a2 = (r) => Math.abs(r.reduce((s3, p, i) => s3 + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2);
+      loops.sort((x, y) => a2(y) - a2(x));
+      loops.splice(1, loops.length, ...loops.slice(1).filter((l) => a2(l) >= 0.25).slice(0, 150));
+    }
     const area = (r) => r.reduce((s3, p, i) => s3 + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2;
     loops.sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)));
     const lift = top[c0] - groundAt(point[0], point[2]);

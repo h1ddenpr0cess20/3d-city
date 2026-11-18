@@ -91,11 +91,19 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   let server = false;
   fetch('./__edits').then((r) => { server = r.ok && /json/.test(r.headers.get('content-type') ?? ''); list(); }).catch(() => {});
   let saving = null;
+  // Saved once things settle, not on every click (the whole list each time, a paint can's patches and all, was a
+  // spike of memory): to the file under the dev server, else in the browser; and told to the tiles' workers.
   const save = () => {
-    try { localStorage.setItem(STORE, JSON.stringify(edits)); } catch { /* full, or private */ }
-    if (server) { clearTimeout(saving); saving = setTimeout(() => fetch('./__edits', { method: 'POST', body: JSON.stringify(edits) }).catch(() => { server = false; }), 200); }
-    metro?.setEdits(edits);
     list();
+    clearTimeout(saving);
+    saving = setTimeout(() => {
+      const text = JSON.stringify(edits);
+      // (Under the dev server the file is the store: the browser's copy is let go, or it would bring back an edit
+      // undone since, loadEdits() joining the two.)
+      if (server) { fetch('./__edits', { method: 'POST', body: text }).catch(() => { server = false; }); try { localStorage.removeItem(STORE); } catch { /* none */ } }
+      else { try { localStorage.setItem(STORE, text); } catch { /* full, or private */ } }
+      metro?.setEdits(edits);
+    }, 400);
   };
   // How to take back each edit made since the city was built (it was made to the city as it stands).
   const undos = new Map();
@@ -171,7 +179,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   panel.append(
     el('div', { textContent: 'Dev mode  ·  ` to close', style: { cssText: 'font-weight:600;margin-bottom:4px' } }),
     ...groups, ...Object.values(opts), hint, picked,
-    row(button('Undo', undo, 'Take back the last edit (Ctrl+Z)'), button('Rebuild', rebuild, 'Build the city again with the edits, here'), button('Download edits.json', download)),
+    row(button('Undo', undo, 'Take back the last edit (Ctrl+Z)'), button('Redo', redo, 'Make the last edit undone again (Ctrl+Y, Ctrl+Shift+Z)'), button('Rebuild', rebuild, 'Build the city again with the edits, here'), button('Download edits.json', download)),
     count,
   );
   document.body.append(panel);
@@ -188,7 +196,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   svg.setAttribute('style', 'position:fixed;inset:0;width:100%;height:100%;z-index:21;pointer-events:none;display:none');
   document.body.append(svg);
 
-  let on = false, points = [], cursor = null, sel = null, treeFrom = null, selSign = null;
+  let on = false, points = [], cursor = null, sel = null, treeFrom = null, selSign = null, filling = false;
   let stroke = null; // a brush stroke being dragged: { e, dabs, saved }
   let drag = null; // a rectangle, circle or lasso being dragged: { start, pts }
   let before = null; // the tool in hand before the eyedropper
@@ -242,11 +250,17 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   /** An edit made: kept, and made to the city now (`make` returns how to take it back). */
   let later = false;
+  // What was undone, to redo (latest last), and how to make each again; while redoing, push keeps them.
+  const redoable = [], makers = new Map();
+  let redoing = false;
   /** A toast for the edit just made, saying so if it shows only once the city is built again. */
   const said = (m) => toast(later ? `${m}: it shows when you Rebuild` : m);
-  const push = (e, make = null) => {
+  const push = (e, make = null, again = make) => {
     e.id ??= newId();
     edits.push(e);
+    // (How to make it again, for Redo; a new edit is the end of what can be redone.)
+    if (again) makers.set(e, again);
+    if (!redoing) redoable.length = 0;
     later = false;
     try {
       const u = make?.(e);
@@ -342,8 +356,17 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     const u = undos.get(e);
     undos.delete(e);
     if (u) u();
+    redoable.push(e);
     save();
     toast(`Undone: ${e.kind}${u ? '' : ' (made before the last Rebuild: Rebuild to see it go)'}`);
+  }
+  /** Makes the last edit undone again (Ctrl+Y, or Ctrl+Shift+Z). */
+  function redo() {
+    const e = redoable.pop();
+    if (!e) { toast('Nothing to redo'); return; }
+    redoing = true;
+    try { push(e, makers.get(e) ?? null); } finally { redoing = false; }
+    said(`Redone: ${e.kind}`);
   }
   function rebuild() {
     save();
@@ -409,6 +432,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     if (!selSign) return;
     const last = edits.at(-1), moving = !change.remove && change.text == null;
     if (moving && last?.kind === 'sign' && last.of === selSign.of && last.name === selSign.key && undos.has(last) && last.text == null && !last.remove) {
+      redoable.length = 0;
       undos.get(last)?.();
       if (change.dt) last.dt = r2((last.dt ?? 0) + change.dt);
       if (change.dy) last.dy = r2((last.dy ?? 0) + change.dy);
@@ -433,6 +457,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     if (!sel) return;
     const last = edits.at(-1);
     if (last?.kind === 'move' && last.of === sel.id && undos.has(last)) {
+      redoable.length = 0;
       undos.get(last)?.();
       last.dx = r2(last.dx + dx); last.dz = r2(last.dz + dz); last.turn = +(last.turn + dturn).toFixed(4);
       const u = live.building(last, edits);
@@ -522,12 +547,22 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
       return;
     }
     if (tool === 'fill') {
-      const at = live.surfaceAt(ev.clientX, ev.clientY, stage.camera, host.getBoundingClientRect());
-      if (!at) { toast('Nothing there'); return; }
-      const r = live.region(at, reach.value);
-      if (!r) { toast('Could not find its edge'); return; }
-      push({ kind: 'paint', material: material.value, rings: r.rings, lift: +r.lift.toFixed(3) }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
-      toast(`Filled ${materialName(at.material)} with ${material.selectedOptions[0].textContent}`);
+      // One fill at a time (a click while one is being worked out waits for it), and after a frame, so the page says
+      // what it is doing rather than freezing.
+      if (filling) return;
+      filling = true;
+      toast('Filling…');
+      const [cx, cy, rect, mat, name] = [ev.clientX, ev.clientY, host.getBoundingClientRect(), material.value, material.selectedOptions[0].textContent];
+      setTimeout(() => {
+        try {
+          const at = live.surfaceAt(cx, cy, stage.camera, rect);
+          if (!at) { toast('Nothing there'); return; }
+          const r = live.region(at, reach.value);
+          if (!r) { toast('Could not find its edge'); return; }
+          push({ kind: 'paint', material: mat, rings: r.rings, lift: +r.lift.toFixed(3) }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
+          toast(`Filled ${materialName(at.material)} with ${name}`);
+        } finally { filling = false; }
+      }, 30);
       return;
     }
     if (!p) return;
@@ -600,12 +635,13 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
       const s = stroke;
       stroke = null;
       if (tool === 'cut') {
-        // One edit a dab (they are circles), taken back together.
-        const all = s.dabs.map(([x, z]) => ({ kind: 'cut', x, z, r: size.value }));
-        all.forEach((e, i) => push(e, i === all.length - 1 ? () => () => { for (const u of s.undo.reverse()) u(); } : null));
+        // The whole stroke one edit (its dabs' circles), taken back together; and cut again, redone.
+        push({ kind: 'cut', pts: s.dabs, r: size.value }, () => () => { for (const u of s.undo.reverse()) u(); },
+          (e) => { const us = e.pts.map(([x, z]) => live.cutTrees(x, z, e.r)); return () => { for (const u of us.reverse()) u(); }; });
         return;
       }
-      push({ ...s.e, dabs: s.dabs }, () => () => live.restore(s.saved));
+      // (Made already as it was dragged; made again from its dabs, redone.)
+      push({ ...s.e, dabs: s.dabs }, () => () => live.restore(s.saved), (e) => { const saved = live.dabs(e, e.dabs); return () => live.restore(saved); });
       return;
     }
     if (drag) {
@@ -628,6 +664,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     const stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
     if (ev.code === 'Enter' && points.length) { finish(); stop(); }
     else if (ev.code === 'Escape') { if (points.length || treeFrom || moving || drag) { points = []; treeFrom = null; moving = false; drag = null; } else if (sel) pick(null); else setTool(null); stop(); }
+    else if ((ev.code === 'KeyY' || (ev.code === 'KeyZ' && ev.shiftKey)) && (ev.ctrlKey || ev.metaKey)) { redo(); stop(); }
     else if (ev.code === 'KeyZ' && (ev.ctrlKey || ev.metaKey)) { undo(); stop(); }
     else if (selSign && tool === 'sign') {
       const step = ev.shiftKey ? 1 : 0.25;

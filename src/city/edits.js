@@ -18,7 +18,7 @@
  *                                                           `median` (metres): a boulevard, a carriageway each side
  *   { kind: 'unroad', key }                                 a road of the map taken away (`roadKey`)
  *   { kind: 'tree', x, z, h, r, conifer? }                  a tree planted
- *   { kind: 'cut', x, z, r }                                every tree within r taken away
+ *   { kind: 'cut', x, z, r } or { kind: 'cut', pts, r }     every tree within r (of each point of a stroke) taken away
  *   { kind: 'treemove', from: [x, z], to: [x, z] }          the tree nearest `from` moved to `to`
  *   { kind: 'building', id, ring, height, style | look, wall?, roof?, glass? }
  *                                                           a building put up on a footprint drawn
@@ -272,7 +272,9 @@ export function editTrees(trees = [], edits = [], own = null, hole = null) {
   let kept = trees, planted = [];
   for (const e of edits) {
     if (e.kind === 'cut') {
-      const r2 = e.r * e.r, out = (t) => (t[0] - e.x) ** 2 + (t[1] - e.z) ** 2 > r2;
+      // (One circle, or a brush stroke of them: `pts`.)
+      const r2 = e.r * e.r, at = e.pts ?? [[e.x, e.z]];
+      const out = (t) => at.every(([x, z]) => (t[0] - x) ** 2 + (t[1] - z) ** 2 > r2);
       kept = kept.filter(out); planted = planted.filter(out);
     } else if (e.kind === 'tree') {
       if (owns(e.x, e.z, own, hole)) planted.push([e.x, e.z, e.h ?? 12, e.r ?? 4, e.conifer ? 1 : 0, 92, 120, 70]);

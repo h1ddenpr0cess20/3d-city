@@ -428,6 +428,8 @@ const live = DEV ? createLive({
   // The shops' boards as built, to edit.
   *boards() { yield* city.boards ?? []; if (metro) yield* metro.boards(); },
 }) : null;
+// (For looking into from the console: `devLive`.)
+if (live) globalThis.devLive = live;
 const devmode = DEV ? createDevMode({
   GFX, stage, edits, metro, toWorld, groundAt, host, toast: (m) => hud.toast(m),
   // Open, the camera flies free (W A S D, X up, Z down) and the player is put away; closed, the player is put down

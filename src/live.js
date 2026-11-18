@@ -200,7 +200,9 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
     g.userData.at = at;
     scene.add(g);
     extra.add(g);
-    return () => { scene.remove(g); extra.delete(g); g.traverse((m) => m.geometry?.dispose()); };
+    const remove = () => { scene.remove(g); extra.delete(g); g.traverse((m) => m.geometry?.dispose()); };
+    remove.group = g;
+    return remove;
   }
 
   // ———————————————— the trees
@@ -293,7 +295,13 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
       const [x, z] = b.rings[0][0];
       const make = found?.make ?? makerAt(x, z);
       const entry = found ? [{ ...b, measured: b.fixedHeight ? undefined : found.entry[0].measured }, found.entry[1], found.entry[2], found.entry[3]] : [b, [], [], null];
-      const again = () => ({ remove: show(make([entry]), [x, z]), again });
+      // Kept with where it now stands and how high, to be picked again (`buildingAt`).
+      const again = () => {
+        const remove = show(make([entry]), [x, z]);
+        let top = -Infinity;
+        remove.group.traverse((m) => { if (m.isMesh) { m.geometry.computeBoundingBox?.(); const bb = m.geometry.boundingBox; if (bb) top = Math.max(top, bb.max.y); } });
+        return { remove, again, group: remove.group, ring: b.rings[0], top };
+      };
       made.set(id, again());
       undo.push(() => { made.get(id)?.remove(); made.delete(id); });
     }
@@ -506,5 +514,29 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
     return Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) > 1e-3 * Math.hypot(b[0] - a[0], b[1] - a[1]);
   });
 
-  return { dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
+  /**
+   * The building under a point of the page, as it is drawn now: one made here (moved, restyled, put up) by its own
+   * meshes, or else one of the city's by its footprint (`shells`: [cell, ring, top, id]) where what is drawn there
+   * is. { id, ring, top } or null.
+   */
+  function buildingAt(px, py, camera, rect, shells) {
+    const at = surfaceAt(px, py, camera, rect);
+    if (!at) return null;
+    for (let q = at.mesh; q; q = q.parent) {
+      for (const [id, m] of made) if (m.group === q) return { id, ring: m.ring, top: m.top };
+    }
+    const [x, y, z] = at.point;
+    let best = null;
+    for (const s of shells) {
+      // (Not one taken away or made again here: what stood there is gone.)
+      if (taken.has(s[3]) || made.has(s[3])) continue;
+      const ring = s[1];
+      if (Math.abs(ring[0][0] - x) > 400 || Math.abs(ring[0][1] - z) > 400) continue;
+      const d = inside([ring], x, z) ? 0 : edgeDistance([ring], x, z);
+      if (d < 1 && y < s[2] && (!best || d < best.d)) best = { id: s[3], ring, top: s[2] - 3, d };
+    }
+    return best;
+  }
+
+  return { buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
 }

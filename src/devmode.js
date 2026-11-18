@@ -21,7 +21,6 @@
  * they can be committed; otherwise in the browser, with a button to download the file.
  */
 import { GLASS_MATERIALS, LANDMARKS, PAINTS, ROADS, ROOF_MATERIALS, STYLES, WALL_MATERIALS, materialName, offsetLine } from './city/edits.js';
-import { edgeDistance, inside } from './city/geometry.js';
 
 const STORE = 'grand-rapids.edits';
 const VIEW = 'grand-rapids.dev.view';
@@ -173,6 +172,10 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
     count,
   );
   document.body.append(panel);
+  // A list or a slider let go of the keys once it is set, so Escape, the arrows and the rest go back to the tools
+  // (left with them, Escape went to the list, and the arrows changed it rather than nudging a building).
+  panel.addEventListener('change', (e) => { if (e.target.matches?.('select, input')) e.target.blur(); });
+  panel.addEventListener('pointerup', (e) => { if (e.target.matches?.('input[type=range], input[type=checkbox], button')) setTimeout(() => e.target.blur(), 0); });
   // A button that is always there, to open and close it (the key is not on every keyboard).
   const opener = el('button', { textContent: '🛠 Dev', title: 'Dev mode: edit the city (` or F9)', style: { cssText: `${BTN};position:fixed;right:12px;bottom:64px;z-index:31;pointer-events:auto;padding:6px 10px;box-shadow:0 2px 10px rgba(0,0,0,.4)` } });
   opener.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
@@ -327,18 +330,6 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
   }
 
   // ———————————————— picking what is under the pointer
-  /** The building at the point the pointer is on (its roof, a wall, or the ground in it): { id, ring, top }, or null. */
-  function pickBuilding(p) {
-    if (!p) return null;
-    let best = null;
-    for (const s of shells()) {
-      const ring = s[1];
-      if (Math.abs(ring[0][0] - p[0]) > 400 || Math.abs(ring[0][1] - p[2]) > 400) continue;
-      const d = inside([ring], p[0], p[2]) ? 0 : edgeDistance([ring], p[0], p[2]);
-      if (d < 1 && p[1] < s[2] && (!best || d < best.d)) best = { id: s[3], ring, top: s[2] - 3, d };
-    }
-    return best;
-  }
   function pickRoad(x, z) {
     let best = null;
     for (const [k, line, w] of roads()) {
@@ -438,7 +429,7 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
         moving = false;
         return;
       }
-      const b = pickBuilding(p);
+      const b = live.buildingAt(ev.clientX, ev.clientY, stage.camera, host.getBoundingClientRect(), shells());
       pick(b);
       if (!b) toast('No building there');
       return;
@@ -537,7 +528,11 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
   }, true);
   addEventListener('dblclick', (ev) => { if (onCanvas(ev)) ev.stopImmediatePropagation(); }, true);
   addEventListener('keydown', (ev) => {
-    if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.target instanceof HTMLSelectElement) return;
+    const typing = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.target instanceof HTMLSelectElement;
+    // In the panel's lists and sliders, Escape still works (and lets go of them); other keys are theirs. Elsewhere
+    // (a text box of the game's own), every key is.
+    if (typing && !(panel.contains(ev.target) && ev.code === 'Escape')) return;
+    if (typing) ev.target.blur();
     // ` (wherever a layout puts it), ~, or F9.
     if (ev.code === 'Backquote' || ev.key === '`' || ev.key === '~' || ev.code === 'F9') { toggle(); ev.preventDefault(); ev.stopImmediatePropagation(); return; }
     if (!on) return;

@@ -107,7 +107,7 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
       if (!m.isMesh || !pos?.array.length) return;
       const s = m.geometry.boundingSphere;
       if (s && (s.center.x + s.radius < box[0] || s.center.x - s.radius > box[2] || s.center.z + s.radius < box[1] || s.center.z - s.radius > box[3])) return;
-      const a = pos.array, nor = GROUNDISH.test(m.material?.name ?? '') ? m.geometry.attributes.normal : null;
+      const a = pos.array, nor = GROUNDISH.test(m.userData.material ?? m.material?.name ?? '') ? m.geometry.attributes.normal : null;
       let moved = false;
       for (let k = 0; k < a.length; k += 3) {
         const x = a[k], z = a[k + 2];
@@ -161,7 +161,7 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
     const groups = [...pieces().map((p) => p.group), ...extra];
     for (const g of groups) g?.traverse((m) => {
       const pos = m.geometry?.attributes?.position;
-      if (!m.isMesh || !pos?.array.length || !which(m.material?.name ?? '')) return;
+      if (!m.isMesh || !pos?.array.length || !which(m.userData.material ?? m.material?.name ?? '')) return;
       const s = m.geometry.boundingSphere;
       if (s && (s.center.x + s.radius < box[0] || s.center.x - s.radius > box[2] || s.center.z + s.radius < box[1] || s.center.z - s.radius > box[3])) return;
       const a = pos.array, kept = [];

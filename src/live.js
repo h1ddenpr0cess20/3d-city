@@ -608,6 +608,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     const top = new Float32Array(n * n).fill(-Infinity), what = new Int32Array(n * n).fill(-1);
     const names = [], ids = new Map(), idOf = (m) => ids.get(m) ?? (ids.set(m, names.push(m) - 1), names.length - 1);
     const groundAt = (x, z) => pieceAt(x, z).grid.heightAt(x, z);
+    const raised = point[1] - groundAt(point[0], point[2]) > 1.2;
     const roots = [...pieces().map((p) => p.group), ...extra].filter(Boolean);
     for (const g of roots) g.traverse((m) => {
       const name = m.userData.material;
@@ -623,7 +624,10 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
         const d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
         if (Math.abs(d) < 1e-9) continue;
         const ny = Math.abs(d) / Math.hypot((by - ay) * (cz - az) - (bz - az) * (cy - ay), (bz - az) * (cx - ax) - (bx - ax) * (cz - az), d);
-        if (ny < 0.7 || (ay + by + cy) / 3 > groundAt((ax + bx + cx) / 3, (az + bz + cz) / 3) + 1.2) continue;
+        const my = (ay + by + cy) / 3;
+        if (ny < 0.7) continue;
+        // (On a deck or a ramp, what lies within a few decimetres of the height clicked; otherwise, on the ground.)
+        if (raised ? my > point[1] + 0.3 || my < point[1] - 3 : my > groundAt((ax + bx + cx) / 3, (az + bz + cz) / 3) + 1.2) continue;
         const i0 = Math.max(0, Math.floor((lo - x0) / cell)), i1 = Math.min(n - 1, Math.floor((hi - x0) / cell));
         const j0 = Math.max(0, Math.floor((lz - z0) / cell)), j1 = Math.min(n - 1, Math.floor((hz - z0) / cell));
         for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -636,8 +640,23 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       }
     });
     const want = ids.get(material);
-    const c0 = Math.floor((point[2] - z0) / cell) * n + Math.floor((point[0] - x0) / cell);
-    if (want === undefined || what[c0] !== want) return null;
+    if (want === undefined) return null;
+    // The cell clicked, or failing that the nearest cell with the surface on top (the point is a triangle's middle, and
+    // a lane line, a kerb or an earlier patch can lie over just that cell): searched out a few metres in rings.
+    const ci = Math.floor((point[0] - x0) / cell), cj = Math.floor((point[2] - z0) / cell);
+    let c0 = -1;
+    const span = Math.min(n, Math.ceil(4 / cell));
+    for (let r = 0; r <= span && c0 < 0; r++) {
+      let bestD = Infinity;
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+        const i = ci + di, j = cj + dj;
+        if (i < 0 || j < 0 || i >= n || j >= n || what[j * n + i] !== want) continue;
+        const d = di * di + dj * dj;
+        if (d < bestD) { bestD = d; c0 = j * n + i; }
+      }
+    }
+    if (c0 < 0) return null;
     // Out from the cell clicked, through the cells with the same surface on top.
     const inR = new Uint8Array(n * n), queue = [c0];
     inR[c0] = 1;
@@ -695,7 +714,23 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     }
     const area = (r) => r.reduce((s3, p, i) => s3 + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2;
     loops.sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)));
-    const lift = top[c0] - groundAt(point[0], point[2]);
+    if (raised) {
+      // On a deck: the plane through the tops of its cells (least squares; level if they lie in a line).
+      let m = 0, sx = 0, sy = 0, sz = 0;
+      const cs = [];
+      for (let c = 0; c < n * n; c++) if (inR[c] && top[c] > -Infinity) { cs.push(c); }
+      const step = Math.max(1, Math.floor(cs.length / 4000));
+      const pts = [];
+      for (let q = 0; q < cs.length; q += step) { const c = cs[q], i = c % n, j = (c - i) / n; pts.push([x0 + (i + 0.5) * cell, top[c], z0 + (j + 0.5) * cell]); }
+      for (const [x, y, z] of pts) { m++; sx += x; sy += y; sz += z; }
+      const mx = sx / m, my = sy / m, mz = sz / m;
+      let xx = 0, xz = 0, zz = 0, xy = 0, zy = 0;
+      for (const [x, y, z] of pts) { const dx = x - mx, dz = z - mz, dy = y - my; xx += dx * dx; xz += dx * dz; zz += dz * dz; xy += dx * dy; zy += dz * dy; }
+      const det = xx * zz - xz * xz;
+      const pa = Math.abs(det) < 1e-6 ? 0 : (xy * zz - zy * xz) / det, pb = Math.abs(det) < 1e-6 ? 0 : (zy * xx - xy * xz) / det;
+      return { rings: loops.filter((l) => l.length >= 3).map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])), lift: 0.02, plane: [+pa.toFixed(5), +pb.toFixed(5), +(my - pa * mx - pb * mz).toFixed(3)] };
+    }
+    const lift = top[c0] - groundAt(x0 + ((c0 % n) + 0.5) * cell, z0 + (Math.floor(c0 / n) + 0.5) * cell);
     return { rings: loops.filter((l) => l.length >= 3).map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])), lift: Math.max(0.02, Math.min(0.6, lift + 0.02)) };
   }
   /** A loop's points no further than `tol` off the straight line between those kept (Douglas–Peucker, round the loop). */

@@ -108,40 +108,112 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   // How to take back each edit made since the city was built (it was made to the city as it stands).
   const undos = new Map();
 
-  // ———————————————— the panel
-  const css = 'position:fixed;left:12px;bottom:12px;z-index:30;pointer-events:auto;background:rgba(18,20,24,0.93);color:#eee;'
-    + 'font:13px system-ui,sans-serif;border-radius:10px;padding:10px 12px;width:300px;max-height:calc(100vh - 24px);overflow:auto;box-shadow:0 4px 18px rgba(0,0,0,.4);display:none';
-  const panel = el('div', { style: { cssText: css } });
-  const row = (...c) => el('div', { style: { cssText: 'display:flex;gap:5px;align-items:center;margin:5px 0;flex-wrap:wrap' } }, ...c);
-  const BTN = 'background:#2c3038;color:#eee;border:1px solid #444;border-radius:6px;padding:3px 7px;cursor:pointer;font:inherit';
-  const button = (text, on, title = '') => {
-    const b = el('button', { textContent: text, title, style: { cssText: BTN } });
+  // ———————————————— the panel: a toolbox of icons, then the options of the tool in hand, as in a graphics editor
+  const style_ = document.createElement('style');
+  style_.textContent = `
+    .dv{position:fixed;left:12px;bottom:12px;z-index:30;pointer-events:auto;width:312px;max-height:calc(100vh - 24px);display:none;flex-direction:column;
+      background:#1b1d22;color:#d9dce3;font:12.5px/1.35 system-ui,sans-serif;border:1px solid #2e323b;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.5);overflow:hidden}
+    .dv *{box-sizing:border-box}
+    .dv-head{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#23262d;border-bottom:1px solid #2e323b;font-weight:600;letter-spacing:.02em}
+    .dv-head svg{color:#7fb0ff}.dv-head small{margin-left:auto;font-weight:400;color:#8b909c}
+    .dv-body{overflow:auto;flex:1;scrollbar-width:thin;scrollbar-color:#3a3f4a transparent}
+    .dv-sec{padding:8px 10px;border-bottom:1px solid #2a2d35}
+    .dv-title{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:#8b909c}
+    .dv-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-bottom:6px}
+    .dv-grid:last-child{margin-bottom:0}
+    .dv-glabel{grid-column:1/-1;font-size:10px;color:#6f7582;text-transform:uppercase;letter-spacing:.07em;margin-top:2px}
+    .dv-tool,.dv-btn{display:flex;align-items:center;justify-content:center;gap:5px;background:#272a32;color:#cfd3dc;border:1px solid #343843;border-radius:7px;cursor:pointer;font:inherit;transition:background .12s,border-color .12s,color .12s}
+    .dv-tool{aspect-ratio:1;padding:0}
+    .dv-tool:hover,.dv-btn:hover{background:#31353f;border-color:#454b58;color:#fff}
+    .dv-tool.on,.dv-btn.on{background:#2f5fa8;border-color:#5b95e6;color:#fff;box-shadow:0 0 0 1px rgba(91,149,230,.35)}
+    .dv-btn{padding:5px 8px}
+    .dv-btn.wide{flex:1}
+    .dv-shapes{display:flex;gap:4px;margin:0 0 8px}.dv-shapes .dv-btn{flex:1;padding:5px 0}
+    .dv-row{display:flex;gap:8px;align-items:center;margin:6px 0}
+    .dv-row>span{width:78px;flex:none;color:#9aa0ad}
+    .dv-row output{width:42px;text-align:right;color:#e6e9ef;font-variant-numeric:tabular-nums}
+    .dv input[type=range]{flex:1;min-width:0;accent-color:#5b95e6;height:4px}
+    .dv input[type=checkbox]{accent-color:#5b95e6;width:15px;height:15px}
+    .dv select,.dv input[type=text]{flex:1;min-width:0;background:#14161a;color:#e6e9ef;border:1px solid #343843;border-radius:6px;padding:4px 6px;font:inherit}
+    .dv select:focus,.dv input[type=text]:focus{outline:none;border-color:#5b95e6}
+    .dv-hint{display:flex;gap:7px;color:#9aa0ad;font-size:12px;margin-top:6px;padding:6px 8px;background:#14161a;border-radius:6px;border-left:2px solid #5b95e6}
+    .dv-actions{display:flex;gap:4px;flex-wrap:wrap}
+    .dv-actions .dv-btn{flex:1;min-width:0;white-space:nowrap}
+    .dv-foot{padding:6px 10px;background:#23262d;border-top:1px solid #2e323b;color:#8b909c;font-size:11px}
+    .dv-opener{position:fixed;right:12px;bottom:64px;z-index:31;pointer-events:auto;display:flex;align-items:center;gap:6px;padding:7px 11px;background:#1b1d22;color:#d9dce3;border:1px solid #343843;border-radius:8px;cursor:pointer;font:600 12.5px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+    .dv-opener.on{background:#2f5fa8;border-color:#5b95e6;color:#fff}
+    .dv-tool svg,.dv-btn svg{flex:none}
+  `;
+  document.head.append(style_);
+  /** 24-px line icons (stroke only), by tool, shape or action. */
+  const ICONS = {
+    raise: '<path d="M3 19c3-1 4-9 8-9s5 8 10 9"/><path d="M12 3v5M9.5 5.5 12 3l2.5 2.5"/>',
+    lower: '<path d="M3 11c3 1 4 9 8 9s5-8 10-9"/><path d="M12 3v5M9.5 5.5 12 8l2.5-2.5" transform="translate(0 0)"/>',
+    smooth: '<path d="M3 15c3-8 5-8 9-3s6 3 9-4"/><path d="M3 20h18"/>',
+    flatten: '<path d="M3 12h18"/><path d="M4 18l4-4M10 18l4-4M16 18l4-4"/><path d="M12 3v6M9.5 6.5 12 9l2.5-2.5"/>',
+    level: '<path d="M3 12h18M3 8h18M3 16h18" stroke-dasharray="3 2"/><path d="M12 5v14M9.5 16.5 12 19l2.5-2.5"/>',
+    paint: '<path d="M4 20l1-4 10-10 3 3-10 10z"/><path d="m14 6 2-2a1.5 1.5 0 0 1 2 0l1 1a1.5 1.5 0 0 1 0 2l-2 2"/>',
+    fill: '<path d="M5 11 11 5l7 7-6 6a2 2 0 0 1-3 0l-4-4a2 2 0 0 1 0-3z"/><path d="M5 11h13"/><path d="M20 16c1 1.5 1.5 2.5 1.5 3.5a1.5 1.5 0 0 1-3 0c0-1 .5-2 1.5-3.5z"/>',
+    dropper: '<path d="m15 4 5 5-3 1-1 1-8 8H5v-3l8-8 1-1z"/><path d="m13 6 5 5"/>',
+    water: '<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/><path d="M9 15a3 3 0 0 0 3 3"/>',
+    road: '<path d="M8 3 4 21M16 3l4 18"/><path d="M12 4v3M12 10v4M12 17v3"/>',
+    building: '<path d="M5 21V8l7-4 7 4v13z"/><path d="M9 21v-5h6v5M9 11h2M13 11h2"/>',
+    tree: '<path d="M12 3c-4 0-6 3-6 6 0 2 1 3 2 4-2 0-3 2-3 3.5S6 20 9 20h6c3 0 4-3 4-3.500S17 13 16 13c1-1 2-2 2-4 0-3-2-6-6-6z"/><path d="M12 20v-5"/>',
+    select: '<path d="m5 3 14 8-6 2-2 6z"/>',
+    unroad: '<path d="M8 3 4 21M16 3l4 18"/><path d="m9 9 6 6M15 9l-6 6"/>',
+    cut: '<circle cx="6" cy="18" r="2.5"/><circle cx="6" cy="6" r="2.5"/><path d="m8 7.500 12 9M8 16.500l12-9"/>',
+    treemove: '<path d="M12 3c-3 0-5 2-5 4.500S9 11 12 11s5-1 5-3.500S15 3 12 3z"/><path d="M12 11v3M5 19l3-2.500V21zM19 19l-3-2.500V21z"/><path d="M5 19h14"/>',
+    sign: '<rect x="3" y="6" width="18" height="9" rx="1.500"/><path d="M7 10h10M12 15v6"/>',
+    polygon: '<path d="m12 3 8 6-3 11H7L4 9z"/>', rect: '<rect x="4" y="6" width="16" height="12" rx="1"/>',
+    circle: '<circle cx="12" cy="12" r="8"/>', lasso: '<path d="M12 4c5 0 9 2 9 6s-4 6-9 6-9-2-9-6 4-6 9-6z"/><path d="M8 16c0 3 1 4 3 5"/>',
+    path: '<path d="M3 17c4-10 7 2 11-6s4-4 7-6"/><circle cx="3" cy="17" r="1.500"/><circle cx="21" cy="5" r="1.500"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
+    rebuild: '<path d="M20 12a8 8 0 1 1-2.500-5.800"/><path d="M20 4v5h-5"/>', download: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500"/><path d="M4 20h16"/>',
+    wrench: '<path d="M14.500 6.500a4 4 0 0 0 5 5L10 21a2.500 2.500 0 0 1-3.500-3.500z"/><path d="M14.500 6.500 17 4l3 3-2.500 2.500"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    apply: '<path d="m5 12 5 5 9-10"/>', move: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+    rotl: '<path d="M4 12a8 8 0 1 0 2.500-5.800"/><path d="M4 4v5h5"/>', rotr: '<path d="M20 12a8 8 0 1 1-2.500-5.800"/><path d="M20 4v5h-5"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+  };
+  const icon = (name, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ''}</svg>`;
+  const panel = el('div', { className: 'dv' });
+  const row = (...c) => el('div', { className: 'dv-row' }, ...c);
+  /** A button: an icon, a label, or both. */
+  const button = (text, on, title = '', ic = '', cls = 'dv-btn') => {
+    const b = el('button', { title: title || text, className: cls });
+    b.innerHTML = `${ic ? icon(ic, cls === 'dv-tool' ? 20 : 15) : ''}${text && cls !== 'dv-tool' ? `<span>${text}</span>` : ''}`;
     b.addEventListener('click', (e) => { e.stopPropagation(); on(); });
     return b;
   };
   /** A list to choose from: [value, label] options, or [group, options] groups of them. */
   const option = ([value, label]) => el('option', { value, textContent: label });
-  const select = (options) => el('select', { style: { cssText: 'flex:1;min-width:0;background:#2c3038;color:#eee;border:1px solid #444;border-radius:6px;padding:3px' } },
-    ...options.map((o) => (Array.isArray(o[1]) ? el('optgroup', { label: o[0] }, ...o[1].map(option)) : option(o))));
+  const select = (options) => el('select', {}, ...options.map((o) => (Array.isArray(o[1]) ? el('optgroup', { label: o[0] }, ...o[1].map(option)) : option(o))));
   const KINDS = [['Kinds', STYLES.map((k) => [k, k])], ['As a landmark looks', LANDMARKS.map((k) => [`look:${k}`, k.length > 30 ? `${k.slice(0, 8)}…` : k])]];
   const mats = (list) => [['', '(as designed)'], ...list.map((m) => [m, materialName(m)])];
   /** A building's kind and materials, as an edit's fields. */
   const kindOf = (v) => (v.startsWith('look:') ? { look: v.slice(5) } : v ? { style: v } : {});
   const matsOf = (w, r, g) => ({ ...(w.value ? { wall: w.value } : {}), ...(r.value ? { roof: r.value } : {}), ...(g.value ? { glass: g.value } : {}) });
   const slider = (label, min, max, step, value) => {
-    const input = el('input', { type: 'range', min, max, step, value, style: { cssText: 'flex:1' } });
-    const out = el('span', { textContent: value, style: { cssText: 'width:40px;text-align:right' } });
+    const input = el('input', { type: 'range', min, max, step, value });
+    const out = el('output', { textContent: value });
     input.addEventListener('input', () => { out.textContent = input.value; });
     const set = (v) => { input.value = v; out.textContent = input.value; };
-    return { input, set, get value() { return +input.value; }, el: row(el('span', { textContent: label, style: { cssText: 'width:78px' } }), input, out) };
+    return { input, set, get value() { return +input.value; }, el: row(el('span', { textContent: label }), input, out) };
   };
-  const labelled = (label, input) => row(el('span', { textContent: label, style: { cssText: 'width:78px' } }), input);
+  const labelled = (label, input) => row(el('span', { textContent: label }), input);
+  const section = (title, ic, ...c) => el('div', { className: 'dv-sec' }, el('div', { className: 'dv-title', innerHTML: `${ic ? icon(ic, 13) : ''}<span>${title}</span>` }), ...c);
 
   let tool = null, shape = 'polygon';
   const toolButtons = new Map();
-  const groups = [...new Set(TOOLS.map((t) => t[2]))].map((g) => row(el('span', { textContent: g, style: { cssText: 'width:44px;color:#99a' } }),
-    ...TOOLS.filter((t) => t[2] === g).map(([id, label]) => { const b = button(label, () => setTool(tool === id ? null : id)); toolButtons.set(id, b); return b; })));
-  const shapeButtons = new Map(SHAPES.map(([id, label]) => [id, button(label, () => setShape(id))]));
+  const toolbox = el('div', { className: 'dv-grid' });
+  for (const g of [...new Set(TOOLS.map((t) => t[2]))]) {
+    toolbox.append(el('div', { className: 'dv-glabel', textContent: g }));
+    for (const [id, label] of TOOLS.filter((t) => t[2] === g)) {
+      const b = button(label, () => setTool(tool === id ? null : id), label, id, 'dv-tool');
+      toolButtons.set(id, b); toolbox.append(b);
+    }
+  }
+  const shapeButtons = new Map(SHAPES.map(([id, label]) => [id, button('', () => setShape(id), label, id)]));
+  const shapeBar = el('div', { className: 'dv-shapes' }, ...shapeButtons.values());
 
   const size = slider('Brush m', 1, 120, 0.5, 16), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
   const pathWidth = slider('Path width m', 0.05, 40, 0.05, 3), reach = slider('Reach m', 5, 400, 5, 80);
@@ -152,10 +224,10 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   const style = select(KINDS), wall = select(mats(WALL_MATERIALS)), roof = select(mats(ROOF_MATERIALS)), glass = select(mats(GLASS_MATERIALS));
   const height = slider('Height m', 3, 150, 0.5, 12);
   const treeH = slider('Tree height', 3, 30, 0.5, 12), conifer = el('input', { type: 'checkbox' });
-  const signText = el('input', { type: 'text', placeholder: 'The words on the board', style: { cssText: 'flex:1;min-width:0;background:#2c3038;color:#eee;border:1px solid #444;border-radius:6px;padding:3px 5px;font:inherit' } });
+  const signText = el('input', { type: 'text', placeholder: 'The words on the board' });
   const signKind = select([['shop', 'Shop'], ['food', 'Restaurant'], ['drink', 'Bar'], ['venue', 'Venue']]);
   const opts = {
-    shape: row(el('span', { textContent: 'Shape', style: { cssText: 'width:44px;color:#99a' } }), ...shapeButtons.values()), pathWidth: pathWidth.el, reach: reach.el,
+    shape: shapeBar, pathWidth: pathWidth.el, reach: reach.el,
     size: size.el, strength: strength.el, target: target.el, material: labelled('Surface', material), roadKind: labelled('Kind', roadKind),
     walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, median: median.el, medianSurface: labelled('Median of', medianSurface), style: labelled('Style', style), wall: labelled('Walls', wall), roof: labelled('Roof', roof), glass: labelled('Glass', glass), height: height.el,
     treeH: treeH.el, conifer: labelled('Conifer', conifer), signText: labelled('Words', signText), signKind: labelled('Kind', signKind),
@@ -165,21 +237,30 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     paint: ['shape', 'pathWidth', 'material'], fill: ['material', 'reach'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'roadWidth', 'median', 'medianSurface'],
     building: ['shape', 'pathWidth', 'style', 'height', 'wall', 'roof', 'glass'], tree: ['treeH', 'conifer'], select: [], unroad: [], cut: ['size'], treemove: [], sign: ['signText', 'signKind'],
   };
-  const hint = el('div', { style: { cssText: 'color:#aab;font-size:12px;margin:4px 0;line-height:1.35' } });
+  const hint = el('div', { className: 'dv-hint' });
+  const hintText = el('span');
+  hint.innerHTML = icon('info', 14);
+  hint.append(hintText);
+  const optionsTitle = el('span', { textContent: 'Tool options' });
   // The building selected.
-  const picked = el('div', { style: { cssText: 'display:none;border-top:1px solid #333;margin-top:6px;padding-top:6px' } });
-  const pickedName = el('div', { style: { cssText: 'color:#ccd;font-size:12px' } });
+  const picked = el('div', { className: 'dv-sec', style: { cssText: 'display:none' } });
+  const pickedName = el('span', { textContent: '' });
   const pickStyle = select([['', '(as it is)'], ...KINDS]), pickWall = select(mats(WALL_MATERIALS)), pickRoof = select(mats(ROOF_MATERIALS)), pickGlass = select(mats(GLASS_MATERIALS));
   const pickHeight = slider('Height m', 3, 200, 0.5, 12);
   let moving = false;
-  picked.append(pickedName, labelled('Style', pickStyle), pickHeight.el, labelled('Walls', pickWall), labelled('Roof', pickRoof), labelled('Glass', pickGlass),
-    row(button('Apply', applyStyle, 'Build it as this kind, to this height, in these materials'), button('Move', () => { moving = true; toast('Click where it is to go'); }, 'Then click where it is to go'),
-      button('⟲ 15°', () => turn(-Math.PI / 12)), button('⟳ 15°', () => turn(Math.PI / 12)), button('Remove', removePicked, 'Take it away (Delete)')));
-  const count = el('div', { style: { cssText: 'color:#aab;font-size:12px;margin-top:6px' } });
+  picked.append(el('div', { className: 'dv-title', innerHTML: `${icon('select', 13)}` }), labelled('Style', pickStyle), pickHeight.el, labelled('Walls', pickWall), labelled('Roof', pickRoof), labelled('Glass', pickGlass),
+    el('div', { className: 'dv-actions' }, button('Apply', applyStyle, 'Build it as this kind, to this height, in these materials', 'apply'), button('Move', () => { moving = true; toast('Click where it is to go'); }, 'Then click where it is to go', 'move'),
+      button('', () => turn(-Math.PI / 12), 'Turn 15° left ([)', 'rotl'), button('', () => turn(Math.PI / 12), 'Turn 15° right (])', 'rotr'), button('Remove', removePicked, 'Take it away (Delete)', 'trash')));
+  picked.firstChild.append(pickedName);
+  const count = el('div', { className: 'dv-foot' });
+  const optsBox = el('div', { className: 'dv-sec' }, el('div', { className: 'dv-title' }, optionsTitle), ...Object.values(opts), hint);
   panel.append(
-    el('div', { textContent: 'Dev mode  ·  ` to close', style: { cssText: 'font-weight:600;margin-bottom:4px' } }),
-    ...groups, ...Object.values(opts), hint, picked,
-    row(button('Undo', undo, 'Take back the last edit (Ctrl+Z)'), button('Redo', redo, 'Make the last edit undone again (Ctrl+Y, Ctrl+Shift+Z)'), button('Rebuild', rebuild, 'Build the city again with the edits, here'), button('Download edits.json', download)),
+    el('div', { className: 'dv-head', innerHTML: `${icon('wrench', 16)}<span>Dev mode</span><small>\` to close</small>` }),
+    el('div', { className: 'dv-body' },
+      section('Tools', '', toolbox), optsBox, picked,
+      el('div', { className: 'dv-sec' }, el('div', { className: 'dv-actions' },
+        button('Undo', undo, 'Take back the last edit (Ctrl+Z)', 'undo'), button('Redo', redo, 'Make the last edit undone again (Ctrl+Y, Ctrl+Shift+Z)', 'redo'),
+        button('Rebuild', rebuild, 'Build the city again with the edits, here', 'rebuild'), button('', download, 'Download edits.json', 'download')))),
     count,
   );
   document.body.append(panel);
@@ -188,7 +269,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   panel.addEventListener('change', (e) => { if (e.target.matches?.('select, input')) e.target.blur(); });
   panel.addEventListener('pointerup', (e) => { if (e.target.matches?.('input[type=range], input[type=checkbox], button')) setTimeout(() => e.target.blur(), 0); });
   // A button that is always there, to open and close it (the key is not on every keyboard).
-  const opener = el('button', { textContent: '🛠 Dev', title: 'Dev mode: edit the city (` or F9)', style: { cssText: `${BTN};position:fixed;right:12px;bottom:64px;z-index:31;pointer-events:auto;padding:6px 10px;box-shadow:0 2px 10px rgba(0,0,0,.4)` } });
+  const opener = el('button', { title: 'Dev mode: edit the city (` or F9)', className: 'dv-opener', innerHTML: `${icon('wrench', 15)}<span>Dev</span>` });
   opener.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
   opener.addEventListener('pointerdown', (e) => e.stopPropagation());
   document.body.append(opener);
@@ -203,12 +284,14 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   function setTool(id) {
     if (id === 'dropper' && tool !== 'dropper') before = tool === 'paint' || tool === 'fill' ? tool : 'paint';
     tool = id;
-    for (const [t, b] of toolButtons) b.style.background = t === id ? '#4a6fa5' : '#2c3038';
+    for (const [t, b] of toolButtons) b.classList.toggle('on', t === id);
+    optionsTitle.textContent = id ? TOOLS.find((t) => t[0] === id)[1] : 'Tool options';
+    optsBox.style.display = id ? '' : 'none';
     const use = new Set(USES[id] ?? []);
     if (shape !== 'path') use.delete('pathWidth');
     for (const [k, e] of Object.entries(opts)) e.style.display = use.has(k) ? '' : 'none';
     const kind = id && TOOLS.find((t) => t[0] === id)[3];
-    hint.textContent = !id ? 'Choose a tool. With none, the mouse moves the game as usual.' : kind === 'shape'
+    hintText.textContent = !id ? 'Choose a tool. With none, the mouse moves the game as usual.' : kind === 'shape'
       ? `${SHAPE_HINTS[shape]}${id === 'water' ? ' It is dug out and filled.' : ''}` : HINTS[id];
     points = []; treeFrom = null; moving = false; drag = null;
     if (id !== 'select') pick(null);
@@ -217,13 +300,14 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   }
   function setShape(id) {
     shape = id;
-    for (const [s, b] of shapeButtons) b.style.background = s === id ? '#4a6fa5' : '#2c3038';
+    for (const [s, b] of shapeButtons) b.classList.toggle('on', s === id);
     setTool(tool);
   }
   function toggle(v = !on) {
     on = v;
-    panel.style.display = svg.style.display = on ? 'block' : 'none';
-    opener.style.background = on ? '#4a6fa5' : '#2c3038';
+    panel.style.display = on ? 'flex' : 'none';
+    svg.style.display = on ? 'block' : 'none';
+    opener.classList.toggle('on', on);
     onToggle(on);
     if (!on) { setTool(null); svg.innerHTML = ''; } else setTool(tool);
   }
@@ -404,7 +488,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     picked.style.display = b ? '' : 'none';
     if (!b) return;
     const g = Math.min(...b.ring.map(([x, z]) => groundAt(x, z)));
-    pickedName.textContent = `Building ${b.id}`;
+    pickedName.textContent = `Selected: building ${b.id}`;
     pickStyle.value = pickWall.value = pickRoof.value = pickGlass.value = '';
     pickHeight.set(Math.round((b.top - g) * 2) / 2);
     b.h0 = pickHeight.value;
@@ -559,7 +643,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
           if (!at) { toast('Nothing there'); return; }
           const r = live.region(at, reach.value);
           if (!r) { toast('Could not find its edge'); return; }
-          push({ kind: 'paint', material: mat, rings: r.rings, lift: +r.lift.toFixed(3) }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
+          push({ kind: 'paint', material: mat, rings: r.rings, ...(r.plane ? { plane: r.plane } : { lift: +r.lift.toFixed(3) }) },(e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
           toast(`Filled ${materialName(at.material)} with ${name}`);
         } finally { filling = false; }
       }, 30);

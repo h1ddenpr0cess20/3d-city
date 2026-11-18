@@ -431,7 +431,7 @@ const live = DEV ? createLive({
 // (For looking into from the console: `devLive`.)
 if (live) globalThis.devLive = live;
 const devmode = DEV ? createDevMode({
-  GFX, stage, edits, metro, toWorld, groundAt, host, toast: (m) => hud.toast(m),
+  GFX, stage, edits, metro, toWorld, groundAt, host, toast: (m) => hud.toast(m), swatch: (n) => live.swatch(n),
   // Open, the camera flies free (W A S D, X up, Z down) and the player is put away; closed, the player is put down
   // where the camera is (unless it was flying before).
   onToggle(on) {

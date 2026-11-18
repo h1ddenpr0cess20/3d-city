@@ -63,6 +63,40 @@ export function materialFor(GFX, name, cache, painted) {
 }
 
 const MATERIALS = new Map();
+const SWATCHES = new Map();
+
+/**
+ * A small picture of a surface as the city draws it (a data URL, or null): its texture, tinted as it is, or its flat
+ * colour. Made from the city's own material for the name, shared with it, and kept.
+ */
+export function swatchOf(GFX, name, painted, size = 56) {
+  if (SWATCHES.has(name)) return SWATCHES.get(name);
+  let url = null;
+  try {
+    const m = materialFor(GFX, name, MATERIALS, painted);
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d'), img = m.map?.image;
+    g.fillStyle = m.color?.getStyle?.() ?? '#888';
+    g.fillRect(0, 0, size, size);
+    if (img && (img.width || img.naturalWidth)) {
+      const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
+      // (The middle of it, a fraction of the whole: its grain, not the whole tile shrunk to a blur.)
+      const q = Math.min(w, h) * 0.5, sx = (w - q) / 2, sy = (h - q) / 2;
+      if (img.data) { const t = document.createElement('canvas'); t.width = w; t.height = h; t.getContext('2d').putImageData(img, 0, 0); g.drawImage(t, sx, sy, q, q, 0, 0, size, size); }
+      else g.drawImage(img, sx, sy, q, q, 0, 0, size, size);
+      // (Its tint over it, where the material has one.)
+      if (m.color && (m.color.r < 0.98 || m.color.g < 0.98 || m.color.b < 0.98)) {
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = m.color.getStyle();
+        g.fillRect(0, 0, size, size);
+      }
+    }
+    url = c.toDataURL('image/png');
+  } catch { /* none: the name only */ }
+  SWATCHES.set(name, url);
+  return url;
+}
 
 /**
  * Whether the meshes keep their corners (and the ground's normals) on the page after they are on the card: for dev

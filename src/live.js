@@ -14,7 +14,7 @@ import { Builder } from './city/builder.js';
 import { buildingOf, drawMedians, drawPonds, editData, editSigns, paintPatch, shapeGround } from './city/edits.js';
 import { edgeDistance, inside } from './city/geometry.js';
 import { lay } from './city/ground.js';
-import { cityGroup, cityWorld, signMaterial } from './city/scene.js';
+import { cityGroup, cityWorld, signMaterial, swatchOf } from './city/scene.js';
 import { rayHit } from './city/pick.js';
 import { BOARD_AT, BOARD_HIGH, boardOn, paintAtlas, signOwner, signs } from './city/storefronts.js';
 import { footOf } from './city/buildings.js';
@@ -893,5 +893,5 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   /** The board as it now stands (as edited here, or as built): for the panel. */
   const boardNow = (of, key) => signMade.get(`${of}#${key}`)?.board ?? boardOf(of, key);
 
-  return { sign, newBoard, boardNow, boardCorners, ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
+  return { sign, newBoard, boardNow, boardCorners, ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region, swatch: (name) => swatchOf(GFX, name, painted) };
 }

@@ -87,7 +87,7 @@ const HINTS = {
  * `roads()`, `trees()`: the buildings ([cell, ring, top, id]), roads ([key, line, width]) and trees ({ x, z }) built;
  * `metro`: the tiles round downtown (told of the edits, for those built from now on), or null.
  */
-export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, metro, toWorld, groundAt, toScene, view, shells, roads, trees, host, toast = () => {} }) {
+export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, stage, edits, live, metro, toWorld, groundAt, toScene, view, shells, roads, trees, host, toast = () => {} }) {
   let server = false;
   fetch('./__edits').then((r) => { server = r.ok && /json/.test(r.headers.get('content-type') ?? ''); list(); }).catch(() => {});
   let saving = null;
@@ -143,6 +143,21 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     .dv-opener{position:fixed;right:12px;bottom:64px;z-index:31;pointer-events:auto;display:flex;align-items:center;gap:6px;padding:7px 11px;background:#1b1d22;color:#d9dce3;border:1px solid #343843;border-radius:8px;cursor:pointer;font:600 12.5px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.4)}
     .dv-opener.on{background:#2f5fa8;border-color:#5b95e6;color:#fff}
     .dv-tool svg,.dv-btn svg{flex:none}
+    .dv-pick{flex:1;min-width:0}
+    .dv-pick>button{width:100%;display:flex;align-items:center;gap:8px;padding:3px 6px 3px 3px;background:#14161a;color:#e6e9ef;border:1px solid #343843;border-radius:6px;cursor:pointer;font:inherit;text-align:left}
+    .dv-pick>button:hover,.dv-pick.open>button{border-color:#5b95e6}
+    .dv-pick>button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .dv-sw{width:26px;height:26px;flex:none;border-radius:4px;border:1px solid rgba(255,255,255,.18);background:#3a3f4a center/cover}
+    .dv-pop{display:none;margin-top:4px;max-height:260px;overflow:auto;background:#14161a;border:1px solid #343843;border-radius:6px;padding:4px;scrollbar-width:thin;scrollbar-color:#3a3f4a transparent}
+    .dv-pick.open .dv-pop{display:block}
+    .dv-pop summary{cursor:pointer;padding:4px 2px;font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:#8b909c;list-style:none}
+    .dv-pop summary::before{content:'▸ '}.dv-pop details[open]>summary::before{content:'▾ '}
+    .dv-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:2px 2px 6px}
+    .dv-tile{display:flex;flex-direction:column;align-items:center;gap:2px;padding:3px;background:none;border:1px solid transparent;border-radius:6px;cursor:pointer;color:#b9bdc8;font:10px/1.15 system-ui,sans-serif;text-align:center;min-width:0}
+    .dv-tile .dv-sw{width:100%;height:auto;aspect-ratio:1}
+    .dv-tile:hover{background:#23262d}
+    .dv-tile.on{border-color:#5b95e6;background:#22314a;color:#fff}
+    .dv-tile span{max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
   `;
   document.head.append(style_);
   /** 24-px line icons (stroke only), by tool, shape or action. */
@@ -200,6 +215,77 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     return { input, set, get value() { return +input.value; }, el: row(el('span', { textContent: label }), input, out) };
   };
   const labelled = (label, input) => row(el('span', { textContent: label }), input);
+  /**
+   * A surface to choose, as a grid of the surfaces themselves (their textures, as the city draws them) in groups, each
+   * with its name: `groups` as for select(). `value`, `label` (the name of the one chosen) and `add(group, [value, label])`.
+   */
+  function picker(groups) {
+    const labels = new Map(), tiles = new Map(), boxes = new Map();
+    let value = '';
+    const shown = el('span'), face = el('div', { className: 'dv-sw' });
+    const head = el('button', { type: 'button' }, face, shown);
+    const pop = el('div', { className: 'dv-pop' });
+    const root = el('div', { className: 'dv-pick' }, head, pop);
+    const paintFace = (node, v) => { const u = swatch(v); node.style.backgroundImage = u ? `url(${u})` : ''; };
+    const set = (v) => {
+      value = v;
+      for (const [k, t] of tiles) t.classList.toggle('on', k === v);
+      shown.textContent = labels.get(v) ?? v;
+      paintFace(face, v);
+    };
+    // The swatches of a group are made as it is opened, a few at a time (each is the city's material made, if it was not).
+    const fill = (box, names) => {
+      let i = 0;
+      const step = () => {
+        for (let n = 0; n < 6 && i < names.length; n++, i++) paintFace(tiles.get(names[i]).firstChild, names[i]);
+        if (i < names.length) setTimeout(step, 0);
+      };
+      step();
+    };
+    const tile = (grid, [v, l]) => {
+      labels.set(v, l);
+      const t = el('button', { type: 'button', className: 'dv-tile', title: l }, el('div', { className: 'dv-sw' }), el('span', { textContent: l }));
+      t.addEventListener('click', (e) => { e.stopPropagation(); set(v); root.classList.remove('open'); });
+      tiles.set(v, t);
+      grid.append(t);
+    };
+    const group = (title, list, open = false) => {
+      const grid = el('div', { className: 'dv-tiles' });
+      for (const o of list) tile(grid, o);
+      const d = el('details', {}, el('summary', { textContent: title }), grid);
+      d.open = open;
+      const names = list.map((o) => o[0]);
+      d.addEventListener('toggle', () => { if (d.open && !d.dataset.made) { d.dataset.made = 1; fill(grid, names); } });
+      boxes.set(title, { d, grid, names });
+      pop.append(d);
+      return d;
+    };
+    const flat = groups.every((g) => !Array.isArray(g[1]));
+    if (flat) group('', groups, true); else groups.forEach(([title, list]) => group(title, list));
+    head.addEventListener('click', (e) => {
+      e.stopPropagation();
+      root.classList.toggle('open');
+      if (root.classList.contains('open')) { // the group the choice is in, open
+        const mine = [...boxes.values()].find((b) => b.names.includes(value)) ?? boxes.values().next().value;
+        if (mine && ![...boxes.values()].some((b) => b.d.open)) mine.d.open = true;
+        mine?.d.scrollIntoView?.({ block: 'nearest' });
+      }
+    });
+    document.addEventListener('pointerdown', (e) => { if (!root.contains(e.target)) root.classList.remove('open'); }, true);
+    set(groups.flatMap((g) => (Array.isArray(g[1]) ? g[1] : [g]))[0][0]);
+    return {
+      el: root,
+      get value() { return value; }, set value(v) { set(v); },
+      get label() { return labels.get(value) ?? value; },
+      has: (v) => labels.has(v),
+      /** A surface taken up that is not in the list: in a group of its own, at the top. */
+      add(title, o) {
+        let b = boxes.get(title);
+        if (!b) { group(title, [], true); b = boxes.get(title); pop.prepend(b.d); }
+        tile(b.grid, o); b.names.push(o[0]); paintFace(tiles.get(o[0]).firstChild, o[0]);
+      },
+    };
+  }
   const section = (title, ic, ...c) => el('div', { className: 'dv-sec' }, el('div', { className: 'dv-title', innerHTML: `${ic ? icon(ic, 13) : ''}<span>${title}</span>` }), ...c);
 
   let tool = null, shape = 'polygon';
@@ -217,10 +303,10 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
 
   const size = slider('Brush m', 1, 120, 0.5, 16), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
   const pathWidth = slider('Path width m', 0.05, 40, 0.05, 3), reach = slider('Reach m', 5, 400, 5, 80);
-  const material = select(PAINTS);
+  const material = picker(PAINTS);
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
   const walks = el('input', { type: 'checkbox', checked: true });
-  const roadWidth = slider('Width m', 0, 30, 0.5, 0), median = slider('Median m', 0, 30, 0.5, 0), medianSurface = select(MEDIANS);
+  const roadWidth = slider('Width m', 0, 30, 0.5, 0), median = slider('Median m', 0, 30, 0.5, 0), medianSurface = picker(MEDIANS);
   const style = select(KINDS), wall = select(mats(WALL_MATERIALS)), roof = select(mats(ROOF_MATERIALS)), glass = select(mats(GLASS_MATERIALS));
   const height = slider('Height m', 3, 150, 0.5, 12);
   const treeH = slider('Tree height', 3, 30, 0.5, 12), conifer = el('input', { type: 'checkbox' });
@@ -228,8 +314,8 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   const signKind = select([['shop', 'Shop'], ['food', 'Restaurant'], ['drink', 'Bar'], ['venue', 'Venue']]);
   const opts = {
     shape: shapeBar, pathWidth: pathWidth.el, reach: reach.el,
-    size: size.el, strength: strength.el, target: target.el, material: labelled('Surface', material), roadKind: labelled('Kind', roadKind),
-    walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, median: median.el, medianSurface: labelled('Median of', medianSurface), style: labelled('Style', style), wall: labelled('Walls', wall), roof: labelled('Roof', roof), glass: labelled('Glass', glass), height: height.el,
+    size: size.el, strength: strength.el, target: target.el, material: labelled('Surface', material.el), roadKind: labelled('Kind', roadKind),
+    walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, median: median.el, medianSurface: labelled('Median of', medianSurface.el), style: labelled('Style', style), wall: labelled('Walls', wall), roof: labelled('Roof', roof), glass: labelled('Glass', glass), height: height.el,
     treeH: treeH.el, conifer: labelled('Conifer', conifer), signText: labelled('Words', signText), signKind: labelled('Kind', signKind),
   };
   const USES = {
@@ -322,11 +408,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
 
   /** A surface taken up with the eyedropper: chosen to paint with (added to the list, if it is not in it). */
   function take(name) {
-    if (![...material.options].some((o) => o.value === name)) {
-      let g = material.querySelector('optgroup[label="Taken up"]');
-      if (!g) { g = el('optgroup', { label: 'Taken up' }); material.prepend(g); }
-      g.append(option([name, materialName(name)]));
-    }
+    if (!material.has(name)) material.add('Taken up', [name, materialName(name)]);
     material.value = name;
     toast(`Painting with ${materialName(name)}`);
   }
@@ -400,7 +482,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
       // (Well over it, on a bridge's deck or a roof: on the plane through the points it was drawn on.)
       const lift = over >= 0.7 ? { plane: planeOf(felt) } : over > 0.17 ? { lift: +(over + 0.02).toFixed(3) } : {};
       push({ kind: 'paint', material: material.value, ring, ...lift }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
-      toast(`Painted: ${material.selectedOptions[0].textContent}`);
+      toast(`Painted: ${material.label}`);
     } else if (tool === 'water') {
       const level = Math.min(...ring.map(([x, z]) => groundAt(x, z))) - 0.3;
       push({ kind: 'water', ring, level: r2(level) }, (e) => live.pond(e));
@@ -636,7 +718,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
       if (filling) return;
       filling = true;
       toast('Filling…');
-      const [cx, cy, rect, mat, name] = [ev.clientX, ev.clientY, host.getBoundingClientRect(), material.value, material.selectedOptions[0].textContent];
+      const [cx, cy, rect, mat, name] = [ev.clientX, ev.clientY, host.getBoundingClientRect(), material.value, material.label];
       setTimeout(() => {
         try {
           const at = live.surfaceAt(cx, cy, stage.camera, rect);

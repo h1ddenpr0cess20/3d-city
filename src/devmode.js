@@ -304,7 +304,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const shapeButtons = new Map(SHAPES.map(([id, label]) => [id, button('', () => setShape(id), label, id)]));
   const shapeBar = el('div', { className: 'dv-shapes' }, ...shapeButtons.values());
 
-  const size = slider('Brush m', 0.5, 120, 0.5, 2), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
+  const size = slider('Brush m', 0.05, 120, 0.05, 1), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
   const pathWidth = slider('Path width m', 0.05, 40, 0.05, 3), reach = slider('Reach m', 5, 400, 5, 80);
   const material = picker(PAINTS);
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
@@ -828,7 +828,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
       // Shift: a straight line from the last point kept, not a path; otherwise each point the pointer passes (a few to the brush's width).
       if (!ev.shiftKey) {
         const last = spot.pts.at(-1);
-        if (Math.hypot(cursor[0] - last[0], cursor[2] - last[1]) >= Math.max(0.2, size.value / 4)) { spot.pts.push(xz(cursor)); spot.felt.push(cursor); }
+        if (Math.hypot(cursor[0] - last[0], cursor[2] - last[1]) >= Math.max(0.03, size.value / 6)) { spot.pts.push(xz(cursor)); spot.felt.push(cursor); }
       }
     } else if (stroke) {
       const last = stroke.dabs.at(-1), gap = Math.max(1, stroke.e.r ?? size.value) / 3;

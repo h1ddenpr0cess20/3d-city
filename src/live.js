@@ -603,7 +603,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
    */
   function region(at, reach) {
     const { material, point } = at;
-    const cell = Math.max(0.2, (2 * reach) / 1100), n = Math.ceil((2 * reach) / cell);
+    const cell = Math.max(0.125, (2 * reach) / 1400), n = Math.ceil((2 * reach) / cell);
     const x0 = point[0] - reach, z0 = point[2] - reach;
     const top = new Float32Array(n * n).fill(-Infinity), what = new Int32Array(n * n).fill(-1);
     const names = [], ids = new Map(), idOf = (m) => ids.get(m) ?? (ids.set(m, names.push(m) - 1), names.length - 1);
@@ -727,7 +727,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
           if (k === k0) break;
         }
         // (Its steps, where it runs aslant across the cells, straightened.)
-        if (loop.length >= 3) loops.push(straighten(simplify(loop), cell * 0.75));
+        if (loop.length >= 3) loops.push(straighten(smooth(simplify(loop), cell * 2.5), cell * 0.4));
       }
     }
     if (!loops.length) return loops;
@@ -746,7 +746,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   function strokeRings(pts, r) {
     if (!pts.length) return null;
     const pad = r + 0.5, box = boxOf(pts, pad), ext = Math.max(box[2] - box[0], box[3] - box[1]);
-    const cell = Math.max(0.1, Math.min(r / 6, 0.25), ext / 1400), n = Math.ceil(ext / cell) + 1, x0 = box[0], z0 = box[1];
+    const cell = Math.max(0.025, Math.min(r / 10, 0.15), ext / 2200), n = Math.ceil(ext / cell) + 1, x0 = box[0], z0 = box[1];
     const inR = new Uint8Array(n * n), r2c = (r / cell) ** 2, rc = Math.ceil(r / cell);
     const stamp = (x, z) => {
       const ci = Math.round((x - x0) / cell), cj = Math.round((z - z0) / cell);
@@ -764,6 +764,28 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     }
     const loops = trace(inR, n, x0, z0, cell);
     return loops.length ? loops.map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])) : null;
+  }
+  /**
+   * A loop with its steps rubbed out: each corner the mean of those within `w` metres along it each way (the cells' stair
+   * steps, which a fill's or a stroke's edge would show, become a line; a real corner is rounded no more than `w`).
+   */
+  function smooth(loop, w) {
+    const n = loop.length;
+    if (n < 12) return loop;
+    const seg = loop.map((p, i) => Math.hypot(loop[(i + 1) % n][0] - p[0], loop[(i + 1) % n][1] - p[1]));
+    return loop.map((p, i) => {
+      let sx = p[0], sz = p[1], c = 1;
+      for (const dir of [1, -1]) {
+        let d = 0, j = i;
+        for (let k = 0; k < n; k++) {
+          d += dir > 0 ? seg[j] : seg[(j + n - 1) % n];
+          if (d > w) break;
+          j = (j + dir + n) % n;
+          sx += loop[j][0]; sz += loop[j][1]; c++;
+        }
+      }
+      return [sx / c, sz / c];
+    });
   }
   /** A loop's points no further than `tol` off the straight line between those kept (Douglas–Peucker, round the loop). */
   function straighten(loop, tol) {

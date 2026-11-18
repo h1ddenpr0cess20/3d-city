@@ -7,7 +7,7 @@ import { MARKET, downtownMarket } from './market.js';
 import { STATION, stationCanopy } from './transit.js';
 import { dress, drape, groundRoads, lay, skirt, widthOf } from './ground.js';
 import { Terrain } from './terrain.js';
-import { drawPonds, editData, editTrees, paintGround, roadKey, shapeGround } from './edits.js';
+import { drawMedians, drawPonds, editData, editTrees, paintGround, roadKey, shapeGround } from './edits.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
 import { rangesOf, skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
@@ -264,7 +264,8 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   const reach = tile || outer ? padOf(data, own) : 0;
   const terrain = tile
     ? new Terrain(data.elevation, data.water, { box: [own[0] - reach, own[1] - reach, own[2] + reach, own[3] + reach], level: tile.level, surface: tile.surface, floor: tile.level })
-    : new Terrain(data.elevation, data.water, { outer, pad: reach });
+    // Downtown's ground in 4 m cells (a tile's in 8): fine enough to be shaped by hand (dev mode) a few metres at a time.
+    : new Terrain(data.elevation, data.water, { outer, pad: reach, cell: 4 });
   // What this ground draws (and the ball's tiles are counted from): the tile, or downtown's own patch.
   terrain.drawn = own;
   // Rosa Parks Circle stands on level ground, and so do the stadium and the amphitheater.
@@ -428,6 +429,8 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   const bridges = lay(builder, terrain, data.roads, { sky });
   if (terrain.waterLevel !== null) riverwalkWall(builder, terrain, data.roads.filter((r) => RIVERWALK.test(r.name ?? '')));
   dress(builder, bridges, terrain, groundRoads(data.roads, bridges.decks, buildingIndex(data.buildings)));
+  // The medians of the boulevards laid by hand in dev mode.
+  drawMedians(builder, terrain, data.medians);
 
   // In a tile, the water that stands higher than the river downtown (the ocean's level): a lake on a hill, the river
   // above a dam. Each is a plane at its own level, or, for a river, on its surface as it falls.

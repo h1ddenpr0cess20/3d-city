@@ -11,7 +11,7 @@
  * the ball's world (in tiles) is scaled from them.
  */
 import { Builder } from './city/builder.js';
-import { buildingOf, drawPonds, editData, paintPatch, shapeGround } from './city/edits.js';
+import { buildingOf, drawMedians, drawPonds, editData, paintPatch, shapeGround } from './city/edits.js';
 import { edgeDistance, inside } from './city/geometry.js';
 import { lay } from './city/ground.js';
 import { cityGroup, cityWorld } from './city/scene.js';
@@ -330,9 +330,10 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   // ———————————————— roads
   /** Lays a road edit's roads (the street and its pavements) on the ground as it now is. */
   function road(e) {
-    const roads = editData({ buildings: [], roads: [], lidar: {} }, [e]).roads;
+    const { roads, medians } = editData({ buildings: [], roads: [], lidar: {} }, [e]);
     const [x, z] = e.line[0], p = pieceAt(x, z), b = new Builder();
     lay(b, p.grid, roads, {});
+    drawMedians(b, p.grid, medians);
     return show(b.finish(), [x, z], [], { solid: b.solid });
   }
   /** Takes a road away: its asphalt, paint and pavement within its width. */

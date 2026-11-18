@@ -13,7 +13,9 @@
  *   { kind: 'raise' | 'lower', x, z, r, amount }            (one click: a smooth rise or dip)
  *   { kind: 'flatten', x, z, r }                            (one click: levelled to its mean)
  *   { kind: 'water', ring, level }                          a pond, dug out under its surface at `level`
- *   { kind: 'road', class, line, width?, walks? }           a street or path; `walks`: with a pavement each side
+ *   { kind: 'road', class, line, width?, walks?, median?, medianSurface? }
+ *                                                           a street or path; `walks`: with a pavement each side;
+ *                                                           `median` (metres): a boulevard, a carriageway each side
  *   { kind: 'unroad', key }                                 a road of the map taken away (`roadKey`)
  *   { kind: 'tree', x, z, h, r, conifer? }                  a tree planted
  *   { kind: 'cut', x, z, r }                                every tree within r taken away
@@ -29,7 +31,7 @@
  * Each also has an `id` of its own (the edit's, for undoing it). What is put somewhere (a road, a building, a pond, a
  * tree) is built by the piece of the city its middle is in, so it is built once.
  */
-import { drape, widthOf } from './ground.js';
+import { drape, ribbon, widthOf } from './ground.js';
 import { edgeDistance, inside } from './geometry.js';
 import { SURFACES } from './surfaces.js';
 import { recipe } from './rt/look.js';
@@ -93,6 +95,24 @@ function paintOf(material) {
   // Anything else the city is drawn in (taken up with the eyedropper): the ground's grass, a wall's painted face.
   if (/^(surface|ground|road|wall|prop):/.test(material)) return { tile: material.startsWith('surface:') ? 1.5 : 3, color: [1, 1, 1] };
   return null;
+}
+
+/** The kinds of path laid without pavements beside them, nor a median. */
+const WALKERS = ['footway', 'path', 'cycleway', 'steps', 'bridleway', 'track', 'pedestrian'];
+
+/** What a boulevard's median may be. */
+export const MEDIANS = [['ground:lawn', 'Grass'], ['road:concrete', 'Concrete'], ['ground:pavers', 'Brick pavers'], ['ground:plaza', 'Plaza slabs']];
+
+/**
+ * The medians of the boulevards laid by hand (`editData`'s `medians`): raised a kerb's height over the street, its
+ * top in the surface chosen and a concrete kerb down each side.
+ */
+export function drawMedians(builder, terrain, medians = []) {
+  for (const { line, width, surface } of medians) {
+    const tile = GROUND_TILE[surface] ?? 3;
+    drape(builder, terrain, surface, [[...offsetLine(line, width / 2 - 0.15), ...offsetLine(line, -(width / 2 - 0.15)).reverse()]], { lift: 0.36, tile, color: [1, 1, 1], most: 3, collide: true });
+    for (const s of [1, -1]) ribbon(builder, terrain, 'road:concrete', offsetLine(line, s * (width / 2 - 0.15)), 0.3, { lift: 0.37, tile: 3, color: [0.92, 0.92, 0.9], collide: true, snug: 0.08 });
+  }
 }
 
 /** The kinds of road that may be laid: the map's classes, as ground.js lays them. */
@@ -212,20 +232,29 @@ export function editData(data, edits = [], { own = null, hole = null, key = 'cor
   // Roads: those taken away, and those laid (a street with its pavements).
   const unroad = new Set(of('unroad').map((e) => e.key));
   let roads = unroad.size ? data.roads.filter((r) => !unroad.has(roadKey(r))) : data.roads;
-  const laid = [];
+  const laid = [], medians = [];
   for (const e of of('road')) {
     if (!e.line || e.line.length < 2 || !ownsRing(e.line, own, hole) || unroad.has(roadKey(e))) continue;
-    const r = roadOf(e);
-    laid.push(r);
-    if (e.walks && !['footway', 'path', 'cycleway'].includes(e.class)) {
-      const d = widthOf(r) / 2 + 1.25;
+    const r = roadOf(e), m = WALKERS.includes(e.class) ? 0 : +e.median || 0;
+    let half = widthOf(r) / 2;
+    if (m > 0) {
+      // A boulevard: two carriageways (as the map draws a divided street: one each way, the same name, so ground.js
+      // paints each with its yellow line by the median), and the median between them.
+      const name = e.name ?? 'Boulevard', off = half + m / 2;
+      laid.push(roadOf({ ...e, name }, offsetLine(e.line, -off)), roadOf({ ...e, name }, offsetLine(e.line, off).reverse()));
+      medians.push({ line: e.line, width: m, surface: e.medianSurface ?? 'ground:lawn' });
+      half = off + half;
+    } else laid.push(r);
+    if (e.walks && !WALKERS.includes(e.class)) {
+      const d = half + 1.25;
       for (const s of [1, -1]) laid.push({ ...roadOf({ ...e, walks: true }, offsetLine(e.line, d * s), 'footway', 2.2) });
     }
   }
-  if (laid.length) roads = [...roads, ...laid];
+  // (A road laid by hand and taken away again later, a carriageway or a pavement of it: gone too.)
+  if (laid.length) roads = [...roads, ...laid.filter((r) => !unroad.has(roadKey(r)))];
   // Ponds: water the city knows of, at their own level (in this piece, where their middle is).
   const ponds = of('water').filter((e) => e.ring?.length >= 3 && ownsRing(e.ring, own, hole));
-  return { ...data, buildings, lidar, roads, ponds };
+  return { ...data, buildings, lidar, roads, ponds, medians };
 }
 
 /**

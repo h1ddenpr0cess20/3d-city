@@ -62,3 +62,17 @@ test('the landscape brush raises, lowers, flattens and smooths', () => {
   t.brush('smooth', 80, 80, 12, 1);
   assert.ok(t.heightAt(80, 80) > dip, 'smoothed out');
 });
+
+test('a boulevard is two carriageways, one each way, with its median between and pavements outside', () => {
+  const d = editData(data(), [{ kind: 'road', class: 'primary', line: [[0, 100], [100, 100]], walks: true, median: 4 }]);
+  const laid = d.roads.filter((r) => r.edited);
+  const ways = laid.filter((r) => r.class === 'primary'), walks = laid.filter((r) => r.class === 'footway');
+  assert.equal(ways.length, 2);
+  assert.equal(walks.length, 2);
+  assert.equal(ways[0].name, ways[1].name, 'one name, so ground.js paints it as a divided street');
+  // Opposite ways, either side of the line, their middles 14 m apart (a 10 m road's half each side of a 4 m median).
+  assert.ok((ways[0].line[1][0] - ways[0].line[0][0]) * (ways[1].line[1][0] - ways[1].line[0][0]) < 0);
+  assert.equal(Math.abs(ways[0].line[0][1] - ways[1].line[0][1]), 14);
+  assert.equal(d.medians.length, 1);
+  assert.ok(walks.every((w) => Math.abs(w.line[0][1] - 100) > 7 + 5));
+});

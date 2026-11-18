@@ -20,7 +20,7 @@
  * The edits are kept in public/data/edits.json under `npm run dev` (vite.config.js), which the city is built with, so
  * they can be committed; otherwise in the browser, with a button to download the file.
  */
-import { GLASS_MATERIALS, LANDMARKS, PAINTS, ROADS, ROOF_MATERIALS, STYLES, WALL_MATERIALS, materialName, offsetLine } from './city/edits.js';
+import { GLASS_MATERIALS, LANDMARKS, MEDIANS, PAINTS, ROADS, ROOF_MATERIALS, STYLES, WALL_MATERIALS, materialName, offsetLine } from './city/edits.js';
 
 const STORE = 'grand-rapids.edits';
 const VIEW = 'grand-rapids.dev.view';
@@ -139,19 +139,19 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   const material = select(PAINTS);
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
   const walks = el('input', { type: 'checkbox', checked: true });
-  const roadWidth = slider('Width m', 0, 30, 0.5, 0);
+  const roadWidth = slider('Width m', 0, 30, 0.5, 0), median = slider('Median m', 0, 30, 0.5, 0), medianSurface = select(MEDIANS);
   const style = select(KINDS), wall = select(mats(WALL_MATERIALS)), roof = select(mats(ROOF_MATERIALS)), glass = select(mats(GLASS_MATERIALS));
   const height = slider('Height m', 3, 150, 0.5, 12);
   const treeH = slider('Tree height', 3, 30, 0.5, 12), conifer = el('input', { type: 'checkbox' });
   const opts = {
     shape: row(el('span', { textContent: 'Shape', style: { cssText: 'width:44px;color:#99a' } }), ...shapeButtons.values()), pathWidth: pathWidth.el, reach: reach.el,
     size: size.el, strength: strength.el, target: target.el, material: labelled('Surface', material), roadKind: labelled('Kind', roadKind),
-    walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, style: labelled('Style', style), wall: labelled('Walls', wall), roof: labelled('Roof', roof), glass: labelled('Glass', glass), height: height.el,
+    walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, median: median.el, medianSurface: labelled('Median of', medianSurface), style: labelled('Style', style), wall: labelled('Walls', wall), roof: labelled('Roof', roof), glass: labelled('Glass', glass), height: height.el,
     treeH: treeH.el, conifer: labelled('Conifer', conifer),
   };
   const USES = {
     raise: ['size', 'strength'], lower: ['size', 'strength'], smooth: ['size', 'strength'], flatten: ['size', 'strength'], level: ['size', 'strength', 'target'],
-    paint: ['shape', 'pathWidth', 'material'], fill: ['material', 'reach'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'roadWidth'],
+    paint: ['shape', 'pathWidth', 'material'], fill: ['material', 'reach'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'roadWidth', 'median', 'medianSurface'],
     building: ['shape', 'pathWidth', 'style', 'height', 'wall', 'roof', 'glass'], tree: ['treeH', 'conifer'], select: [], unroad: [], cut: ['size'], treemove: [],
   };
   const hint = el('div', { style: { cssText: 'color:#aab;font-size:12px;margin:4px 0;line-height:1.35' } });
@@ -318,6 +318,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
       if (points.length < 2) { toast('A road needs two points or more'); return; }
       const e = { kind: 'road', class: roadKind.value, line: points.map(xz).map(([x, z]) => [r2(x), r2(z)]), walks: walks.checked };
       if (roadWidth.value > 0) e.width = roadWidth.value;
+      if (median.value > 0) { e.median = median.value; e.medianSurface = medianSurface.value; }
       push(e, (x) => live.road(x));
       toast(`Road laid: ${roadKind.selectedOptions[0].textContent}`);
     } else if (TOOLS.find((t) => t[0] === tool)?.[3] === 'shape') finishShape(ringNow(false));

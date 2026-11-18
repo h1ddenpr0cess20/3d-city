@@ -11,7 +11,7 @@ import { Builder } from './builder.js';
 import { driveRoads, driveLots } from './ground.js';
 
 /** What every tile shares: the grid, the ground's heights, the river's surface, the ocean's level, downtown's hole. */
-export function metroShared({ index, elevation, waterLevel, coreLevel, hole }) {
+export function metroShared({ index, elevation, waterLevel, coreLevel, hole, edits = [] }) {
   const g = waterLevel;
   // The river's surface: the grid's heights above sea level, as metres above BASE; never below the ocean's.
   const surface = (x, z) => {
@@ -20,7 +20,7 @@ export function metroShared({ index, elevation, waterLevel, coreLevel, hole }) {
     const v = (h[j][i] * (1 - tx) + h[j][i + 1] * tx) * (1 - tz) + (h[j + 1][i] * (1 - tx) + h[j + 1][i + 1] * tx) * tz;
     return Math.max(coreLevel, v - BASE);
   };
-  return { index, elevation, surface, level: coreLevel, hole };
+  return { index, elevation, surface, level: coreLevel, hole, edits };
 }
 
 /** The box of tile (i, j), in metres: [x0, z0, x1, z1]. */
@@ -35,6 +35,7 @@ export function buildTile(data, i, j, shared) {
   const city = buildCity({
     elevation: shared.elevation, water: data.water, landuse: data.landuse, land: data.land,
     infrastructure: data.infrastructure, roads: data.roads, buildings: data.buildings, green: data.green, places: data.places,
+    edits: shared.edits,
   }, { tile: { box, key: `${i},${j}`, level: shared.level, surface: shared.surface, hole: shared.hole }, alone: false });
   const solid = Float32Array.from(city.builder.solid);
   // How far the solid things reach past the tile (a building or a road whose middle is in it): the physics' patch.

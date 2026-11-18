@@ -7,6 +7,7 @@ import { MARKET, downtownMarket } from './market.js';
 import { STATION, stationCanopy } from './transit.js';
 import { dress, drape, groundRoads, lay, skirt, widthOf } from './ground.js';
 import { Terrain } from './terrain.js';
+import { paintGround, shapeGround } from './edits.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
 import { rangesOf, skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
@@ -303,6 +304,8 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
       trees: data.trees?.filter(([x, z]) => !inVenue(x, z)),
     };
   }
+  // The landscape as reshaped by hand in dev mode (edits.js), last, so it has the last word.
+  shapeGround(terrain, data.edits);
   // Where the buildings stand thick the ground between them is paved, not lawn.
   // The aerial photo says where it is green; failing that, where buildings stand thick.
   const built = density(data.buildings, terrain);
@@ -354,6 +357,8 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     if (inside(p.rings, VITESSE[0], VITESSE[1])) drape(builder, terrain, 'road:sidewalk', p.rings, { lift: 0.14, tile: 3, color: [1.04, 1.02, 0.98], most: 12 });
     else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.12, tile: 2, color: [1, 1, 1], most: 6 });
   }
+  // The ground painted by hand in dev mode (edits.js): over the lawns, lots and pavements, under the streets.
+  paintGround(builder, terrain, data.edits, own, hole);
   // Walls that hold the ground up.
   for (const w of data.infrastructure) {
     if (!w.line || w.class !== 'retaining_wall') continue;

@@ -13,11 +13,11 @@ import { BASE, SCALE } from './config.js';
 
 const WORKERS = Math.max(1, Math.min(3, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2));
 
-export async function createMetro({ GFX, scene, World, worlds, bounds, painted, coreLevel, hole, base, near = 900, far = 1700, onTile = null }) {
+export async function createMetro({ GFX, scene, World, worlds, bounds, painted, coreLevel, hole, base, edits = [], near = 900, far = 1700, onTile = null }) {
   const get = (name) => fetch(`${base}${name}.json`).then((r) => (r.ok ? r.json() : null));
   const [index, elevation, waterLevel] = await Promise.all(['index', 'elevation', 'water-level'].map(get));
   if (!index) return null;
-  const shared = metroShared({ index, elevation, waterLevel, coreLevel, hole });
+  const shared = metroShared({ index, elevation, waterLevel, coreLevel, hole, edits });
 
   // The far ground and the far city: one group per tile, and one past the edge, made in a worker of their own.
   const backdrops = new Map();
@@ -35,7 +35,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     }
     maker.terminate();
   };
-  maker.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole } });
+  maker.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole, edits } });
   maker.postMessage({ backdrop: true, far: farCity });
 
   // Every tile but those downtown covers whole.
@@ -51,7 +51,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     });
     w.onerror = (e) => console.error('metro worker:', e.message ?? e);
     // The grid and the ground are handed over, not fetched again.
-    w.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole } });
+    w.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole, edits } });
     pool.push({ w, busy: false, ready });
   }
 

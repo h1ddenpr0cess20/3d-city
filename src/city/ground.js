@@ -670,7 +670,7 @@ function footJoints(roads, isWalk, { reach = 1.0 } = {}) {
 const GHOST = { quad() {}, tri() {}, collide() {} };
 
 /** Lays every road: streets, pavements, paths, crossings, rails, with bridges held up over what they cross and skywalks over the streets. */
-export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
+export function lay(builder, terrain, roads, { sky = new Set(), avoid = null } = {}) {
   const asphalt = 'road:asphalt', pavement = 'road:sidewalk', stone = 'road:concrete';
   const order = (r) => (r.subtype === 'rail' ? 0 : r.class === 'footway' || r.class === 'path' || r.class === 'steps' || r.class === 'cycleway' ? 2 : 1);
   const decks = profiles(roads, terrain, sky);
@@ -780,7 +780,7 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   for (const { road, run } of paint) {
     probes.road = road;
     if (builder.owner !== undefined) builder.owner = roadOwner(road);
-    run((x, z, y) => walks(x, z) || laid.over(x, z, road, 0.3).some((h) => Math.abs(h - y) < 1.0));
+    run((x, z, y) => walks(x, z) || (avoid ? avoid(x, z) : false) || laid.over(x, z, road, 0.3).some((h) => Math.abs(h - y) < 1.0));
   }
   probes.road = null;
   if (builder.owner !== undefined) builder.owner = owner;

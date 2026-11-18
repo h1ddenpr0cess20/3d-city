@@ -427,6 +427,8 @@ const live = DEV ? createLive({
   *shells() { yield* city.builder.designs?.shells ?? []; if (metro) yield* metro.shells(); },
   // The shops' boards as built, to edit.
   *boards() { yield* city.boards ?? []; if (metro) yield* metro.boards(); },
+  // Every road built ([key, line, width]), for a road laid by hand to stop its paint at, and to lie over.
+  *roads() { yield* city.pick.roads; if (metro) yield* metro.roads(); },
 }) : null;
 // (For looking into from the console: `devLive`.)
 if (live) globalThis.devLive = live;

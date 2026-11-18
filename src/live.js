@@ -28,7 +28,7 @@ const GROUNDISH = /^(road|ground|surface):|^water$/;
  * `city`: downtown as buildCity built it; `group`: its meshes; `world`: its piece of the ball's world; `worlds`;
  * `metro`: the tiles round it, or null; `SCALE`: metres to a tile.
  */
-export function createLive({ GFX, scene, city, group, world, worlds, World, metro, painted, SCALE, shells = () => [], boards = () => [] }) {
+export function createLive({ GFX, scene, city, group, world, worlds, World, metro, painted, SCALE, shells = () => [], boards = () => [], roads: builtRoads = () => [] }) {
   const { bounds } = city;
   const extra = new Set(); // groups made here (painted patches, ponds, trees, buildings, roads), beside the city's
 
@@ -459,10 +459,79 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   /** Lays a road edit's roads (the street and its pavements) on the ground as it now is. */
   function road(e) {
     const { roads, medians } = editData({ buildings: [], roads: [], lidar: {} }, [e]);
-    const [x, z] = e.line[0], p = pieceAt(x, z), b = new Builder();
-    lay(b, p.grid, roads, {});
-    drawMedians(b, p.grid, medians);
+    const [x, z] = e.line[0], p = pieceAt(x, z), b = new Builder(), g = p.grid;
+    const box = boxOf(roads.flatMap((r) => r.line), 16);
+    // Laid over what is there: each point of it lifted just clear of the surface already drawn under it (a street, its
+    // paint, a brick walk, a patch), so none of it shows through. A pavement (its lift is the lower) is laid over the
+    // ground and the pavements, not over a street it crosses: it goes under that, as pavements do.
+    const top = surfaceTops(box);
+    const terrain = Object.create(g);
+    terrain.over = (px, pz, lift, snug) => {
+      const base = g.over(px, pz, lift, snug), walk = lift < 0.18, t = top(px, pz, walk);
+      return t === null ? base : Math.max(base, t + (walk ? 0.03 : 0.045));
+    };
+    // The streets already there, within reach: its lane paint stops short of them (as it does at a junction).
+    const near = [];
+    for (const [, line, w] of builtRoads()) {
+      const lx = line.map((q) => q[0]), lz = line.map((q) => q[1]);
+      if (Math.max(...lx) < box[0] || Math.min(...lx) > box[2] || Math.max(...lz) < box[1] || Math.min(...lz) > box[3]) continue;
+      near.push([line, w / 2 + 1.5]);
+    }
+    const avoid = (px, pz) => {
+      for (const [line, w] of near) for (let i = 0; i < line.length - 1; i++) {
+        const [ax, az] = line[i], [bx, bz] = line[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / L2));
+        if (Math.hypot(px - ax - dx * t, pz - az - dz * t) < w) return true;
+      }
+      return false;
+    };
+    lay(b, terrain, roads, { avoid });
+    drawMedians(b, terrain, medians);
     return show(b.finish(), [x, z], [], { solid: b.solid });
+  }
+  /**
+   * The height of the highest surface drawn on the ground at a point, within `box`: (x, z, walk) => y, or null where
+   * there is none (`walk`: not counting a street or its paint). From the up-facing triangles of the ground surfaces
+   * (roads, paving, lawns, patches), none more than a metre or so over the ground (not a roof or a deck).
+   */
+  function surfaceTops(box) {
+    const CELL = 4, cols = Math.ceil((box[2] - box[0]) / CELL) + 1, tris = new Map();
+    const groundAt = (x, z) => pieceAt(x, z).grid.heightAt(x, z);
+    const roots = [...pieces().map((q) => q.group), ...extra].filter(Boolean);
+    for (const grp of roots) grp.traverse((m) => {
+      const name = m.userData?.material, a = m.geometry?.attributes?.position?.array;
+      if (!m.isMesh || !name || !/^(road|ground|surface):/.test(name) || !a?.length || !shown(m)) return;
+      const s = m.geometry.boundingSphere;
+      if (s && (s.center.x + s.radius < box[0] || s.center.x - s.radius > box[2] || s.center.z + s.radius < box[1] || s.center.z - s.radius > box[3])) return;
+      const street = /^road:(asphalt|lot|paint)/.test(name);
+      for (let k = 0; k < a.length; k += 9) {
+        const ax = a[k], ay = a[k + 1], az = a[k + 2], bx = a[k + 3], by = a[k + 4], bz = a[k + 5], cx = a[k + 6], cy = a[k + 7], cz = a[k + 8];
+        const lo = Math.min(ax, bx, cx), hi = Math.max(ax, bx, cx), lz = Math.min(az, bz, cz), hz = Math.max(az, bz, cz);
+        if (hi < box[0] || lo > box[2] || hz < box[1] || lz > box[3]) continue;
+        const d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+        if (Math.abs(d) < 1e-9) continue;
+        const ny = Math.abs(d) / Math.hypot((by - ay) * (cz - az) - (bz - az) * (cy - ay), (bz - az) * (cx - ax) - (bx - ax) * (cz - az), d);
+        if (ny < 0.7 || (ay + by + cy) / 3 > groundAt((ax + bx + cx) / 3, (az + bz + cz) / 3) + 1.2) continue;
+        const t = { ax, az, bx, bz, cx, cz, ay, by, cy, d, street };
+        for (let j = Math.floor((lz - box[1]) / CELL); j <= Math.floor((hz - box[1]) / CELL); j++) for (let i = Math.floor((lo - box[0]) / CELL); i <= Math.floor((hi - box[0]) / CELL); i++) {
+          const key = j * cols + i;
+          (tris.get(key) ?? tris.set(key, []).get(key)).push(t);
+        }
+      }
+    });
+    return (x, z, walk) => {
+      const list = tris.get(Math.floor((z - box[1]) / CELL) * cols + Math.floor((x - box[0]) / CELL));
+      if (!list) return null;
+      let best = null;
+      for (const t of list) {
+        if (walk && t.street) continue;
+        const u = ((t.bx - x) * (t.cz - z) - (t.bz - z) * (t.cx - x)) / t.d, v = ((t.cx - x) * (t.az - z) - (t.cz - z) * (t.ax - x)) / t.d, w = 1 - u - v;
+        if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
+        const y = u * t.ay + v * t.by + w * t.cy;
+        if (best === null || y > best) best = y;
+      }
+      return best;
+    };
   }
   /** Takes a road away: its asphalt, paint and pavement within its width. */
   function unroad(line, width, key = null) {

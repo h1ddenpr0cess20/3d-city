@@ -6,6 +6,7 @@
  *   { kind: 'paint', material, ring: [[x, z], …] }          a patch of ground laid with one of the city's surfaces
  *   { kind: 'paint', material, rings, lift? }               (or filled with the paint can: its outline and holes,
  *                                                           just over the surface it was poured on)
+ *   (`lift`: just over a street it was painted on; `plane`: [a, b, c], y = ax + bz + c, the deck or roof it was on)
  *   { kind: 'terrain', op, r, strength, target?, dabs }     a brush stroke on the landscape (each dab's middle; or
  *                                                           `pts`, dabbed along): op 'raise' | 'lower' |
  *                                                           'smooth' | 'flatten' | 'level' (to `target` metres)
@@ -302,6 +303,12 @@ export function drawPonds(builder, ponds = []) {
 export function paintPatch(builder, terrain, e, order = 0) {
   const p = paintOf(e.material), rings = e.rings ?? (e.ring ? [e.ring] : null);
   if (!p || !rings?.[0] || rings[0].length < 3) return;
+  // Painted on something over the ground (a bridge's deck, a roof): on the plane through what it was drawn on.
+  if (e.plane) {
+    const [a, b, c] = e.plane;
+    drape(builder, { heightAt: (x, z) => a * x + b * z + c }, e.material, rings, { lift: 0.02 + STEP * (order % LAYERS), tile: p.tile, color: p.color, most: 3, collide: true });
+    return;
+  }
   // (A patch filled with the paint can lies just over the surface it was poured on, under all that was over that: `lift`.)
   drape(builder, terrain, e.material, rings, { lift: (e.lift ?? LIFT) + STEP * (order % LAYERS), tile: p.tile, color: p.color, most: 3, collide: true });
 }

@@ -14,7 +14,8 @@ import { Builder } from './city/builder.js';
 import { buildingOf, drawPonds, editData, paintPatch, shapeGround } from './city/edits.js';
 import { edgeDistance, inside } from './city/geometry.js';
 import { lay } from './city/ground.js';
-import { cityGroup } from './city/scene.js';
+import { cityGroup, cityWorld } from './city/scene.js';
+import { solid as isSolid } from './city/rt/look.js';
 import { Terrain } from './city/terrain.js';
 import { crownOf, fullTrees, plant } from './city/trees.js';
 
@@ -24,7 +25,7 @@ const GROUNDISH = /^(road|ground|surface):|^water$/;
  * `city`: downtown as buildCity built it; `group`: its meshes; `world`: its piece of the ball's world; `worlds`;
  * `metro`: the tiles round it, or null; `SCALE`: metres to a tile.
  */
-export function createLive({ GFX, scene, city, group, world, metro, painted, SCALE }) {
+export function createLive({ GFX, scene, city, group, world, worlds, World, metro, painted, SCALE }) {
   const { bounds } = city;
   const extra = new Set(); // groups made here (painted patches, ponds, trees, buildings, roads), beside the city's
 
@@ -92,7 +93,7 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
       };
       lift(p.group, box, delta, normal);
       // The groups made here that stand in this piece (downtown's, or the tile's).
-      for (const e of extra) if (pieceAt(e.userData.at[0], e.userData.at[1], list) === p) lift(e, box, delta, normal);
+      for (const e of extra) if (pieceAt(e.userData.at[0], e.userData.at[1], list) === p) { lift(e, box, delta, normal); liftWorld(e.userData.world, box, delta); }
       liftWorld(p.world, box, delta);
       // The full trees not made yet stand where the ground now is.
       for (const t of treesOf(p)) if (t.x >= box[0] && t.x <= box[2] && t.z >= box[1] && t.z <= box[3]) t.y += delta(t.x, t.z);
@@ -156,9 +157,10 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
    * Folds to nothing the triangles of the meshes whose material passes `which` and whose middle passes `gone(x, y,
    * z)`; and, with `solid`, the ball's world's too. Returns how to bring them back.
    */
-  function fold(box, which, gone, { solid = false } = {}) {
+  function fold(box, which, gone, { solid = false, mine = true } = {}) {
     const undo = [];
-    const groups = [...pieces().map((p) => p.group), ...extra];
+    // (`mine`: what was made here too: not, for a road taken away, the paint laid on it.)
+    const groups = [...pieces().map((p) => p.group), ...(mine ? extra : [])];
     for (const g of groups) g?.traverse((m) => {
       const pos = m.geometry?.attributes?.position;
       if (!m.isMesh || !pos?.array.length || !which(m.userData.material ?? m.material?.name ?? '')) return;
@@ -195,12 +197,23 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
   }
 
   /** A group of parts made here, standing at `at` ([x, z]), shown beside the city. */
-  function show(parts, at, lazy = []) {
+  function show(parts, at, lazy = [], { solid = null, trunks = null } = {}) {
     const g = cityGroup(GFX, parts, bounds, painted, lazy);
     g.userData.at = at;
+    g.userData.piece = pieceAt(at[0], at[1]).key;
     scene.add(g);
     extra.add(g);
-    const remove = () => { scene.remove(g); extra.delete(g); g.traverse((m) => m.geometry?.dispose()); };
+    // What the ball runs into or rolls on, as a piece of its world of its own.
+    if (solid?.length || trunks?.length) {
+      const w = cityWorld(World, solid ?? [], bounds, trunks ?? [], solid?.length ? true : [at[0] - 4, at[1] - 4, at[0] + 4, at[1] + 4]);
+      worlds.add(w);
+      g.userData.world = w;
+    }
+    const remove = () => {
+      scene.remove(g); extra.delete(g);
+      if (g.userData.world) worlds.remove(g.userData.world);
+      g.traverse((m) => m.geometry?.dispose());
+    };
     remove.group = g;
     return remove;
   }
@@ -233,7 +246,7 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
     plant(b, p.grid, [tree]);
     const placed = [...(b.fullTrees?.values() ?? [])].flat();
     // Only the full tree: there is no choosing of its levels of detail here.
-    const remove = show(fullTrees(placed), [x, z]);
+    const remove = show(fullTrees(placed), [x, z], [], { trunks: b.trunks });
     return { placed: placed[0], remove };
   }
 
@@ -297,7 +310,11 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
       const entry = found ? [{ ...b, measured: b.fixedHeight ? undefined : found.entry[0].measured }, found.entry[1], found.entry[2], found.entry[3]] : [b, [], [], null];
       // Kept with where it now stands and how high, to be picked again (`buildingAt`).
       const again = () => {
-        const remove = show(make([entry]), [x, z]);
+        const parts = make([entry]);
+        // Its walls and roofs, solid as the city's are (not its glass or trim).
+        const walls = [];
+        for (const q of parts) if (isSolid(q.material)) for (const v of q.pos) walls.push(v);
+        const remove = show(parts, [x, z], [], { solid: walls });
         let top = -Infinity;
         remove.group.traverse((m) => { if (m.isMesh) { m.geometry.computeBoundingBox?.(); const bb = m.geometry.boundingBox; if (bb) top = Math.max(top, bb.max.y); } });
         return { remove, again, group: remove.group, ring: b.rings[0], top };
@@ -316,7 +333,7 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
     const roads = editData({ buildings: [], roads: [], lidar: {} }, [e]).roads;
     const [x, z] = e.line[0], p = pieceAt(x, z), b = new Builder();
     lay(b, p.grid, roads, {});
-    return show(b.finish(), [x, z]);
+    return show(b.finish(), [x, z], [], { solid: b.solid });
   }
   /** Takes a road away: its asphalt, paint and pavement within its width. */
   function unroad(line, width) {
@@ -330,7 +347,12 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
       }
       return false;
     };
-    return fold(box, (m) => m.startsWith('road:'), (x, y, z) => near(x, z));
+    // Its surface (asphalt, a brick street, a pavement, a rail bed), its lane lines, and its kerbs.
+    const drawn = fold(box, (m) => m.startsWith('road:') || m === 'ground:pavers' || m === 'ground:ballast', (x, y, z) => near(x, z), { mine: false });
+    // And the ball's road: what lay over the ground there (the ground under it stays).
+    const groundAt = (x, z) => pieceAt(x, z).grid.heightAt(x, z);
+    const solid = fold(box, () => false, (x, y, z) => { const h = y - groundAt(x, z); return near(x, z) && h > 0.1 && h < 0.7; }, { solid: true });
+    return () => { solid(); drawn(); };
   }
 
   // ———————————————— ponds and paint
@@ -344,7 +366,7 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
   function paint(e, order) {
     const [x, z] = (e.rings?.[0] ?? e.ring)[0], b = new Builder();
     paintPatch(b, pieceAt(x, z).grid, e, order);
-    return show(b.finish(), [x, z]);
+    return show(b.finish(), [x, z], [], { solid: b.solid });
   }
   const boxOf = (pts, pad) => {
     const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
@@ -538,5 +560,19 @@ export function createLive({ GFX, scene, city, group, world, metro, painted, SCA
     return best;
   }
 
-  return { buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
+  /**
+   * A tile built again (or for the first time) with the edits: what was made of them here, in it, is let go (the
+   * tile has it now), and so is what was kept of its buildings taken away.
+   */
+  function tileBuilt(key) {
+    for (const g of [...extra]) {
+      if (g.userData.piece !== key) continue;
+      scene.remove(g); extra.delete(g);
+      if (g.userData.world) worlds.remove(g.userData.world);
+    }
+    for (const [id, m] of made) if (m.group.userData.piece === key) made.delete(id);
+    for (const [id, t] of taken) if (t.p.key === key) taken.delete(id);
+  }
+
+  return { tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
 }

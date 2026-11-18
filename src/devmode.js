@@ -135,7 +135,7 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
   const shapeButtons = new Map(SHAPES.map(([id, label]) => [id, button(label, () => setShape(id))]));
 
   const size = slider('Brush m', 4, 120, 1, 16), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
-  const pathWidth = slider('Path width m', 0.5, 40, 0.5, 3), reach = slider('Reach m', 5, 400, 5, 80);
+  const pathWidth = slider('Path width m', 0.05, 40, 0.05, 3), reach = slider('Reach m', 5, 400, 5, 80);
   const material = select(PAINTS);
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
   const walks = el('input', { type: 'checkbox', checked: true });
@@ -281,11 +281,16 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
   }
 
   /** A shape closed: painted, dug and filled, or built on. */
-  function finishShape(ring) {
+  /** `felt`: the points under the pointer as it was drawn ([x, y, z]: what it was drawn on). */
+  function finishShape(ring, felt = points) {
     ring = ring.map(([x, z]) => [r2(x), r2(z)]);
     if (ring.length < 3 || Math.abs(area(ring)) < 0.5) { toast('Too small: draw it bigger'); return; }
     if (tool === 'paint') {
-      push({ kind: 'paint', material: material.value, ring }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
+      // Over whatever it was drawn on: a lawn or a pavement (as a patch always lies), or a street (just over it).
+      const over = Math.max(0, ...felt.map(([x, y, z]) => y - groundAt(x, z)));
+      // (Well over it, on a bridge's deck or a roof: on the plane through the points it was drawn on.)
+      const lift = over >= 0.7 ? { plane: planeOf(felt) } : over > 0.17 ? { lift: +(over + 0.02).toFixed(3) } : {};
+      push({ kind: 'paint', material: material.value, ring, ...lift }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
       toast(`Painted: ${material.selectedOptions[0].textContent}`);
     } else if (tool === 'water') {
       const level = Math.min(...ring.map(([x, z]) => groundAt(x, z))) - 0.3;
@@ -295,6 +300,16 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
       push({ kind: 'building', ring, ...kindOf(style.value), height: height.value, ...matsOf(wall, roof, glass) }, (e) => live.building(e, edits));
       toast(`Building put up: ${style.selectedOptions[0].textContent}`);
     }
+  }
+  /** The plane through points [x, y, z] (least squares): [a, b, c], y = ax + bz + c; level, at their mean, if they are in a line. */
+  function planeOf(pts) {
+    const n = pts.length, mx = pts.reduce((t, p) => t + p[0], 0) / n, my = pts.reduce((t, p) => t + p[1], 0) / n, mz = pts.reduce((t, p) => t + p[2], 0) / n;
+    let xx = 0, xz = 0, zz = 0, xy = 0, zy = 0;
+    for (const [x, y, z] of pts) { const dx = x - mx, dz = z - mz, dy = y - my; xx += dx * dx; xz += dx * dz; zz += dz * dz; xy += dx * dy; zy += dz * dy; }
+    const det = xx * zz - xz * xz;
+    if (n < 3 || Math.abs(det) < 1e-6) return [0, 0, +my.toFixed(3)];
+    const a = (xy * zz - zy * xz) / det, b = (zy * xx - xy * xz) / det;
+    return [+a.toFixed(5), +b.toFixed(5), +(my - a * mx - b * mz).toFixed(3)];
   }
   const area = (r) => r.reduce((s, p, i) => s + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2;
   function finish() {
@@ -461,7 +476,7 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
       more([[r2(p[0]), r2(p[2])]]);
       return;
     }
-    if (kind === 'shape' && ['rect', 'circle', 'lasso'].includes(shape)) { drag = { start: xz(p), pts: [xz(p)] }; return; }
+    if (kind === 'shape' && ['rect', 'circle', 'lasso'].includes(shape)) { drag = { start: xz(p), pts: [xz(p)], felt: [p] }; return; }
     if (kind === 'shape' || kind === 'line') {
       const now = performance.now();
       if (now - lastClick < 300 && points.length >= (kind === 'line' || shape === 'path' ? 2 : 3)) { finish(); lastClick = 0; return; }
@@ -502,7 +517,7 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
       more(dabsAlong(last, xz(cursor), gap));
     } else if (shape === 'lasso') {
       const last = drag.pts.at(-1);
-      if (Math.hypot(cursor[0] - last[0], cursor[2] - last[1]) > 0.75) drag.pts.push(xz(cursor));
+      if (Math.hypot(cursor[0] - last[0], cursor[2] - last[1]) > 0.75) { drag.pts.push(xz(cursor)); drag.felt.push(cursor); }
     }
   }, true);
   addEventListener('pointerup', (ev) => {
@@ -521,9 +536,9 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
     }
     if (drag) {
       ev.stopImmediatePropagation();
-      const ring = ringNow(true);
+      const ring = ringNow(true), felt = [...drag.felt, ...(cursor ? [cursor] : [])];
       drag = null;
-      finishShape(ring);
+      finishShape(ring, felt);
     }
   }, true);
   addEventListener('dblclick', (ev) => { if (onCanvas(ev)) ev.stopImmediatePropagation(); }, true);

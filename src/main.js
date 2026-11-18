@@ -415,9 +415,11 @@ const flags = createFlags({
   toScene: (x, y, z) => [(x - city.bounds.x0) / SCALE, y / SCALE, (z - city.bounds.z0) / SCALE],
 });
 
+// The edits made to the city as it stands (dev mode).
+const live = DEV ? createLive({ GFX, scene, city, group, world: coreWorld, worlds: world, World, metro, painted, SCALE }) : null;
 const devmode = DEV ? createDevMode({
   GFX, stage, edits, metro, toWorld, groundAt, host, toast: (m) => hud.toast(m),
-  live: createLive({ GFX, scene, city, group, world: coreWorld, metro, painted, SCALE }),
+  live,
   toScene: (x, y, z) => [(x - city.bounds.x0) / SCALE, y / SCALE, (z - city.bounds.z0) / SCALE],
   view: () => ({ x: ball.x * SCALE + city.bounds.x0, z: ball.z * SCALE + city.bounds.z0, camera: { yaw: stage.view.yaw, pitch: stage.view.pitch, zoom: stage.view.zoom } }),
   *shells() { yield* city.builder.designs?.shells ?? []; if (metro) yield* metro.shells(); },
@@ -502,6 +504,8 @@ primeLods(group, stage.target.x, stage.target.z);
 if (metro) {
   // A tile built under a ball that was waiting for it: the ball is put back on its ground.
   metro.onTile = (key, tile) => {
+    // (Built with dev mode's edits: what was made of them here, beside it, is let go.)
+    live?.tileBuilt(key);
     drive.add(key, tile.drive ?? [], tile.lots ?? []);
     if (hud.drive) snapToRoad();
     const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;

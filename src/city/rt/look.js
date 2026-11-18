@@ -20,6 +20,9 @@ const SCANS = [
   [/^M_Asphalt_Old$/, 'asphalt_04', [4.04, 4.04], '#4a4947'],  // not asphalt_02: its long cracks show as lines down every road
  
   [/^M_Pavers_Brick$/, 'brick_pavement_02', [2, 2]],
+  // The pavements: a stone finish (concrete with its stones showing), no joints: where two pavements meet or cross, the
+  // slabs' lines of each ran their own way through the other.
+  [/^M_Sidewalk$/, 'concrete_floor_01', [2, 2]],
   [/^M_Grass$/, 'leafy_grass', [2, 2]], [/^M_Bark$/, 'bark_brown_02', [1, 1]],
   [/^M_Metal_Panel/, 'corrugated_iron_02', [2.7, 2.7]], [/^M_GarageDoor$/, 'painted_metal_shutter', [2, 2]],
   [/^M_Ground_Dirt$/, 'dirt', [2, 2]], [/^M_Ballast$/, 'gravel', [2, 2]],

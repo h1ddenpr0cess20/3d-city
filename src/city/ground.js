@@ -725,7 +725,8 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
       // seen, and the ball rolls from one to the other without a step) and with the lawn.
       // On the ground, joined to the pavements it meets as they are laid (`footJoints`): it runs on whole through a
       // junction, or stops square at the edge of the one it meets; a path crossing a wider one is laid in two.
-      const opts = { lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08, slabs: 1.5 };
+      // Its stone finish laid by where it is on the ground (no slabs along it): where two meet, both show the same.
+      const opts = { lift: 0.16, deckLift: 0.1, tile: 3, color: [1.0, 0.98, 0.94], deck, collide: true, step: 2.5, snug: 0.08 };
       const pieces = !deck && footPieces.get(road);
       let edges;
       if (pieces) {

@@ -419,7 +419,11 @@ const flags = createFlags({
 });
 
 // The edits made to the city as it stands (dev mode).
-const live = DEV ? createLive({ GFX, scene, city, group, world: coreWorld, worlds: world, World, metro, painted, SCALE }) : null;
+const live = DEV ? createLive({
+  GFX, scene, city, group, world: coreWorld, worlds: world, World, metro, painted, SCALE,
+  // Every building's outline ([cell, ring, top, id]): which building a porch beside one is part of.
+  *shells() { yield* city.builder.designs?.shells ?? []; if (metro) yield* metro.shells(); },
+}) : null;
 const devmode = DEV ? createDevMode({
   GFX, stage, edits, metro, toWorld, groundAt, host, toast: (m) => hud.toast(m),
   // Open, the camera flies free (W A S D, X up, Z down) and the player is put away; closed, the player is put down

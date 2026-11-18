@@ -25,7 +25,7 @@ const GROUNDISH = /^(road|ground|surface):|^water$/;
  * `city`: downtown as buildCity built it; `group`: its meshes; `world`: its piece of the ball's world; `worlds`;
  * `metro`: the tiles round it, or null; `SCALE`: metres to a tile.
  */
-export function createLive({ GFX, scene, city, group, world, worlds, World, metro, painted, SCALE }) {
+export function createLive({ GFX, scene, city, group, world, worlds, World, metro, painted, SCALE, shells = () => [] }) {
   const { bounds } = city;
   const extra = new Set(); // groups made here (painted patches, ponds, trees, buildings, roads), beside the city's
 
@@ -170,7 +170,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       // The parts are triangles three corners at a time (Builder.finish), not shared.
       for (let k = 0; k < a.length; k += 9) {
         const x = (a[k] + a[k + 3] + a[k + 6]) / 3, y = (a[k + 1] + a[k + 4] + a[k + 7]) / 3, z = (a[k + 2] + a[k + 5] + a[k + 8]) / 3;
-        if (x < box[0] || x > box[2] || z < box[1] || z > box[3] || !gone(x, y, z)) continue;
+        if (x < box[0] || x > box[2] || z < box[1] || z > box[3] || !gone(x, y, z, ...faceOf(a, k))) continue;
         kept.push([k, a.slice(k, k + 9)]);
         for (let v = 3; v < 9; v += 3) { a[k + v] = a[k]; a[k + v + 1] = a[k + 1]; a[k + v + 2] = a[k + 2]; }
       }
@@ -186,7 +186,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       w.near(cx, cz, Math.hypot(box[2] - box[0], box[3] - box[1]) / 2 * k + 1, (i) => {
         const o = i * 9;
         const x = (t[o] + t[o + 3] + t[o + 6]) / 3 * SCALE + bounds.x0, y = (t[o + 1] + t[o + 4] + t[o + 7]) / 3 * SCALE, z = (t[o + 2] + t[o + 5] + t[o + 8]) / 3 * SCALE + bounds.z0;
-        if (!gone(x, y, z)) return;
+        if (!gone(x, y, z, ...faceOf(t, o))) return;
         kept.push([o, t.slice(o, o + 9)]);
         // Sunk far under the ground, out of the ball's way.
         for (let v = 1; v < 9; v += 3) t[o + v] = -1e4;
@@ -195,6 +195,13 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     }
     return () => { for (const u of undo) u(); };
   }
+
+  /** The way the triangle at `a[k..k+8]` faces (its corners counter-clockwise from the front): [nx, ny, nz]. */
+  const faceOf = (a, k) => {
+    const ux = a[k + 3] - a[k], uy = a[k + 4] - a[k + 1], uz = a[k + 5] - a[k + 2], vx = a[k + 6] - a[k], vy = a[k + 7] - a[k + 1], vz = a[k + 8] - a[k + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+    return [nx / l, ny / l, nz / l];
+  };
 
   /** A group of parts made here, standing at `at` ([x, z]), shown beside the city. */
   function show(parts, at, lazy = [], { solid = null, trunks = null } = {}) {
@@ -269,13 +276,42 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     return c?.make ?? city.builder.designs?.make;
   }
   /** Folds away a building (by its footprint): its walls, roofs and all, and the ball's walls of it. */
-  function foldBuilding(ring) {
-    const rings = [ring], xs = ring.map((q) => q[0]), zs = ring.map((q) => q[1]);
-    const box = [Math.min(...xs) - 2, Math.min(...zs) - 2, Math.max(...xs) + 2, Math.max(...zs) + 2];
-    const near = (x, z) => inside(rings, x, z) || edgeDistance(rings, x, z) < 0.6;
+  function foldBuilding(ring, id) {
+    const xs = ring.map((q) => q[0]), zs = ring.map((q) => q[1]);
+    const box = [Math.min(...xs) - REACH, Math.min(...zs) - REACH, Math.max(...xs) + REACH, Math.max(...zs) + REACH];
+    const its = ownedBy(ring, id, box);
+    // Each face judged from just behind it (in what it is the face of): the two faces of a wall two buildings share
+    // are each its own building's, and a window set back into one is that one's.
+    // (A face looking up, a roof's or a coping's, right on the line between two: this one's, a little the benefit of
+    // the doubt: its coping along a wall it shares was left standing on its neighbour's.)
+    const behind = (x, z, nx, nz, ny = 0) => its(x - nx * 0.2, z - nz * 0.2, Math.abs(ny) > 0.7 ? 0.15 : 0);
     const groundAt = (x, z) => pieceAt(x, z).grid.heightAt(x, z);
-    return [fold(box, (m) => m.startsWith('M_') || m.startsWith('wall:') || m.startsWith('prop:'), (x, y, z) => near(x, z)),
-      fold(box, () => false, (x, y, z) => near(x, z) && y > groundAt(x, z) + 0.6, { solid: true })];
+    // What it is built of (out past its footprint as a porch stands), its signs; the lamps on it only within its
+    // footprint (not the street's beside it); and its walls in the ball's world.
+    return [fold(box, (m) => m.startsWith('M_') || m.startsWith('wall:') || m.startsWith('sign:'), (x, y, z, nx, ny, nz) => behind(x, z, nx, nz, ny)),
+      fold(box, (m) => m.startsWith('prop:'), (x, y, z) => offRing(ring, x, z) < 0.3 && its(x, z)),
+      fold(box, () => false, (x, y, z, nx, ny, nz) => behind(x, z, nx, nz, ny) && y > groundAt(x, z) + 0.4, { solid: true })];
+  }
+  /** How far (x, z) is outside `ring`: less than 0 inside it (how far in). */
+  const offRing = (ring, x, z) => (inside([ring], x, z) ? -edgeDistance([ring], x, z) : edgeDistance([ring], x, z));
+  /** How far past its footprint a building's own parts reach: a porch, its steps, a canopy over a shop. */
+  const REACH = 3.5;
+  /**
+   * (x, z) -> whether a part of a building there is this one's (`ring`, `id`): in it or out past it no further than
+   * REACH, and further into it (or nearer it) than into any other building (so not a neighbour's wall, nor its porch).
+   */
+  function ownedBy(ring, id, box) {
+    const others = [];
+    for (const s2 of shells()) {
+      if (s2[3] === id) continue;
+      const r = s2[1], rx = r.map((q) => q[0]), rz = r.map((q) => q[1]);
+      if (Math.max(...rx) < box[0] - REACH || Math.min(...rx) > box[2] + REACH || Math.max(...rz) < box[1] - REACH || Math.min(...rz) > box[3] + REACH) continue;
+      others.push(r);
+    }
+    return (x, z, slack = 0) => {
+      const d = offRing(ring, x, z);
+      return d <= REACH && others.every((r) => offRing(r, x, z) + slack > d);
+    };
   }
   /**
    * A building edit, now: the building as the map has it taken away (once), and the building as all the edits so far
@@ -289,7 +325,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       if (!found) {
         found = entryOf(id);
         if (!found) return null;
-        const folds = foldBuilding(found.entry[0].rings[0]);
+        const folds = foldBuilding(found.entry[0].rings[0], id);
         const i = found.items.indexOf(found.entry);
         found.items.splice(i, 1);
         taken.set(id, found);
@@ -548,15 +584,20 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     for (let q = at.mesh; q; q = q.parent) {
       for (const [id, m] of made) if (m.group === q) return { id, ring: m.ring, top: m.top };
     }
-    const [x, y, z] = at.point;
+    // On what a building is built of (its porch, its steps), it is the nearest building's within reach, judged from
+    // just behind the face clicked (a shared wall is the building it is the face of); on the ground, only one it is
+    // in (or at the foot of).
+    const built = /^(M_|wall:|sign:)/.test(at.material), reach = built ? REACH : 1;
+    const [nx, , nz] = built ? faceOf(at.mesh.geometry.attributes.position.array, at.face * 9) : [0, 0, 0];
+    const x = at.point[0] - nx * 0.1, y = at.point[1], z = at.point[2] - nz * 0.1;
     let best = null;
     for (const s of shells) {
       // (Not one taken away or made again here: what stood there is gone.)
       if (taken.has(s[3]) || made.has(s[3])) continue;
       const ring = s[1];
       if (Math.abs(ring[0][0] - x) > 400 || Math.abs(ring[0][1] - z) > 400) continue;
-      const d = inside([ring], x, z) ? 0 : edgeDistance([ring], x, z);
-      if (d < 1 && y < s[2] && (!best || d < best.d)) best = { id: s[3], ring, top: s[2] - 3, d };
+      const d = offRing(ring, x, z);
+      if (d < reach && y < s[2] && (!best || d < best.d)) best = { id: s[3], ring, top: s[2] - 3, d };
     }
     return best;
   }

@@ -35,6 +35,9 @@ const LAND = {
   hospital: ['road:concrete', [1, 1, 1]],
 };
 
+/** How high over the ground each kind of land use lies (see the land use, below). */
+const LAND_LIFT = { 'road:concrete': 0.04, 'surface:dirt': 0.06, 'ground:ballast': 0.06, 'ground:lawn': 0.08, 'ground:path': 0.1, 'ground:plaza': 0.1 };
+
 /** How much of the ground round a point is under buildings, from a coarse count of their footprints. */
 function density(buildings, terrain, cell = 24, radius = 2) {
   const nx = Math.ceil(terrain.width / cell) + 1, nz = Math.ceil(terrain.depth / cell) + 1;
@@ -333,11 +336,15 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   });
   if (alone && !tile) terrain.skirt(builder, 'ground:turf');
 
-  // Land use: parks and lawns, plazas, the big ones first so the small lie over them.
+  // Land use: parks and lawns, plazas, each kind a layer of its own (all at one height, a park in an industrial
+  // estate or a plaza in a park flickered through the other): the yards' concrete lowest, then a building site's
+  // dirt, the lawns, and the paths and plazas over them, each 2 cm over the last, under the car parks (0.12) and
+  // well under the pavements (0.16), whose strips sag a little between their points; cut fine (6 m), to follow the
+  // ground's 8 m cells closely: cut coarser, they sagged into what lay under them between their corners.
   const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
   for (const l of layers) {
     const [material, color] = LAND[l.subtype] ?? LAND[l.class] ?? [];
-    if (material) drape(builder, terrain, material, l.rings, { lift: 0.08, tile: material === 'ground:lawn' ? 1.5 : material === 'ground:pavers' ? 1.6 : material === 'ground:plaza' ? 3 : 2, color, most: 12 });
+    if (material) drape(builder, terrain, material, l.rings, { lift: LAND_LIFT[material] ?? 0.08, tile: material === 'ground:lawn' ? 1.5 : material === 'ground:pavers' ? 1.6 : material === 'ground:plaza' ? 3 : 2, color, most: 6 });
   }
   // The riverfront round the amphitheater, where the city's yard was: lawn (the Green Ribbon along the river).
   if (!tile) drape(builder, terrain, 'ground:turf', [SITES[1]], { lift: 0.1, tile: 1.5, color: [0.92, 1.02, 0.86], most: 12 });
@@ -345,7 +352,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     if (!p.rings || p.subtype !== 'transit' || p.class !== 'parking') continue;
     // Calder Plaza is a garage's roof, and the map calls it parking; on top it is a plaza of pale concrete.
     if (inside(p.rings, VITESSE[0], VITESSE[1])) drape(builder, terrain, 'road:sidewalk', p.rings, { lift: 0.14, tile: 3, color: [1.04, 1.02, 0.98], most: 12 });
-    else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.12, tile: 2, color: [1, 1, 1], most: 12 });
+    else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.12, tile: 2, color: [1, 1, 1], most: 6 });
   }
   // Walls that hold the ground up.
   for (const w of data.infrastructure) {
@@ -442,7 +449,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // Their full detail is made a cell at a time as the camera comes near (builder.designs, for scene.js): here now
   // only their far versions.
   const designs = new Designs({ ground: (x, y) => terrain.heightAt(x, -y), streetDir: towardStreet(data.roads), creative: Boolean(tile), lazy: new Map() });
-  builder.designs = { cells: designs.lazy, make: (entries) => designs.detail(entries), range: 'hi', one: true, shells: designs.shells };
+  builder.designs = { cells: designs.lazy, make: (entries) => designs.detail(entries), range: 'detail', one: true, shells: designs.shells };
   const placesAt = placeIndex(data.places ?? []);
   const boarded = new Set(boards.map((s) => s.b));
   data.buildings.forEach((b, i) => {

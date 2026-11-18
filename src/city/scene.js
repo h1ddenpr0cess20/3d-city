@@ -152,8 +152,8 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
   };
   for (const p of parts) add(p);
   // What is made the first time the camera comes near its cell: full-size trees ({ cells: Map(key -> trees),
-  // make(trees) -> parts }), and buildings' full detail ({ ..., range: 'near', one: true }: one cell a frame, nearest
-  // first, its far version drawn until it is made).
+  // make(trees) -> parts }), and buildings' full detail ({ ..., range: 'detail', one: true }: a few cells a frame,
+  // nearest first, its far version drawn until it is made).
   const lazy = Array.isArray(full) ? full : full ? [full] : [];
   group.userData.pending = lazy.flatMap((f) => [...f.cells].map(([key, items]) => {
     const [i, j] = key.split('|').map(Number);
@@ -188,8 +188,25 @@ function grow(sphere, other) {
   sphere.radius = r * (1 + 1e-6) + 1e-3;
 }
 
-/** How far, in metres, the full trees and the lamps are drawn, and the thin trees after them. */
-export const RANGE = { hi: 260, near: 650, lo: 1500 };
+/**
+ * How far, in metres, the full trees and the lamps are drawn (`hi`), the buildings in full detail (`detail`; their
+ * detail let go again past `near`), and the thin trees after them (`lo`).
+ */
+export const RANGE = { hi: 260, detail: 420, near: 650, lo: 1500 };
+
+/** How long, in milliseconds, a frame may spend making buildings' detail (always at least one cell). */
+const BUDGET = 6;
+
+/**
+ * Makes now every cell of detail in range of (x, z) tiles that is not made yet, nearest first: for the first look at
+ * a place (the start, or where the ball is sent), so it is seen as it is and not as it is from afar while it is made.
+ */
+export function primeLods(group, x, z) {
+  const { pending } = group.userData;
+  const due = pending.filter((c) => Math.sqrt((c.x - x) ** 2 + (c.z - z) ** 2) - CELL * 0.71 / SCALE < RANGE[c.range] / SCALE);
+  for (const c of due) { pending.splice(pending.indexOf(c), 1); group.userData.build(c); }
+  chooseLods(group, x, z);
+}
 
 /**
  * Shows each cell of trees and lamps that is the right distance from (x, z) tiles; call as the camera moves. `eye`:
@@ -197,17 +214,27 @@ export const RANGE = { hi: 260, near: 650, lo: 1500 };
  * wall is not drawn, but the sides of its windows' openings would be, as rows of posts).
  */
 export function chooseLods(group, x, z, eye = null) {
-  const hi = RANGE.hi / SCALE, near = RANGE.near / SCALE, lo = RANGE.lo / SCALE;
+  const hi = RANGE.hi / SCALE, det = RANGE.detail / SCALE, near = RANGE.near / SCALE, lo = RANGE.lo / SCALE;
   const { pending, detailed } = group.userData;
-  let next = null;
+  const due = [];
   for (let i = pending.length - 1; i >= 0; i--) {
     const c = pending[i], d = Math.sqrt((c.x - x) ** 2 + (c.z - z) ** 2) - CELL * 0.71 / SCALE;
     if (d >= RANGE[c.range] / SCALE) continue;
-    if (c.one) { if (!next || d < next.d) next = { c, d }; continue; }
+    if (c.one) { due.push({ c, d }); continue; }
     group.userData.build(c);
     pending.splice(i, 1);
   }
-  if (next) { pending.splice(pending.indexOf(next.c), 1); group.userData.build(next.c); }
+  // Buildings' detail, nearest first, as many cells as the frame has time for (one a frame was a city that sharpened
+  // a block at a time as you watched).
+  if (due.length) {
+    due.sort((a, b) => a.d - b.d);
+    const until = performance.now() + BUDGET;
+    for (const { c } of due) {
+      pending.splice(pending.indexOf(c), 1);
+      group.userData.build(c);
+      if (performance.now() > until) break;
+    }
+  }
   for (const [key, { c, meshes }] of detailed) {
     if (Math.sqrt((c.x - x) ** 2 + (c.z - z) ** 2) - CELL * 0.71 / SCALE < near) continue;
     for (const m of meshes) {
@@ -226,7 +253,7 @@ export function chooseLods(group, x, z, eye = null) {
     // (A square root, not Math.hypot: this is every cell of the city, every frame.)
     const dx = cx - x, dz = cz - z, d = Math.sqrt(dx * dx + dz * dz) - r;
     // A building's detail and its far version share a cell (and so `d`): exactly one of the two is drawn.
-    mesh.visible = kind === 'hi' ? d < hi : kind === 'near' ? d < near : kind === 'detail' ? d < hi && !within : kind === 'far' ? d >= hi || !detailed.has(key) || within : d >= hi * 0.9 && d < lo;
+    mesh.visible = kind === 'hi' ? d < hi : kind === 'near' ? d < near : kind === 'detail' ? d < det && !within : kind === 'far' ? d >= det || !detailed.has(key) || within : d >= hi * 0.9 && d < lo;
   }
 }
 

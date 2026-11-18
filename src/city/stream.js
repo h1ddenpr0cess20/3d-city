@@ -5,7 +5,7 @@
  * tile until it is built.
  */
 import { metroShared, tileBox } from './metro.js';
-import { cityGroup, cityWorld, chooseLods, dropMaterial, signMaterial } from './scene.js';
+import { cityGroup, cityWorld, chooseLods, dropMaterial, primeLods, signMaterial } from './scene.js';
 import { paintAtlas } from './storefronts.js';
 import { fullTrees } from './trees.js';
 import { Designs, groundOf } from './rt/buildings.js';
@@ -77,7 +77,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     const designs = new Designs({ ground: groundOf(built.ground), streetDir: () => null, creative: true });
     const group = cityGroup(GFX, built.parts, bounds, painted, [
       { cells: new Map(built.trees), make: fullTrees },
-      { cells: new Map(built.designs ?? []), make: (entries) => designs.detail(entries), range: 'hi', one: true, shells: built.shells ?? [] },
+      { cells: new Map(built.designs ?? []), make: (entries) => designs.detail(entries), range: 'detail', one: true, shells: built.shells ?? [] },
     ]);
     scene.add(group);
     const world = cityWorld(World, built.solid, bounds, built.trunks, built.reach);
@@ -124,6 +124,8 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     },
     /** Shows each built tile's trees and lamps by distance from (x, z) tiles. */
     chooseLods(x, z, eye = null) { for (const t of tiles.values()) if (t.group) chooseLods(t.group, x, z, eye); },
+    /** Makes now the detail round (x, z) tiles in every built tile (scene.js primeLods). */
+    primeLods(x, z) { for (const t of tiles.values()) if (t.group) primeLods(t.group, x, z); },
     /** Whether the tile under (x, z) metres is built (or there is none, being downtown or off the map). */
     built(x, z) {
       const i = Math.floor((x - index.x0) / index.tile), j = Math.floor((z - index.z0) / index.tile);

@@ -38,6 +38,10 @@ export function plain(M, e, u0, u1, z0, z1, mat) {
 /** A cell of wall (u0..u1, z0..z1) with a hole (wx0..wx1, wy0..wy1) `depth` deep, closed at the back by `back`. */
 export function opening(M, e, u0, u1, z0, z1, wx0, wx1, wy0, wy1, depth, wall, back, reveal = null) {
   reveal = reveal || wall;
+  // Kept inside its cell: a hole taller than a short storey hung over the storeys round it (their walls overlapping
+  // it, flickering), and one with no room left is plain wall.
+  wx0 = Math.max(wx0, u0); wx1 = Math.min(wx1, u1); wy0 = Math.max(wy0, z0); wy1 = Math.min(wy1, z1);
+  if (wx1 - wx0 < 0.05 || wy1 - wy0 < 0.05) { plain(M, e, u0, u1, z0, z1, wall); return; }
   plain(M, e, u0, u1, z0, wy0, wall);
   plain(M, e, u0, u1, wy1, z1, wall);
   plain(M, e, u0, wx0, wy0, wy1, wall);
@@ -68,14 +72,23 @@ export function plate(M, e, u, z, k, sx, sz, mat) {
   M.poly([e.P(a, z, k), e.P(b, z, k), e.P(b, z + sz, k), e.P(a, z + sz, k)], mat, e.n);
 }
 
+/**
+ * Where a punched window's glass begins and ends in a storey from z0 to z1, for a window `head` tall: kept 0.3 m
+ * inside the storey top and bottom (a storey lower than the window, an attic band, has a shorter window, not one that
+ * hangs down into the storey under it and lies over that storey's wall).
+ */
+export function sash(z0, z1, head) {
+  const h = z1 - z0, hd = Math.min(head, h - 0.6);
+  const wy0 = z0 + Math.max(0.3, Math.min(0.95, (h - hd) * 0.75 + 0.3));
+  return [wy0, Math.min(z1 - 0.3, wy0 + hd)];
+}
+
 /** A punched window in a bay of one storey. */
 export function window(M, e, u0, u1, z0, z1, st, wall = null) {
-  const w = u1 - u0, h = z1 - z0;
-  const [fw, , head] = st.win;
-  const ww = w * fw;
+  const w = u1 - u0;
+  const ww = w * st.win[0];
   const wx0 = u0 + (w - ww) / 2, wx1 = u0 + (w + ww) / 2;
-  const wy0 = z0 + Math.min(0.95, (h - head) * 0.75 + 0.3);
-  const wy1 = Math.min(z1 - 0.3, wy0 + head);
+  const [wy0, wy1] = sash(z0, z1, st.win[2]);
   if (wy1 - wy0 < 0.6) { plain(M, e, u0, u1, z0, z1, wall || st.wall); return; }
   const d = st.depth;
   wall = wall || st.wall;
@@ -95,8 +108,9 @@ export function window(M, e, u0, u1, z0, z1, st, wall = null) {
   }
   if (st.sill) bar(M, e, (wx0 + wx1) / 2, wy0 - 0.08, -0.06, ww + 0.16, 0.12, 0.08, st.lintel || 'M_Limestone', { ends: false });
   if (st.lintel) {
-    bar(M, e, (wx0 + wx1) / 2, wy1, -0.02, ww + 0.24, 0.06, 0.22, st.lintel, { top: false, bottom: true, ends: false });
-    if (st.keystone) plate(M, e, (wx0 + wx1) / 2, wy1, -0.08, 0.22, 0.3, st.lintel);
+    // Its back on the wall's face: set into it, its underside lay in the opening's head and flickered against it.
+    bar(M, e, (wx0 + wx1) / 2, wy1, -0.03, ww + 0.24, 0.06, 0.22, st.lintel, { top: false, bottom: true, ends: false });
+    if (st.keystone) plate(M, e, (wx0 + wx1) / 2, wy1, -0.1, 0.22, 0.3, st.lintel);
   }
 }
 
@@ -110,8 +124,7 @@ export function windowRow(M, e, xs, z0, z1, st, wall = null, own = null) {
     for (let k = 0; k < xs.length - 1; k++) if (!own?.(k, xs[k], xs[k + 1])) window(M, e, xs[k], xs[k + 1], z0, z1, st, wall);
     return;
   }
-  const h = z1 - z0, [fw, , head] = st.win;
-  const wy0 = z0 + Math.min(0.95, (h - head) * 0.75 + 0.3), wy1 = Math.min(z1 - 0.3, wy0 + head);
+  const fw = st.win[0], [wy0, wy1] = sash(z0, z1, st.win[2]);
   let k = 0;
   while (k < xs.length - 1) {
     if (own?.(k, xs[k], xs[k + 1])) { k++; continue; }

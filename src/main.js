@@ -19,7 +19,7 @@ import { riverOf } from 'madness-engine/river';
 import { MOODS } from 'madness-engine/moods';
 import { buildCity } from './city/world.js';
 import { fullTrees } from './city/trees.js';
-import { cityGroup, cityWorld, chooseLods, signMaterial } from './city/scene.js';
+import { cityGroup, cityWorld, chooseLods, primeLods, signMaterial } from './city/scene.js';
 import { paintAtlas } from './city/storefronts.js';
 import { createMetro } from './city/stream.js';
 import { SURFACES, paintSurfaces } from './city/surfaces.js';
@@ -355,7 +355,7 @@ let pendingSnap = null;
 /** Goes to a place the address search found: the nearest street to it once the ground there is built. */
 function goToAddress(r) {
   hud.toast(r.label, 5000);
-  if (flight) { [flight.x, flight.z] = toTiles(r.x, r.z); metro?.update(r.x, r.z); return; }
+  if (flight) { [flight.x, flight.z] = toTiles(r.x, r.z); metro?.update(r.x, r.z); primeLods(group, flight.x, flight.z); metro?.primeLods(flight.x, flight.z); return; }
   pendingSnap = { x: r.x, z: r.z, label: r.label, at: performance.now() };
   teleport(r.x, r.z);
 }
@@ -470,7 +470,9 @@ let accumulator = 0, boostK = 1;
 let pinned = null;
 stage.target.set(...start);
 stage.view.step(1, true);
-chooseLods(group, stage.target.x, stage.target.z);
+// The buildings round the start in full detail before the city is shown, not sharpening as you watch.
+await say('finishing the buildings…');
+primeLods(group, stage.target.x, stage.target.z);
 if (metro) {
   // A tile built under a ball that was waiting for it: the ball is put back on its ground.
   metro.onTile = (key, tile) => {
@@ -659,6 +661,8 @@ function teleport(x, z) {
     flight.x = tx; flight.z = tz; flight.vx = 0; flight.vz = 0;
     flight.y = Math.max(flight.y, (groundAt(x, z) + FLY.floor) / SCALE);
     metro?.update(x, z);
+    primeLods(group, tx, tz);
+    metro?.primeLods(tx, tz);
     streetName = nameNear(x, z);
     return;
   }
@@ -667,6 +671,9 @@ function teleport(x, z) {
   placeBall(ball, tx, groundAt(x, z) / SCALE + ball.r + 0.5, tz);
   stage.target.set(ball.x, ball.y, ball.z);
   stage.view.step(1, true);
+  // What is there in full detail at once, not sharpening a cell at a time round the ball as it lands.
+  primeLods(group, tx, tz);
+  metro?.primeLods(tx, tz);
   streetName = nameNear(x, z);
 }
 
@@ -682,8 +689,9 @@ function look({ x, z, y = null, yaw = stage.view.yaw, pitch = stage.view.pitch, 
   Object.assign(stage.view.aim, { yaw, pitch, zoom });
   Object.assign(stage.view, { yaw, pitch, zoom });
   stage.view.step(1, true);
-  chooseLods(group, tx, tz);
+  primeLods(group, tx, tz);
   metro?.update(x, z);
+  metro?.primeLods(tx, tz);
 }
 
 globalThis.city = { drive, hud, setWaypoint, setPlayer, PLAYERS, takeOff, touchDown, goToAddress, get flight() { return flight; }, group, metro, teleport, look, ocean, ball, stage, world, terrain: city.terrain, builder: city.builder, input, start, SCALE, bounds: city.bounds };

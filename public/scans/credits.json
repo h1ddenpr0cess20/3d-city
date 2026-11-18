@@ -196,5 +196,17 @@
   ],
   "license": "CC0",
   "source": "https://polyhaven.com/a/corrugated_iron_02"
+ },
+ "concrete_floor_01": {
+  "name": "Concrete Floor 01",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "size_m": [
+   2.0,
+   2.0
+  ],
+  "license": "CC0",
+  "source": "https://polyhaven.com/a/concrete_floor_01"
  }
 }

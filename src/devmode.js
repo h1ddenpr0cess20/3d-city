@@ -206,7 +206,15 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const option = ([value, label]) => el('option', { value, textContent: label });
   const select = (options) => el('select', {}, ...options.map((o) => (Array.isArray(o[1]) ? el('optgroup', { label: o[0] }, ...o[1].map(option)) : option(o))));
   const KINDS = [['Kinds', STYLES.map((k) => [k, k])], ['As a landmark looks', LANDMARKS.map((k) => [`look:${k}`, k.length > 30 ? `${k.slice(0, 8)}…` : k])]];
-  const mats = (list) => [['', '(as designed)'], ...list.map((m) => [m, materialName(m)])];
+  /** A building's materials, grouped (brick, siding…), with "as designed" first. */
+  const mats = (list) => {
+    const g = new Map([['Default', [['', '(as designed)']]]]);
+    for (const m of list) {
+      const k = /^M_(Brick|Siding|Stucco|Shingles)_/.exec(m)?.[1] ?? (/Glass/.test(m) ? 'Glass' : 'Other');
+      (g.get(k) ?? g.set(k, []).get(k)).push([m, materialName(m)]);
+    }
+    return [...g];
+  };
   /** A building's kind and materials, as an edit's fields. */
   const kindOf = (v) => (v.startsWith('look:') ? { look: v.slice(5) } : v ? { style: v } : {});
   const matsOf = (w, r, g) => ({ ...(w.value ? { wall: w.value } : {}), ...(r.value ? { roof: r.value } : {}), ...(g.value ? { glass: g.value } : {}) });
@@ -229,7 +237,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     const head = el('button', { type: 'button' }, face, shown);
     const pop = el('div', { className: 'dv-pop' });
     const root = el('div', { className: 'dv-pick' }, head, pop);
-    const paintFace = (node, v) => { const u = swatch(v); node.style.backgroundImage = u ? `url(${u})` : ''; };
+    const paintFace = (node, v) => { const u = v ? swatch(v) : null; node.style.backgroundImage = u ? `url(${u})` : ''; };
     const set = (v) => {
       value = v;
       for (const [k, t] of tiles) t.classList.toggle('on', k === v);
@@ -310,7 +318,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
   const walks = el('input', { type: 'checkbox', checked: true });
   const roadWidth = slider('Width m', 0, 30, 0.5, 0), median = slider('Median m', 0, 30, 0.5, 0), medianSurface = picker(MEDIANS);
-  const style = select(KINDS), wall = select(mats(WALL_MATERIALS)), roof = select(mats(ROOF_MATERIALS)), glass = select(mats(GLASS_MATERIALS));
+  const style = select(KINDS), wall = picker(mats(WALL_MATERIALS)), roof = picker(mats(ROOF_MATERIALS)), glass = picker(mats(GLASS_MATERIALS));
   const height = slider('Height m', 3, 150, 0.5, 12);
   const treeH = slider('Tree height', 3, 30, 0.5, 12), conifer = el('input', { type: 'checkbox' });
   const signText = el('input', { type: 'text', placeholder: 'The words on the board' });
@@ -318,7 +326,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const opts = {
     shape: shapeBar, pathWidth: pathWidth.el, reach: reach.el,
     size: size.el, strength: strength.el, target: target.el, material: labelled('Surface', material.el), roadKind: labelled('Kind', roadKind),
-    walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, median: median.el, medianSurface: labelled('Median of', medianSurface.el), style: labelled('Style', style), wall: labelled('Walls', wall), roof: labelled('Roof', roof), glass: labelled('Glass', glass), height: height.el,
+    walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, median: median.el, medianSurface: labelled('Median of', medianSurface.el), style: labelled('Style', style), wall: labelled('Walls', wall.el), roof: labelled('Roof', roof.el), glass: labelled('Glass', glass.el), height: height.el,
     treeH: treeH.el, conifer: labelled('Conifer', conifer), signText: labelled('Words', signText), signKind: labelled('Kind', signKind),
   };
   const USES = {
@@ -334,10 +342,10 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   // The building selected.
   const picked = el('div', { className: 'dv-sec', style: { cssText: 'display:none' } });
   const pickedName = el('span', { textContent: '' });
-  const pickStyle = select([['', '(as it is)'], ...KINDS]), pickWall = select(mats(WALL_MATERIALS)), pickRoof = select(mats(ROOF_MATERIALS)), pickGlass = select(mats(GLASS_MATERIALS));
+  const pickStyle = select([['', '(as it is)'], ...KINDS]), pickWall = picker(mats(WALL_MATERIALS)), pickRoof = picker(mats(ROOF_MATERIALS)), pickGlass = picker(mats(GLASS_MATERIALS));
   const pickHeight = slider('Height m', 3, 200, 0.5, 12);
   let moving = false;
-  picked.append(el('div', { className: 'dv-title', innerHTML: `${icon('select', 13)}` }), labelled('Style', pickStyle), pickHeight.el, labelled('Walls', pickWall), labelled('Roof', pickRoof), labelled('Glass', pickGlass),
+  picked.append(el('div', { className: 'dv-title', innerHTML: `${icon('select', 13)}` }), labelled('Style', pickStyle), pickHeight.el, labelled('Walls', pickWall.el), labelled('Roof', pickRoof.el), labelled('Glass', pickGlass.el),
     el('div', { className: 'dv-actions' }, button('Apply', applyStyle, 'Build it as this kind, to this height, in these materials', 'apply'), button('Move', () => { moving = true; toast('Click where it is to go'); }, 'Then click where it is to go', 'move'),
       button('', () => turn(-Math.PI / 12), 'Turn 15° left ([)', 'rotl'), button('', () => turn(Math.PI / 12), 'Turn 15° right (])', 'rotr'), button('Remove', removePicked, 'Take it away (Delete)', 'trash')));
   picked.firstChild.append(pickedName);

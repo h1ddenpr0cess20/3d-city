@@ -65,6 +65,14 @@ export function materialFor(GFX, name, cache, painted) {
 const MATERIALS = new Map();
 
 /**
+ * Whether the meshes keep their corners (and the ground's normals) on the page after they are on the card: for dev
+ * mode, which reshapes them as the ground is edited (src/live.js). Otherwise they are let go, to save the memory.
+ */
+let KEEP = false;
+export const keepGeometry = (v = true) => { KEEP = v; };
+const GROUNDISH = /^(road|ground|surface):|^water$/;
+
+/**
  * A tile's sign atlas as the material `sign:<key>` (the names its boards show, painted on the page), made before
  * its meshes are; and let go of with the tile.
  */
@@ -136,8 +144,10 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
     if (!p.material.startsWith('M_')) geometry.setAttribute('color', new GFX.BufferAttribute(p.col, 3));
     geometry.computeBoundingSphere();
     // A city is millions of triangles that never change: once on the card, the page lets go of its own copy.
-    for (const a of Object.values(geometry.attributes)) a.freeAfterUpload = true;
+    for (const [k, a] of Object.entries(geometry.attributes)) a.freeAfterUpload = !(KEEP && (k === 'position' || (k === 'normal' && GROUNDISH.test(p.material))));
     const mesh = new GFX.Mesh(geometry, materialFor(GFX, p.material, cache, painted));
+    // (What it is drawn in, by name: dev mode's eyedropper and paint can.)
+    mesh.userData.material = p.material;
     mesh.matrixAutoUpdate = false;
     if (p.lod) {
       // The cell's centre in tiles, and how far its corner is from it, for choosing by distance.

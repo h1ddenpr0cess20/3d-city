@@ -4,7 +4,10 @@
  * order they were made, a later one over an earlier:
  *
  *   { kind: 'paint', material, ring: [[x, z], …] }          a patch of ground laid with one of the city's surfaces
- *   { kind: 'terrain', op, r, strength, target?, pts }      a brush stroke on the landscape: op 'raise' | 'lower' |
+ *   { kind: 'paint', material, rings, lift? }               (or filled with the paint can: its outline and holes,
+ *                                                           just over the surface it was poured on)
+ *   { kind: 'terrain', op, r, strength, target?, dabs }     a brush stroke on the landscape (each dab's middle; or
+ *                                                           `pts`, dabbed along): op 'raise' | 'lower' |
  *                                                           'smooth' | 'flatten' | 'level' (to `target` metres)
  *   { kind: 'raise' | 'lower', x, z, r, amount }            (one click: a smooth rise or dip)
  *   { kind: 'flatten', x, z, r }                            (one click: levelled to its mean)
@@ -16,11 +19,11 @@
  *   { kind: 'treemove', from: [x, z], to: [x, z] }          the tree nearest `from` moved to `to`
  *   { kind: 'building', id, ring, height, style | look, wall?, roof?, glass? }
  *                                                           a building put up on a footprint drawn
- *   { kind: 'remove', id }                                  a building taken away
- *   { kind: 'style', id, style?, look?, height?, wall?, roof?, glass? }
+ *   { kind: 'remove', of }                                  a building taken away (`of`: its id)
+ *   { kind: 'style', of, style?, look?, height?, wall?, roof?, glass? }
  *                                                           a building built as another kind (or as a landmark looks),
  *                                                           to another height, or in other materials
- *   { kind: 'move', id, dx, dz, turn? }                     a building moved (and turned, radians, about its middle)
+ *   { kind: 'move', of, dx, dz, turn? }                     a building moved (and turned, radians, about its middle)
  *
  * Each also has an `id` of its own (the edit's, for undoing it). What is put somewhere (a road, a building, a pond, a
  * tree) is built by the piece of the city its middle is in, so it is built once.
@@ -86,6 +89,8 @@ function paintOf(material) {
   if (/^(ground|road):/.test(material) && SURFACES[k]) return { tile: SURFACES[k].tile, color: [1, 1, 1] };
   // Rivertown's materials: as their designs lay them, a repeat their real size (rt/mesh.js).
   if (material.startsWith('M_')) return { tile: recipe(material).size?.[0] ?? 1, color: [1, 1, 1] };
+  // Anything else the city is drawn in (taken up with the eyedropper): the ground's grass, a wall's painted face.
+  if (/^(surface|ground|road|wall|prop):/.test(material)) return { tile: material.startsWith('surface:') ? 1.5 : 3, color: [1, 1, 1] };
   return null;
 }
 
@@ -144,6 +149,9 @@ const roadOf = (e, line = e.line, cls = e.class, width = e.width) => ({
   width: width ? [{ value: +width, between: null }] : null, name: e.name ?? null, edited: true,
 });
 
+/** The building a remove, style or move edit is of: `of` (or, as the first edits had it, `id`). */
+export const buildingOf = (e) => e.of ?? e.id;
+
 /** Turns and moves a ring about (cx, cz). */
 const shift = (ring, cx, cz, dx, dz, turn) => {
   const c = Math.cos(turn), s = Math.sin(turn);
@@ -160,19 +168,19 @@ export function editData(data, edits = [], { own = null, hole = null, key = 'cor
   const of = (k) => edits.filter((e) => e.kind === k);
   let buildings = data.buildings.map((b, i) => (b.id ? b : { ...b, id: `${key}_${i}` }));
   let lidar = data.lidar;
-  const gone = new Set(of('remove').map((e) => e.id));
+  const gone = new Set(of('remove').map(buildingOf));
   const restyle = new Map(), moves = new Map();
   for (const e of of('style')) {
-    const was = restyle.get(e.id) ?? {}, now = { ...was };
+    const was = restyle.get(buildingOf(e)) ?? {}, now = { ...was };
     for (const k of ['style', 'look', 'height', 'wall', 'roof', 'glass']) if (e[k]) now[k] = e[k];
     // A kind chosen undoes a look chosen before it, and a look a kind.
     if (e.style) delete now.look;
     if (e.look) delete now.style;
-    restyle.set(e.id, now);
+    restyle.set(buildingOf(e), now);
   }
   for (const e of of('move')) {
-    const m = moves.get(e.id) ?? { dx: 0, dz: 0, turn: 0 };
-    moves.set(e.id, { dx: m.dx + (e.dx ?? 0), dz: m.dz + (e.dz ?? 0), turn: m.turn + (e.turn ?? 0) });
+    const m = moves.get(buildingOf(e)) ?? { dx: 0, dz: 0, turn: 0 };
+    moves.set(buildingOf(e), { dx: m.dx + (e.dx ?? 0), dz: m.dz + (e.dz ?? 0), turn: m.turn + (e.turn ?? 0) });
   }
   // Put up by hand (in this piece, where its middle is).
   for (const e of of('building')) {
@@ -259,6 +267,8 @@ export function shapeGround(terrain, edits = [], ponds = []) {
 
 /** One brush stroke: a dab every third of the brush along it, each eased out to nothing at its rim. */
 function stroke(terrain, e) {
+  // The dabs where they were made (dev mode records them), or spaced along the stroke's points.
+  if (e.dabs) { for (const [x, z] of e.dabs) terrain.brush(e.op, x, z, e.r, e.strength ?? 0.5, e.target); return; }
   const pts = e.pts ?? [];
   const gap = Math.max(1, e.r / 3);
   const dabs = [];
@@ -290,9 +300,10 @@ export function drawPonds(builder, ponds = []) {
 
 /** One painted patch, into `builder`; `order`: its place among the patches (a later one lies over an earlier). */
 export function paintPatch(builder, terrain, e, order = 0) {
-  const p = paintOf(e.material);
-  if (!p || !e.ring || e.ring.length < 3) return;
-  drape(builder, terrain, e.material, [e.ring], { lift: LIFT + STEP * (order % LAYERS), tile: p.tile, color: p.color, most: 3, collide: true });
+  const p = paintOf(e.material), rings = e.rings ?? (e.ring ? [e.ring] : null);
+  if (!p || !rings?.[0] || rings[0].length < 3) return;
+  // (A patch filled with the paint can lies just over the surface it was poured on, under all that was over that: `lift`.)
+  drape(builder, terrain, e.material, rings, { lift: (e.lift ?? LIFT) + STEP * (order % LAYERS), tile: p.tile, color: p.color, most: 3, collide: true });
 }
 
 /** Every painted patch this build lays (those whose middle is in `box` and not in `hole`). */
@@ -300,7 +311,7 @@ export function paintGround(builder, terrain, edits = [], box = null, hole = nul
   let order = 0;
   for (const e of edits) {
     if (e.kind !== 'paint') continue;
-    if (ownsRing(e.ring, box, hole)) paintPatch(builder, terrain, e, order);
+    if (ownsRing(e.rings?.[0] ?? e.ring, box, hole)) paintPatch(builder, terrain, e, order);
     order++;
   }
 }

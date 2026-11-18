@@ -1,0 +1,510 @@
+/**
+ * Dev mode's edits, made to the city as it stands, at once (src/devmode.js): no building it again.
+ *
+ * The landscape: the ground's heights are changed where the brush goes (downtown's, and each built tile's), and
+ * everything drawn on it (the ground, the streets, the lawns, the buildings, the trees) and the ball's ground are
+ * raised or lowered with it, corner by corner. A building or a tree taken away has its triangles folded to nothing;
+ * one put up, moved or built otherwise is built again on its own, beside the city. What is built afterwards (a
+ * cell's detail, a tile) is built from the edited ground and the edits, as the city would be.
+ *
+ * Everything here is in metres (x east, z south), as the city is built: the meshes' corners are (scene.js), and
+ * the ball's world (in tiles) is scaled from them.
+ */
+import { Builder } from './city/builder.js';
+import { buildingOf, drawPonds, editData, paintPatch, shapeGround } from './city/edits.js';
+import { edgeDistance, inside } from './city/geometry.js';
+import { lay } from './city/ground.js';
+import { cityGroup } from './city/scene.js';
+import { Terrain } from './city/terrain.js';
+import { crownOf, fullTrees, plant } from './city/trees.js';
+
+const GROUNDISH = /^(road|ground|surface):|^water$/;
+
+/**
+ * `city`: downtown as buildCity built it; `group`: its meshes; `world`: its piece of the ball's world; `worlds`;
+ * `metro`: the tiles round it, or null; `SCALE`: metres to a tile.
+ */
+export function createLive({ GFX, scene, city, group, world, metro, painted, SCALE }) {
+  const { bounds } = city;
+  const extra = new Set(); // groups made here (painted patches, ponds, trees, buildings, roads), beside the city's
+
+  /** Each built piece of the city: its ground, its meshes and its piece of the ball's world, and its box. */
+  function pieces() {
+    const out = [{ grid: city.terrain, group, world, box: [bounds.x0, bounds.z0, bounds.x1, bounds.z1], key: 'core' }];
+    if (metro) for (const [key, t] of metro.tiles) {
+      if (t.state !== 'built' || !t.ground) continue;
+      t.grid ??= Object.assign(Object.create(Terrain.prototype), t.ground);
+      out.push({ grid: t.grid, group: t.group, world: t.world, box: t.ground.box, key });
+    }
+    return out;
+  }
+  /** The piece whose ground is drawn at (x, z). */
+  const pieceAt = (x, z, list = pieces()) => list.find((p) => p.key !== 'core' && x >= p.box[0] && x <= p.box[2] && z >= p.box[1] && z <= p.box[3]) ?? list[0];
+  const overlaps = (g, box) => {
+    const x1 = g.x0 + (g.nx - 1) * g.cell, z1 = g.z0 + (g.nz - 1) * g.cell;
+    return box[2] >= g.x0 && box[0] <= x1 && box[3] >= g.z0 && box[1] <= z1;
+  };
+
+  // ———————————————— the landscape
+  /**
+   * Changes the ground by `shape(grid)` (each piece's, where `box` touches it), and everything on it with it.
+   * Returns what to give `restore` to take it back.
+   */
+  function reshape(box, shape) {
+    const list = pieces(), changed = [];
+    for (const p of list) {
+      if (!overlaps(p.grid, box)) continue;
+      const before = Float32Array.from(p.grid.h);
+      shape(p.grid);
+      changed.push({ p, before });
+    }
+    follow(changed, list);
+    return changed.map(({ p, before }) => ({ grid: p.grid, before }));
+  }
+  /** Puts the ground back as it was (`reshape`'s result), and everything on it. */
+  function restore(saved) {
+    const list = pieces(), changed = [];
+    for (const { grid, before } of saved) {
+      const p = list.find((q) => q.grid === grid);
+      const now = Float32Array.from(grid.h);
+      grid.h.set(before);
+      if (p) changed.push({ p, before: now });
+    }
+    follow(changed, list);
+  }
+
+  /** What was on the ground, moved up or down as it was: the meshes, the ball's world, the trees still to be made. */
+  function follow(changed, list) {
+    for (const { p, before } of changed) {
+      const g = p.grid, h = g.h;
+      // Where it changed: the grid's points that moved, and a cell round them.
+      let i0 = Infinity, i1 = -1, j0 = Infinity, j1 = -1;
+      for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) {
+        const k = j * g.nx + i;
+        if (h[k] !== before[k]) { if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }
+      }
+      if (i1 < 0) continue;
+      const box = [g.x0 + (i0 - 1) * g.cell, g.z0 + (j0 - 1) * g.cell, g.x0 + (i1 + 1) * g.cell, g.z0 + (j1 + 1) * g.cell];
+      const delta = (x, z) => g.sample(h, x, z) - g.sample(before, x, z);
+      const normal = (x, z) => {
+        const dx = g.sample(h, x + 1, z) - g.sample(h, x - 1, z), dz = g.sample(h, x, z + 1) - g.sample(h, x, z - 1), l = Math.hypot(dx, 2, dz);
+        return [-dx / l, 2 / l, -dz / l];
+      };
+      lift(p.group, box, delta, normal);
+      // The groups made here that stand in this piece (downtown's, or the tile's).
+      for (const e of extra) if (pieceAt(e.userData.at[0], e.userData.at[1], list) === p) lift(e, box, delta, normal);
+      liftWorld(p.world, box, delta);
+      // The full trees not made yet stand where the ground now is.
+      for (const t of treesOf(p)) if (t.x >= box[0] && t.x <= box[2] && t.z >= box[1] && t.z <= box[3]) t.y += delta(t.x, t.z);
+    }
+  }
+
+  /** Each mesh's corners in `box` raised by `delta(x, z)`; the ground's normals turned to its new slope. */
+  function lift(g, box, delta, normal) {
+    if (!g) return;
+    g.traverse((m) => {
+      const pos = m.geometry?.attributes?.position;
+      if (!m.isMesh || !pos?.array.length) return;
+      const s = m.geometry.boundingSphere;
+      if (s && (s.center.x + s.radius < box[0] || s.center.x - s.radius > box[2] || s.center.z + s.radius < box[1] || s.center.z - s.radius > box[3])) return;
+      const a = pos.array, nor = GROUNDISH.test(m.material?.name ?? '') ? m.geometry.attributes.normal : null;
+      let moved = false;
+      for (let k = 0; k < a.length; k += 3) {
+        const x = a[k], z = a[k + 2];
+        if (x < box[0] || x > box[2] || z < box[1] || z > box[3]) continue;
+        const d = delta(x, z);
+        if (d === 0) continue;
+        a[k + 1] += d;
+        moved = true;
+        if (nor?.array.length) { const n = normal(x, z); nor.array[k] = n[0]; nor.array[k + 1] = n[1]; nor.array[k + 2] = n[2]; }
+      }
+      if (!moved) return;
+      pos.needsUpdate = true;
+      if (nor?.array.length) nor.needsUpdate = true;
+      m.geometry.computeBoundingSphere();
+    });
+  }
+
+  /** The ball's ground (in tiles) raised with it, and the slopes of its triangles worked out again. */
+  function liftWorld(w, box, delta) {
+    if (!w?.triangles) return;
+    const t = w.triangles, n = w.normals, k = 1 / SCALE;
+    const cx = ((box[0] + box[2]) / 2 - bounds.x0) * k, cz = ((box[1] + box[3]) / 2 - bounds.z0) * k;
+    const r = Math.hypot(box[2] - box[0], box[3] - box[1]) / 2 * k + 1;
+    w.near(cx, cz, r, (i) => {
+      const o = i * 9;
+      let moved = false;
+      for (let v = 0; v < 9; v += 3) {
+        const x = t[o + v] * SCALE + bounds.x0, z = t[o + v + 2] * SCALE + bounds.z0;
+        if (x < box[0] || x > box[2] || z < box[1] || z > box[3]) continue;
+        const d = delta(x, z);
+        if (d) { t[o + v + 1] += d * k; moved = true; }
+      }
+      if (moved) normalOf(t, n, i);
+    });
+  }
+  const normalOf = (t, n, i) => {
+    const o = i * 9;
+    const ux = t[o + 3] - t[o], uy = t[o + 4] - t[o + 1], uz = t[o + 5] - t[o + 2];
+    const vx = t[o + 6] - t[o], vy = t[o + 7] - t[o + 1], vz = t[o + 8] - t[o + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+    n[i * 3] = nx / l; n[i * 3 + 1] = ny / l; n[i * 3 + 2] = nz / l;
+  };
+
+  // ———————————————— folding away what is taken away
+  /**
+   * Folds to nothing the triangles of the meshes whose material passes `which` and whose middle passes `gone(x, y,
+   * z)`; and, with `solid`, the ball's world's too. Returns how to bring them back.
+   */
+  function fold(box, which, gone, { solid = false } = {}) {
+    const undo = [];
+    const groups = [...pieces().map((p) => p.group), ...extra];
+    for (const g of groups) g?.traverse((m) => {
+      const pos = m.geometry?.attributes?.position;
+      if (!m.isMesh || !pos?.array.length || !which(m.material?.name ?? '')) return;
+      const s = m.geometry.boundingSphere;
+      if (s && (s.center.x + s.radius < box[0] || s.center.x - s.radius > box[2] || s.center.z + s.radius < box[1] || s.center.z - s.radius > box[3])) return;
+      const a = pos.array, kept = [];
+      // The parts are triangles three corners at a time (Builder.finish), not shared.
+      for (let k = 0; k < a.length; k += 9) {
+        const x = (a[k] + a[k + 3] + a[k + 6]) / 3, y = (a[k + 1] + a[k + 4] + a[k + 7]) / 3, z = (a[k + 2] + a[k + 5] + a[k + 8]) / 3;
+        if (x < box[0] || x > box[2] || z < box[1] || z > box[3] || !gone(x, y, z)) continue;
+        kept.push([k, a.slice(k, k + 9)]);
+        for (let v = 3; v < 9; v += 3) { a[k + v] = a[k]; a[k + v + 1] = a[k + 1]; a[k + v + 2] = a[k + 2]; }
+      }
+      if (!kept.length) return;
+      pos.needsUpdate = true;
+      undo.push(() => { for (const [k, was] of kept) a.set(was, k); pos.needsUpdate = true; });
+    });
+    if (solid) for (const p of pieces()) {
+      const w = p.world;
+      if (!w?.triangles) continue;
+      const t = w.triangles, n = w.normals, k = 1 / SCALE, kept = [];
+      const cx = ((box[0] + box[2]) / 2 - bounds.x0) * k, cz = ((box[1] + box[3]) / 2 - bounds.z0) * k;
+      w.near(cx, cz, Math.hypot(box[2] - box[0], box[3] - box[1]) / 2 * k + 1, (i) => {
+        const o = i * 9;
+        const x = (t[o] + t[o + 3] + t[o + 6]) / 3 * SCALE + bounds.x0, y = (t[o + 1] + t[o + 4] + t[o + 7]) / 3 * SCALE, z = (t[o + 2] + t[o + 5] + t[o + 8]) / 3 * SCALE + bounds.z0;
+        if (!gone(x, y, z)) return;
+        kept.push([o, t.slice(o, o + 9)]);
+        // Sunk far under the ground, out of the ball's way.
+        for (let v = 1; v < 9; v += 3) t[o + v] = -1e4;
+      });
+      if (kept.length) undo.push(() => { for (const [o, was] of kept) { t.set(was, o); normalOf(t, n, o / 9); } });
+    }
+    return () => { for (const u of undo) u(); };
+  }
+
+  /** A group of parts made here, standing at `at` ([x, z]), shown beside the city. */
+  function show(parts, at, lazy = []) {
+    const g = cityGroup(GFX, parts, bounds, painted, lazy);
+    g.userData.at = at;
+    scene.add(g);
+    extra.add(g);
+    return () => { scene.remove(g); extra.delete(g); g.traverse((m) => m.geometry?.dispose()); };
+  }
+
+  // ———————————————— the trees
+  function* treesOf(p) {
+    if (p.key === 'core') { for (const list of city.builder.fullTrees?.values() ?? []) yield* list; return; }
+    const t = metro?.tiles.get(p.key);
+    if (t?.trees) for (const [, list] of t.trees) yield* list;
+  }
+  /** Takes away the trees standing within `r` of (x, z): their meshes, their trunks, and those still to be made. */
+  function cutTrees(x, z, r) {
+    const undo = [];
+    for (const p of pieces()) {
+      const lists = p.key === 'core' ? [...(city.builder.fullTrees?.values() ?? [])] : (metro?.tiles.get(p.key)?.trees ?? []).map(([, l]) => l);
+      for (const list of lists) for (let i = list.length - 1; i >= 0; i--) {
+        const t = list[i];
+        if (Math.hypot(t.x - x, t.z - z) > r) continue;
+        const crown = crownOf(t) * 1.15 + 0.5;
+        undo.push(fold([t.x - crown, t.z - crown, t.x + crown, t.z + crown], (m) => m.startsWith('tree:'), (px, py, pz) => Math.hypot(px - t.x, pz - t.z) < crown && py > t.y - 1));
+        list.splice(i, 1);
+        undo.push(() => list.splice(i, 0, t));
+      }
+    }
+    return () => { for (const u of undo.reverse()) u(); };
+  }
+  /** Plants a tree ([x, z, height, crown, conifer?, r, g, b]) on the ground as it now is. */
+  function plantTree(tree) {
+    const [x, z] = tree, p = pieceAt(x, z), b = new Builder();
+    plant(b, p.grid, [tree]);
+    const placed = [...(b.fullTrees?.values() ?? [])].flat();
+    // Only the full tree: there is no choosing of its levels of detail here.
+    const remove = show(fullTrees(placed), [x, z]);
+    return { placed: placed[0], remove };
+  }
+
+  // ———————————————— the buildings
+  /** The building `id`'s entry (as the designs keep it to make its detail), the list it is in and how to make it. */
+  function entryOf(id) {
+    for (const p of pieces()) {
+      for (const c of [...(p.group?.userData.pending ?? []), ...[...(p.group?.userData.detailed?.values() ?? [])].map((d) => d.c)]) {
+        if (!c.one) continue;
+        const i = c.items.findIndex((e) => e[0].id === id);
+        if (i >= 0) return { entry: c.items[i], items: c.items, make: c.make, p };
+      }
+    }
+    return null;
+  }
+  /** Any of this piece's ways of making a building's detail (for one put up there). */
+  function makerAt(x, z) {
+    const p = pieceAt(x, z);
+    const c = [...(p.group?.userData.pending ?? []), ...[...(p.group?.userData.detailed?.values() ?? [])].map((d) => d.c)].find((q) => q.one);
+    return c?.make ?? city.builder.designs?.make;
+  }
+  /** Folds away a building (by its footprint): its walls, roofs and all, and the ball's walls of it. */
+  function foldBuilding(ring) {
+    const rings = [ring], xs = ring.map((q) => q[0]), zs = ring.map((q) => q[1]);
+    const box = [Math.min(...xs) - 2, Math.min(...zs) - 2, Math.max(...xs) + 2, Math.max(...zs) + 2];
+    const near = (x, z) => inside(rings, x, z) || edgeDistance(rings, x, z) < 0.6;
+    const groundAt = (x, z) => pieceAt(x, z).grid.heightAt(x, z);
+    return [fold(box, (m) => m.startsWith('M_') || m.startsWith('wall:') || m.startsWith('prop:'), (x, y, z) => near(x, z)),
+      fold(box, () => false, (x, y, z) => near(x, z) && y > groundAt(x, z) + 0.6, { solid: true })];
+  }
+  /**
+   * A building edit, now: the building as the map has it taken away (once), and the building as all the edits so far
+   * have it built again on its own (`style`, `move`, `building`), or not (`remove`). Returns how to undo it.
+   */
+  function building(e, edits) {
+    const id = e.kind === 'building' ? e.id : buildingOf(e), undo = [];
+    let found = null;
+    if (e.kind !== 'building') {
+      found = taken.get(id);
+      if (!found) {
+        found = entryOf(id);
+        if (!found) return null;
+        const folds = foldBuilding(found.entry[0].rings[0]);
+        const i = found.items.indexOf(found.entry);
+        found.items.splice(i, 1);
+        taken.set(id, found);
+        const f = found;
+        undo.push(() => { f.items.splice(i, 0, f.entry); taken.delete(id); for (const u of folds) u(); });
+      }
+    }
+    // The version made by an earlier edit this session, let go (and made again if this one is undone).
+    const before = made.get(id);
+    if (before) { before.remove(); made.delete(id); undo.push(() => made.set(id, before.again())); }
+    const mine = (x) => (x.kind === 'building' ? x.id === id : ['remove', 'style', 'move'].includes(x.kind) && buildingOf(x) === id);
+    const upTo = edits.slice(0, edits.indexOf(e) + 1).filter(mine);
+    const base = found ? [{ ...found.entry[0] }] : [];
+    const b = editData({ buildings: base, roads: [], lidar: {} }, upTo).buildings.find((q) => q.id === id);
+    if (b) {
+      const [x, z] = b.rings[0][0];
+      const make = found?.make ?? makerAt(x, z);
+      const entry = found ? [{ ...b, measured: b.fixedHeight ? undefined : found.entry[0].measured }, found.entry[1], found.entry[2], found.entry[3]] : [b, [], [], null];
+      const again = () => ({ remove: show(make([entry]), [x, z]), again });
+      made.set(id, again());
+      undo.push(() => { made.get(id)?.remove(); made.delete(id); });
+    }
+    return () => { for (const u of undo.reverse()) u(); };
+  }
+  const taken = new Map(); // building id -> its entry as the designs had it, taken out
+  const made = new Map(); // building id -> its version made here
+
+  // ———————————————— roads
+  /** Lays a road edit's roads (the street and its pavements) on the ground as it now is. */
+  function road(e) {
+    const roads = editData({ buildings: [], roads: [], lidar: {} }, [e]).roads;
+    const [x, z] = e.line[0], p = pieceAt(x, z), b = new Builder();
+    lay(b, p.grid, roads, {});
+    return show(b.finish(), [x, z]);
+  }
+  /** Takes a road away: its asphalt, paint and pavement within its width. */
+  function unroad(line, width) {
+    const xs = line.map((q) => q[0]), zs = line.map((q) => q[1]), w = width / 2 + 0.3;
+    const box = [Math.min(...xs) - w, Math.min(...zs) - w, Math.max(...xs) + w, Math.max(...zs) + w];
+    const near = (x, z) => {
+      for (let i = 0; i < line.length - 1; i++) {
+        const [ax, az] = line[i], [bx, bz] = line[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+        if (Math.hypot(x - ax - dx * t, z - az - dz * t) < w) return true;
+      }
+      return false;
+    };
+    return fold(box, (m) => m.startsWith('road:'), (x, y, z) => near(x, z));
+  }
+
+  // ———————————————— ponds and paint
+  function pond(e) {
+    const saved = reshape(boxOf(e.ring, 8), (g) => shapeGround(g, [e]));
+    const b = new Builder();
+    drawPonds(b, [e]);
+    const remove = show(b.finish(), e.ring[0]);
+    return () => { remove(); restore(saved); };
+  }
+  function paint(e, order) {
+    const [x, z] = (e.rings?.[0] ?? e.ring)[0], b = new Builder();
+    paintPatch(b, pieceAt(x, z).grid, e, order);
+    return show(b.finish(), [x, z]);
+  }
+  const boxOf = (pts, pad) => {
+    const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
+    return [Math.min(...xs) - pad, Math.min(...zs) - pad, Math.max(...xs) + pad, Math.max(...zs) + pad];
+  };
+
+  /** A brush's dabs, now: the landscape changed under them. */
+  function dabs(e, list) {
+    return reshape(boxOf(list, e.r + 1), (g) => shapeGround(g, [{ ...e, dabs: list }]));
+  }
+
+  /** Moves the tree nearest `from` (within 1.5 m) to `to`: the same tree, on the ground there. */
+  function moveTree(from, to) {
+    let best = null;
+    for (const p of pieces()) for (const t of treesOf(p)) {
+      const d = Math.hypot(t.x - from[0], t.z - from[1]);
+      if (d < 1.5 && (!best || d < best.d)) best = { t, d };
+    }
+    if (!best) return null;
+    const t = best.t, cut = cutTrees(t.x, t.z, 0.01);
+    const moved = { ...t, x: to[0], z: to[1], y: pieceAt(to[0], to[1]).grid.heightAt(to[0], to[1]) - 0.15 };
+    const remove = show(fullTrees([moved]), to);
+    return () => { remove(); cut(); };
+  }
+
+  // ———————————————— the eyedropper and the paint can
+  const raycaster = new GFX.Raycaster(new GFX.Vector3(), new GFX.Vector3(0, -1, 0));
+  const shown = (o) => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; };
+  /**
+   * The surface under a point of the page: what is drawn there first, as the camera sees it. { material, point
+   * ([x, y, z] metres), mesh, face } or null.
+   */
+  function surfaceAt(px, py, camera, rect) {
+    raycaster.setFromCamera(new GFX.Vector2(((px - rect.left) / rect.width) * 2 - 1, -((py - rect.top) / rect.height) * 2 + 1), camera);
+    const roots = [...pieces().map((p) => p.group), ...extra].filter(Boolean);
+    for (const hit of raycaster.intersectObjects(roots, true)) {
+      const m = hit.object, name = m.userData.material;
+      if (!name || !shown(m) || !m.geometry.attributes.position.array.length) continue;
+      const k = hit.faceIndex * 9, a = m.geometry.attributes.position.array;
+      const point = [(a[k] + a[k + 3] + a[k + 6]) / 3, (a[k + 1] + a[k + 4] + a[k + 7]) / 3, (a[k + 2] + a[k + 5] + a[k + 8]) / 3];
+      return { material: name, point, mesh: m, face: hit.faceIndex };
+    }
+    return null;
+  }
+
+  /**
+   * The patch of one surface round a point (as `surfaceAt` gives it), as it is seen from above: the ground about it
+   * mapped in small cells to the surface on top in each (the ground, a lawn, a pavement, a street; not a roof), and
+   * the cells of the one clicked that join it, no further than `reach` metres. As rings (its outline, then its holes),
+   * and how high over the ground it lies.
+   */
+  function region(at, reach) {
+    const { material, point } = at;
+    const cell = Math.max(0.25, reach / 320), n = Math.ceil((2 * reach) / cell);
+    const x0 = point[0] - reach, z0 = point[2] - reach;
+    const top = new Float32Array(n * n).fill(-Infinity), what = new Int32Array(n * n).fill(-1);
+    const names = [], ids = new Map(), idOf = (m) => ids.get(m) ?? (ids.set(m, names.push(m) - 1), names.length - 1);
+    const groundAt = (x, z) => pieceAt(x, z).grid.heightAt(x, z);
+    const roots = [...pieces().map((p) => p.group), ...extra].filter(Boolean);
+    for (const g of roots) g.traverse((m) => {
+      const name = m.userData.material;
+      if (!m.isMesh || !name || name.startsWith('tree:') || !shown(m)) return;
+      const a = m.geometry.attributes.position.array, s2 = m.geometry.boundingSphere;
+      if (!a.length || (s2 && (Math.abs(s2.center.x - point[0]) > reach + s2.radius || Math.abs(s2.center.z - point[2]) > reach + s2.radius))) return;
+      const id = idOf(name);
+      for (let k = 0; k < a.length; k += 9) {
+        const ax = a[k], ay = a[k + 1], az = a[k + 2], bx = a[k + 3], by = a[k + 4], bz = a[k + 5], cx = a[k + 6], cy = a[k + 7], cz = a[k + 8];
+        const lo = Math.min(ax, bx, cx), hi = Math.max(ax, bx, cx), lz = Math.min(az, bz, cz), hz = Math.max(az, bz, cz);
+        if (hi < x0 || lo > x0 + 2 * reach || hz < z0 || lz > z0 + 2 * reach) continue;
+        // Facing up, and on the ground (not a roof or a deck over it, nor a wall).
+        const d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+        if (Math.abs(d) < 1e-9) continue;
+        const ny = Math.abs(d) / Math.hypot((by - ay) * (cz - az) - (bz - az) * (cy - ay), (bz - az) * (cx - ax) - (bx - ax) * (cz - az), d);
+        if (ny < 0.7 || (ay + by + cy) / 3 > groundAt((ax + bx + cx) / 3, (az + bz + cz) / 3) + 1.2) continue;
+        const i0 = Math.max(0, Math.floor((lo - x0) / cell)), i1 = Math.min(n - 1, Math.floor((hi - x0) / cell));
+        const j0 = Math.max(0, Math.floor((lz - z0) / cell)), j1 = Math.min(n - 1, Math.floor((hz - z0) / cell));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const px = x0 + (i + 0.5) * cell, pz = z0 + (j + 0.5) * cell;
+          const u = ((bx - px) * (cz - pz) - (bz - pz) * (cx - px)) / d, v = ((cx - px) * (az - pz) - (cz - pz) * (ax - px)) / d, w = 1 - u - v;
+          if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
+          const y = u * ay + v * by + w * cy, c = j * n + i;
+          if (y > top[c] + 0.002) { top[c] = y; what[c] = id; }
+        }
+      }
+    });
+    const want = ids.get(material);
+    const c0 = Math.floor((point[2] - z0) / cell) * n + Math.floor((point[0] - x0) / cell);
+    if (want === undefined || what[c0] !== want) return null;
+    // Out from the cell clicked, through the cells with the same surface on top.
+    const inR = new Uint8Array(n * n), queue = [c0];
+    inR[c0] = 1;
+    while (queue.length) {
+      const c = queue.pop(), i = c % n, j = (c - i) / n;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a = i + di, b = j + dj;
+        if (a < 0 || b < 0 || a >= n || b >= n) continue;
+        const q = b * n + a;
+        if (!inR[q] && what[q] === want && Math.hypot(a - n / 2, b - n / 2) * cell <= reach) { inR[q] = 1; queue.push(q); }
+      }
+    }
+    // A cell further all round, tucked under what is beside it (it lies just over the surface poured on, under the rest).
+    const grown = Uint8Array.from(inR);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      if (inR[j * n + i]) continue;
+      if ((i > 0 && inR[j * n + i - 1]) || (i < n - 1 && inR[j * n + i + 1]) || (j > 0 && inR[(j - 1) * n + i]) || (j < n - 1 && inR[(j + 1) * n + i])) grown[j * n + i] = 1;
+    }
+    inR.set(grown);
+    // Its outline: the sides of its cells with no cell of it beyond, each going round it the same way, chained.
+    const next = new Map(), P = (i, j) => `${i},${j}`;
+    const side = (a, b) => (next.get(a) ?? next.set(a, []).get(a)).push(b);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      if (!inR[j * n + i]) continue;
+      const out = (a, b) => a < 0 || b < 0 || a >= n || b >= n || !inR[b * n + a];
+      if (out(i, j - 1)) side(P(i, j), P(i + 1, j));
+      if (out(i + 1, j)) side(P(i + 1, j), P(i + 1, j + 1));
+      if (out(i, j + 1)) side(P(i + 1, j + 1), P(i, j + 1));
+      if (out(i - 1, j)) side(P(i, j + 1), P(i, j));
+    }
+    const loops = [];
+    for (const [k0] of next) {
+      while (next.get(k0)?.length) {
+        const loop = [];
+        let k = k0;
+        for (let guard = 0; guard < 4 * n * n; guard++) {
+          const outs = next.get(k);
+          if (!outs?.length) break;
+          const [i, j] = k.split(',').map(Number);
+          loop.push([x0 + i * cell, z0 + j * cell]);
+          k = outs.pop();
+          if (k === k0) break;
+        }
+        // (Its steps, where it runs aslant across the cells, straightened.)
+        if (loop.length >= 3) loops.push(straighten(simplify(loop), cell * 0.75));
+      }
+    }
+    if (!loops.length) return null;
+    const area = (r) => r.reduce((s3, p, i) => s3 + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2;
+    loops.sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)));
+    const lift = top[c0] - groundAt(point[0], point[2]);
+    return { rings: loops.filter((l) => l.length >= 3).map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])), lift: Math.max(0.02, Math.min(0.6, lift + 0.02)) };
+  }
+  /** A loop's points no further than `tol` off the straight line between those kept (Douglas–Peucker, round the loop). */
+  function straighten(loop, tol) {
+    if (loop.length < 8) return loop;
+    // From its two points furthest apart, each half on its own.
+    let far = 0, fi = 0;
+    for (let i = 1; i < loop.length; i++) { const d = Math.hypot(loop[i][0] - loop[0][0], loop[i][1] - loop[0][1]); if (d > far) { far = d; fi = i; } }
+    const half = (pts) => {
+      const keep = new Uint8Array(pts.length);
+      keep[0] = keep[pts.length - 1] = 1;
+      const stack = [[0, pts.length - 1]];
+      while (stack.length) {
+        const [a, b] = stack.pop();
+        const [ax, az] = pts[a], [bx, bz] = pts[b], L = Math.hypot(bx - ax, bz - az) || 1;
+        let worst = -1, wi = -1;
+        for (let i = a + 1; i < b; i++) { const d = Math.abs((pts[i][0] - ax) * (bz - az) - (pts[i][1] - az) * (bx - ax)) / L; if (d > worst) { worst = d; wi = i; } }
+        if (worst > tol) { keep[wi] = 1; stack.push([a, wi], [wi, b]); }
+      }
+      return pts.filter((_, i) => keep[i]);
+    };
+    const one = half(loop.slice(0, fi + 1)), two = half([...loop.slice(fi), loop[0]]);
+    return [...one.slice(0, -1), ...two.slice(0, -1)];
+  }
+  /** A loop without the corners it runs straight through (a draped patch's edges are cut every few metres). */
+  const simplify = (loop) => loop.filter((p, i) => {
+    const a = loop[(i + loop.length - 1) % loop.length], b = loop[(i + 1) % loop.length];
+    return Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) > 1e-3 * Math.hypot(b[0] - a[0], b[1] - a[1]);
+  });
+
+  return { dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
+}

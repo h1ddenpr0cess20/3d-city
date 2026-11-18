@@ -21,6 +21,9 @@ const MODEL = {
   pine: { make: spruce, R: 0.52, H: 1.62, variants: 3 },
 };
 
+/** How far a planted tree's crown spreads, in metres. */
+export const crownOf = (t) => t.sxz * MODEL[t.model].R;
+
 const templates = new Map();
 function template(kind, hi, variant) {
   const key = `${kind}:${hi}:${variant}`;

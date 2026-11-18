@@ -6,6 +6,8 @@ const get = (url) => fetch(url).then((r) => r.json());
 
 onmessage = async ({ data }) => {
   try {
+    // The edits made in dev mode since (src/devmode.js), for the tiles built from now on.
+    if (data.edits) { if (shared) shared.edits = data.edits; return; }
     if (data.init) {
       shared = metroShared(data.init);
       postMessage({ ready: true });

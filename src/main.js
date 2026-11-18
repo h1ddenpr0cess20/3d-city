@@ -19,7 +19,7 @@ import { riverOf } from 'madness-engine/river';
 import { MOODS } from 'madness-engine/moods';
 import { buildCity } from './city/world.js';
 import { fullTrees } from './city/trees.js';
-import { cityGroup, cityWorld, chooseLods, primeLods, signMaterial } from './city/scene.js';
+import { cityGroup, cityWorld, chooseLods, keepGeometry, primeLods, signMaterial } from './city/scene.js';
 import { paintAtlas } from './city/storefronts.js';
 import { createMetro } from './city/stream.js';
 import { SURFACES, paintSurfaces } from './city/surfaces.js';
@@ -29,7 +29,9 @@ import { FORD_GRAVE, ROSA_PARKS, VITESSE } from './city/landmarks.js';
 import { createBeacon } from './waypoint.js';
 import { createHud } from './hud.js';
 import { createFlags } from './flags.js';
+import { rayHit } from './city/pick.js';
 import { createDevMode, loadEdits, takeView } from './devmode.js';
+import { createLive } from './live.js';
 import { nightTick, setNight } from './city/night.js';
 import { createDrive } from './drive.js';
 import { createSpire } from './spire.js';
@@ -53,6 +55,8 @@ const places = await get('places').catch(() => null);
 // The city as fixed by hand in dev mode (devmode.js, public/data/edits.json): ` to open it, under `npm run dev` or with ?dev.
 const DEV = import.meta.env.DEV || params.has('dev');
 const edits = await loadEdits(import.meta.env.BASE_URL);
+// Dev mode edits the meshes as they stand (src/live.js): they keep their corners after they are on the card.
+keepGeometry(DEV);
 
 // The ground's textures paint in workers while the city is built here.
 let paintedCount = 0;
@@ -70,7 +74,8 @@ let parts = city.builder.finish();
 // The builder's own lists are done with once they are typed arrays.
 city.builder.parts.clear();
 
-const { createView, HOME } = defineView({ home: { pitch: 0.82, zoom: 0.9 }, limits: { zoom: [0.3, 40], pitch: [0.18, 1.5] } });
+// (In dev mode the camera comes in closer, for fine work.)
+const { createView, HOME } = defineView({ home: { pitch: 0.82, zoom: 0.9 }, limits: { zoom: [DEV ? 0.04 : 0.3, 40], pitch: [0.18, 1.5] } });
 const host = document.getElementById('game');
 await say('lighting the sky…');
 const stage = await createStage(host, {
@@ -123,7 +128,7 @@ parts = null;
 scene.add(group);
 // The physics: downtown's piece, and the tiles' as they are built round it.
 const world = new Worlds();
-world.add(cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks, true));
+const coreWorld = world.add(cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks, true));
 city.builder.solid = [];
 const t = city.terrain;
 const metro = hasMetro ? await createMetro({
@@ -380,8 +385,12 @@ function settleAtAddress() {
 function toWorld(px, py) {
   const r = stage.renderer.domElement.getBoundingClientRect();
   const ndc = new GFX.Vector3(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1, 0.5).unproject(stage.camera);
-  const o = stage.camera.position, d = ndc.sub(o).normalize();
+  const o = new GFX.Vector3().setFromMatrixPosition(stage.camera.matrixWorld), d = ndc.sub(o).normalize();
   const at = (t) => [(o.x + d.x * t) * SCALE + city.bounds.x0, (o.y + d.y * t) * SCALE, (o.z + d.z * t) * SCALE + city.bounds.z0];
+  // What the ray meets first, as the ball would (the ground, a street, a bridge, a roof); failing that, the ground's
+  // heights (where there is no piece of the ball's world: a tile not built yet).
+  const hit = rayHit(world, [o.x, o.y, o.z], [d.x, d.y, d.z]);
+  if (hit !== null) return at(hit);
   let last = 0;
   for (let t = 0.25; t < 1500; t *= 1.04) {
     const [x, y, z] = at(t);
@@ -407,15 +416,9 @@ const flags = createFlags({
 });
 
 const devmode = DEV ? createDevMode({
-  GFX, stage, scene, bounds: city.bounds, painted, edits, toWorld, groundAt, host, toast: (m) => hud.toast(m),
+  GFX, stage, edits, metro, toWorld, groundAt, host, toast: (m) => hud.toast(m),
+  live: createLive({ GFX, scene, city, group, world: coreWorld, metro, painted, SCALE }),
   toScene: (x, y, z) => [(x - city.bounds.x0) / SCALE, y / SCALE, (z - city.bounds.z0) / SCALE],
-  /** The camera's ray through a point of the page, in metres. */
-  ray(px, py) {
-    const r = stage.renderer.domElement.getBoundingClientRect();
-    const d = new GFX.Vector3(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1, 0.5).unproject(stage.camera).sub(stage.camera.position).normalize();
-    const o = stage.camera.position;
-    return { o: [o.x * SCALE + city.bounds.x0, o.y * SCALE, o.z * SCALE + city.bounds.z0], d: [d.x, d.y, d.z] };
-  },
   view: () => ({ x: ball.x * SCALE + city.bounds.x0, z: ball.z * SCALE + city.bounds.z0, camera: { yaw: stage.view.yaw, pitch: stage.view.pitch, zoom: stage.view.zoom } }),
   *shells() { yield* city.builder.designs?.shells ?? []; if (metro) yield* metro.shells(); },
   *roads() { yield* city.pick.roads; if (metro) yield* metro.roads(); },

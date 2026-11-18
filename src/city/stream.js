@@ -154,6 +154,8 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     *shells() { for (const t of tiles.values()) if (t.shells) yield* t.shells; },
     *roads() { for (const t of tiles.values()) if (t.roads) yield* t.roads; },
     *trees() { for (const t of tiles.values()) if (t.trees) for (const [, list] of t.trees) yield* list; },
+    /** The edits made in dev mode, for the tiles built from now on. */
+    setEdits(list) { shared.edits = list; for (const { w } of pool) w.postMessage({ edits: list }); },
     /** The street lamps of the built tiles: [x, y, z] metres, where each one's light hangs. */
     *lamps() { for (const t of tiles.values()) if (t.lamps) yield* t.lamps; },
     /** The named streets of the built tiles: [{ name, line }]. */

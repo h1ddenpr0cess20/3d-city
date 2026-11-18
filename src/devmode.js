@@ -3,25 +3,25 @@
  *
  * - Landscape: Raise, Lower / dig, Smooth, Flatten (to the height where the stroke starts) and Level (to a height
  *   set; Alt+click samples it), dragged as a brush of the size and strength set.
- * - Paint: click round a patch of ground (Enter or a double click closes it), laid with the surface chosen; shows at once.
- * - Water: click round a pond; it is dug out and filled, its surface a little under the lowest of its edge.
+ * - Paint: a patch of ground laid with the surface chosen. Water: a pond, dug out and filled, its surface a little under
+ *   the lowest of its edge. Building: one put up on the footprint drawn. Each drawn as a Polygon (click round it; Enter
+ *   or a double click closes it), a Rectangle (drag corner to corner, square to the view), a Circle (drag from its
+ *   middle), a Lasso (drag round it) or a Path (click along it, as wide as set; Enter finishes it).
  * - Road: click along it (Enter finishes); the kind chosen, with pavements each side if asked. Delete road: click one.
- * - Building: click round a footprint (Enter); built as the kind and to the height chosen.
  * - Select: click a building to restyle it, change its height, move it (Move, then click where; arrow keys nudge a
  *   metre, [ and ] turn it 15°) or remove it (Delete).
  * - Trees: click to plant one; Cut trees is a brush that takes away every tree under it; Move tree: click a tree, then
  *   where it is to go.
  *
- * What is painted shows at once; the rest is drawn over the game as an outline and is built into the city when it is
- * next built: Rebuild builds it again, here. Undo (Ctrl+Z) takes back the last edit.
+ * Every edit is made to the city as it stands, at once (src/live.js): the ground and all on it, and the ball's ground.
+ * Rebuild builds the city again with them all, here, as it will be built from now on. Undo (Ctrl+Z) takes back the
+ * last edit (one made before the city was last built, at the next Rebuild).
  *
  * The edits are kept in public/data/edits.json under `npm run dev` (vite.config.js), which the city is built with, so
  * they can be committed; otherwise in the browser, with a button to download the file.
  */
-import { Builder } from './city/builder.js';
-import { GLASS_MATERIALS, LANDMARKS, PAINTS, ROADS, ROOF_MATERIALS, STYLES, WALL_MATERIALS, materialName, paintPatch } from './city/edits.js';
-import { inside } from './city/geometry.js';
-import { cityGroup } from './city/scene.js';
+import { GLASS_MATERIALS, LANDMARKS, PAINTS, ROADS, ROOF_MATERIALS, STYLES, WALL_MATERIALS, materialName, offsetLine } from './city/edits.js';
+import { edgeDistance, inside } from './city/geometry.js';
 
 const STORE = 'grand-rapids.edits';
 const VIEW = 'grand-rapids.dev.view';
@@ -58,38 +58,47 @@ const r2 = (v) => +v.toFixed(2);
 const TOOLS = [
   ['raise', 'Raise', 'Land', 'brush'], ['lower', 'Lower / dig', 'Land', 'brush'], ['smooth', 'Smooth', 'Land', 'brush'],
   ['flatten', 'Flatten', 'Land', 'brush'], ['level', 'Level', 'Land', 'brush'],
-  ['paint', 'Paint', 'Ground', 'ring'], ['water', 'Water', 'Ground', 'ring'],
-  ['road', 'Road', 'Build', 'line'], ['building', 'Building', 'Build', 'ring'], ['tree', 'Tree', 'Build', 'click'],
+  ['paint', 'Paint', 'Ground', 'shape'], ['fill', 'Paint can', 'Ground', 'click'], ['dropper', 'Eyedropper', 'Ground', 'click'], ['water', 'Water', 'Ground', 'shape'],
+  ['road', 'Road', 'Build', 'line'], ['building', 'Building', 'Build', 'shape'], ['tree', 'Tree', 'Build', 'click'],
   ['select', 'Select', 'Edit', 'click'], ['unroad', 'Delete road', 'Edit', 'click'], ['cut', 'Cut trees', 'Edit', 'brush'],
   ['treemove', 'Move tree', 'Edit', 'click'],
 ];
+/** How a patch, a pond or a footprint is drawn. */
+const SHAPES = [['polygon', 'Polygon'], ['rect', 'Rectangle'], ['circle', 'Circle'], ['lasso', 'Lasso'], ['path', 'Path']];
+const SHAPE_HINTS = {
+  polygon: 'Click round it; Enter or a double click closes it, a right click takes back a point, Esc starts again.',
+  rect: 'Drag from one corner to the other.', circle: 'Drag from its middle out to its edge.',
+  lasso: 'Drag round it.', path: 'Click along it (as wide as set); Enter finishes it, a right click takes back a point.',
+};
 const HINTS = {
   raise: 'Drag on the ground to raise it.', lower: 'Drag on the ground to lower it, or dig.', smooth: 'Drag to smooth out bumps.',
   flatten: 'Drag: the ground is brought to the height where the stroke started.', level: 'Drag: the ground is brought to the height set. Alt+click samples a height.',
-  paint: 'Click round the patch; Enter or a double click closes it, Esc starts again. Shows at once.',
-  water: 'Click round the pond; Enter closes it. It is dug out and filled.',
-  road: 'Click along the road; Enter finishes it, Esc starts again.',
-  building: 'Click round the footprint; Enter closes it.',
+  road: 'Click along the road; Enter or a double click finishes it, a right click takes back a point, Esc starts again.',
   tree: 'Click to plant a tree.', select: 'Click a building. Arrow keys nudge it, [ ] turn it, Delete removes it.',
+  fill: 'Click a surface: all of it that joins up (as far as the reach) is painted with the surface chosen. Alt+click takes up a surface.',
+  dropper: 'Click any surface to take it up as the one to paint with.',
   unroad: 'Click a road or path to take it away.', cut: 'Drag over the trees to take them away.', treemove: 'Click a tree, then where it is to go.',
 };
 
 /**
- * `edits`: the list the city was built with (changed in place); `ray(px, py)`: the camera's ray through a point of the
- * page, { o, d } metres; `toWorld(px, py)`: the ground's point under it ([x, y, z] metres) or null; `groundAt(x, z)`;
+ * `edits`: the list the city was built with (changed in place); `live`: src/live.js, the edits made to the city as
+ * it stands; `toWorld(px, py)`: what is under a point of the page ([x, y, z] metres) or null; `groundAt(x, z)`;
  * `toScene(x, y, z)`: metres to the scene's units; `view()`: where the camera is now, for Rebuild; `shells()`,
- * `roads()`, `trees()`: the buildings ([cell, ring, top, id]), roads ([key, line, width]) and trees ({ x, z }) built.
+ * `roads()`, `trees()`: the buildings ([cell, ring, top, id]), roads ([key, line, width]) and trees ({ x, z }) built;
+ * `metro`: the tiles round downtown (told of the edits, for those built from now on), or null.
  */
-export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, toWorld, groundAt, toScene, view, shells, roads, trees, host, toast = () => {} }) {
+export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundAt, toScene, view, shells, roads, trees, host, toast = () => {} }) {
   let server = false;
   fetch('./__edits').then((r) => { server = r.ok && /json/.test(r.headers.get('content-type') ?? ''); list(); }).catch(() => {});
   let saving = null;
   const save = () => {
     try { localStorage.setItem(STORE, JSON.stringify(edits)); } catch { /* full, or private */ }
     if (server) { clearTimeout(saving); saving = setTimeout(() => fetch('./__edits', { method: 'POST', body: JSON.stringify(edits) }).catch(() => { server = false; }), 200); }
+    metro?.setEdits(edits);
     list();
   };
-  const fresh = new Set(); // the edits made since the city was built, drawn over it until it is built again
+  // How to take back each edit made since the city was built (it was made to the city as it stands).
+  const undos = new Map();
 
   // ———————————————— the panel
   const css = 'position:fixed;left:12px;bottom:12px;z-index:30;pointer-events:auto;background:rgba(18,20,24,0.93);color:#eee;'
@@ -120,12 +129,14 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
   };
   const labelled = (label, input) => row(el('span', { textContent: label, style: { cssText: 'width:78px' } }), input);
 
-  let tool = null;
+  let tool = null, shape = 'polygon';
   const toolButtons = new Map();
   const groups = [...new Set(TOOLS.map((t) => t[2]))].map((g) => row(el('span', { textContent: g, style: { cssText: 'width:44px;color:#99a' } }),
     ...TOOLS.filter((t) => t[2] === g).map(([id, label]) => { const b = button(label, () => setTool(tool === id ? null : id)); toolButtons.set(id, b); return b; })));
+  const shapeButtons = new Map(SHAPES.map(([id, label]) => [id, button(label, () => setShape(id))]));
 
-  const size = slider('Brush m', 2, 80, 1, 12), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
+  const size = slider('Brush m', 4, 120, 1, 16), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
+  const pathWidth = slider('Path width m', 0.5, 40, 0.5, 3), reach = slider('Reach m', 5, 400, 5, 80);
   const material = select(PAINTS);
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
   const walks = el('input', { type: 'checkbox', checked: true });
@@ -134,14 +145,15 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
   const height = slider('Height m', 3, 150, 0.5, 12);
   const treeH = slider('Tree height', 3, 30, 0.5, 12), conifer = el('input', { type: 'checkbox' });
   const opts = {
+    shape: row(el('span', { textContent: 'Shape', style: { cssText: 'width:44px;color:#99a' } }), ...shapeButtons.values()), pathWidth: pathWidth.el, reach: reach.el,
     size: size.el, strength: strength.el, target: target.el, material: labelled('Surface', material), roadKind: labelled('Kind', roadKind),
     walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, style: labelled('Style', style), wall: labelled('Walls', wall), roof: labelled('Roof', roof), glass: labelled('Glass', glass), height: height.el,
     treeH: treeH.el, conifer: labelled('Conifer', conifer),
   };
   const USES = {
     raise: ['size', 'strength'], lower: ['size', 'strength'], smooth: ['size', 'strength'], flatten: ['size', 'strength'], level: ['size', 'strength', 'target'],
-    paint: ['material'], water: [], road: ['roadKind', 'walks', 'roadWidth'], building: ['style', 'height', 'wall', 'roof', 'glass'], tree: ['treeH', 'conifer'],
-    select: [], unroad: [], cut: ['size'], treemove: [],
+    paint: ['shape', 'pathWidth', 'material'], fill: ['material', 'reach'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'roadWidth'],
+    building: ['shape', 'pathWidth', 'style', 'height', 'wall', 'roof', 'glass'], tree: ['treeH', 'conifer'], select: [], unroad: [], cut: ['size'], treemove: [],
   };
   const hint = el('div', { style: { cssText: 'color:#aab;font-size:12px;margin:4px 0;line-height:1.35' } });
   // The building selected.
@@ -151,7 +163,7 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
   const pickHeight = slider('Height m', 3, 200, 0.5, 12);
   let moving = false;
   picked.append(pickedName, labelled('Style', pickStyle), pickHeight.el, labelled('Walls', pickWall), labelled('Roof', pickRoof), labelled('Glass', pickGlass),
-    row(button('Apply', applyStyle, 'Build it as this kind, to this height'), button('Move', () => { moving = true; toast('Click where it is to go'); }, 'Then click where it is to go'),
+    row(button('Apply', applyStyle, 'Build it as this kind, to this height, in these materials'), button('Move', () => { moving = true; toast('Click where it is to go'); }, 'Then click where it is to go'),
       button('⟲ 15°', () => turn(-Math.PI / 12)), button('⟳ 15°', () => turn(Math.PI / 12)), button('Remove', removePicked, 'Take it away (Delete)')));
   const count = el('div', { style: { cssText: 'color:#aab;font-size:12px;margin-top:6px' } });
   panel.append(
@@ -170,17 +182,28 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
   svg.setAttribute('style', 'position:fixed;inset:0;width:100%;height:100%;z-index:21;pointer-events:none;display:none');
   document.body.append(svg);
 
-  let on = false, points = [], cursor = null, strokePts = null, sel = null, treeFrom = null;
-  const live = new Map(); // paint edit id -> its mesh, painted this session
+  let on = false, points = [], cursor = null, sel = null, treeFrom = null;
+  let stroke = null; // a brush stroke being dragged: { e, dabs, saved }
+  let drag = null; // a rectangle, circle or lasso being dragged: { start, pts }
+  let before = null; // the tool in hand before the eyedropper
   function setTool(id) {
+    if (id === 'dropper' && tool !== 'dropper') before = tool === 'paint' || tool === 'fill' ? tool : 'paint';
     tool = id;
     for (const [t, b] of toolButtons) b.style.background = t === id ? '#4a6fa5' : '#2c3038';
     const use = new Set(USES[id] ?? []);
+    if (shape !== 'path') use.delete('pathWidth');
     for (const [k, e] of Object.entries(opts)) e.style.display = use.has(k) ? '' : 'none';
-    hint.textContent = id ? HINTS[id] : 'Choose a tool. With none, the mouse moves the game as usual.';
-    points = []; treeFrom = null; moving = false;
+    const kind = id && TOOLS.find((t) => t[0] === id)[3];
+    hint.textContent = !id ? 'Choose a tool. With none, the mouse moves the game as usual.' : kind === 'shape'
+      ? `${SHAPE_HINTS[shape]}${id === 'water' ? ' It is dug out and filled.' : ''}` : HINTS[id];
+    points = []; treeFrom = null; moving = false; drag = null;
     if (id !== 'select') pick(null);
     host.style.cursor = id ? 'crosshair' : '';
+  }
+  function setShape(id) {
+    shape = id;
+    for (const [s, b] of shapeButtons) b.style.background = s === id ? '#4a6fa5' : '#2c3038';
+    setTool(tool);
   }
   function toggle(v = !on) {
     on = v;
@@ -191,51 +214,106 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
   function list() {
     const by = {};
     for (const e of edits) by[e.kind] = (by[e.kind] ?? 0) + 1;
-    count.textContent = `${edits.length} edits${edits.length ? ` (${Object.entries(by).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''} · ${server ? 'saved to public/data/edits.json' : 'kept in this browser'}${fresh.size ? ` · ${[...fresh].filter((e) => e.kind !== 'paint').length} to Rebuild` : ''}`;
+    count.textContent = `${edits.length} edits${edits.length ? ` (${Object.entries(by).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''} · ${server ? 'saved to public/data/edits.json' : 'kept in this browser'}`;
   }
   list();
+  setShape('polygon');
   setTool(null);
 
-  const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const push = (e) => { e.id ??= newId(); edits.push(e); fresh.add(e); save(); return e; };
-
-  function showPaint(e) {
-    const b = new Builder();
-    const order = edits.filter((x) => x.kind === 'paint').indexOf(e);
-    paintPatch(b, { heightAt: groundAt }, e, Math.max(0, order));
-    const g = cityGroup(GFX, b.finish(), bounds, painted);
-    scene.add(g);
-    live.set(e.id, g);
+  /** A surface taken up with the eyedropper: chosen to paint with (added to the list, if it is not in it). */
+  function take(name) {
+    if (![...material.options].some((o) => o.value === name)) {
+      let g = material.querySelector('optgroup[label="Taken up"]');
+      if (!g) { g = el('optgroup', { label: 'Taken up' }); material.prepend(g); }
+      g.append(option([name, materialName(name)]));
+    }
+    material.value = name;
+    toast(`Painting with ${materialName(name)}`);
   }
-  const ringOf = () => points.map(([x, , z]) => [r2(x), r2(z)]);
+
+  const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  /** An edit made: kept, and made to the city now (`make` returns how to take it back). */
+  const push = (e, make = null) => {
+    e.id ??= newId();
+    edits.push(e);
+    try {
+      const u = make?.(e);
+      if (u) undos.set(e, u);
+    } catch (err) { console.error('dev mode:', err); toast('Could not show that one until Rebuild'); }
+    save();
+    return e;
+  };
+
+  // ———————————————— the shapes drawn: a ring of [x, z] points
+  /** The way the camera looks across the ground, and its right hand. */
+  const axes = () => {
+    const d = stage.view.direction();
+    let fx = -d[0], fz = -d[2];
+    const l = Math.hypot(fx, fz) || 1;
+    fx /= l; fz /= l;
+    return { fwd: [fx, fz], right: [-fz, fx] };
+  };
+  function rectRing(a, b) {
+    const { fwd, right } = axes(), dx = b[0] - a[0], dz = b[1] - a[1];
+    const u = dx * right[0] + dz * right[1], v = dx * fwd[0] + dz * fwd[1];
+    return [a, [a[0] + right[0] * u, a[1] + right[1] * u], [a[0] + right[0] * u + fwd[0] * v, a[1] + right[1] * u + fwd[1] * v], [a[0] + fwd[0] * v, a[1] + fwd[1] * v]];
+  }
+  function circleRing(c, b) {
+    const r = Math.hypot(b[0] - c[0], b[1] - c[1]), n = Math.max(12, Math.min(64, Math.round(r * 1.5)));
+    return Array.from({ length: n }, (_, k) => [c[0] + Math.cos((k / n) * Math.PI * 2) * r, c[1] + Math.sin((k / n) * Math.PI * 2) * r]);
+  }
+  /** A path's outline: its line, as wide as set. */
+  const pathRing = (line) => (line.length < 2 ? [] : [...offsetLine(line, pathWidth.value / 2), ...offsetLine(line, -pathWidth.value / 2).reverse()]);
+  const xz = (p) => [p[0], p[2]];
+  /** The ring being drawn now (with the pointer where it is). */
+  function ringNow(withCursor = true) {
+    const c = withCursor && cursor ? [xz(cursor)] : [];
+    if (drag) {
+      if (shape === 'lasso') return [...drag.pts, ...c];
+      const end = c[0] ?? drag.start;
+      return shape === 'rect' ? rectRing(drag.start, end) : circleRing(drag.start, end);
+    }
+    const pts = [...points.map(xz), ...c];
+    return shape === 'path' ? pathRing(pts) : pts;
+  }
+
+  /** A shape closed: painted, dug and filled, or built on. */
+  function finishShape(ring) {
+    ring = ring.map(([x, z]) => [r2(x), r2(z)]);
+    if (ring.length < 3 || Math.abs(area(ring)) < 0.5) { toast('Too small: draw it bigger'); return; }
+    if (tool === 'paint') {
+      push({ kind: 'paint', material: material.value, ring }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
+      toast(`Painted: ${material.selectedOptions[0].textContent}`);
+    } else if (tool === 'water') {
+      const level = Math.min(...ring.map(([x, z]) => groundAt(x, z))) - 0.3;
+      push({ kind: 'water', ring, level: r2(level) }, (e) => live.pond(e));
+      toast('Pond dug');
+    } else if (tool === 'building') {
+      push({ kind: 'building', ring, ...kindOf(style.value), height: height.value, ...matsOf(wall, roof, glass) }, (e) => live.building(e, edits));
+      toast(`Building put up: ${style.selectedOptions[0].textContent}`);
+    }
+  }
+  const area = (r) => r.reduce((s, p, i) => s + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2;
   function finish() {
     if (tool === 'road') {
       if (points.length < 2) { toast('A road needs two points or more'); return; }
-      const e = { kind: 'road', class: roadKind.value, line: ringOf(), walks: walks.checked };
+      const e = { kind: 'road', class: roadKind.value, line: points.map(xz).map(([x, z]) => [r2(x), r2(z)]), walks: walks.checked };
       if (roadWidth.value > 0) e.width = roadWidth.value;
-      push(e);
-      toast(`Road laid: ${roadKind.selectedOptions[0].textContent}. Rebuild to see it.`);
-    } else if (['paint', 'water', 'building'].includes(tool)) {
-      if (points.length < 3) { toast('It needs three points or more'); return; }
-      const ring = ringOf();
-      if (tool === 'paint') { const e = push({ kind: 'paint', material: material.value, ring }); showPaint(e); toast(`Painted: ${material.selectedOptions[0].textContent}`); }
-      else if (tool === 'water') {
-        const level = Math.min(...ring.map(([x, z]) => groundAt(x, z))) - 0.3;
-        push({ kind: 'water', ring, level: r2(level) });
-        toast('Pond dug. Rebuild to see it.');
-      } else { push({ kind: 'building', ring, ...kindOf(style.value), height: height.value, ...matsOf(wall, roof, glass) }); toast(`Building put up: ${style.selectedOptions[0].textContent}. Rebuild to see it.`); }
-    }
+      push(e, (x) => live.road(x));
+      toast(`Road laid: ${roadKind.selectedOptions[0].textContent}`);
+    } else if (TOOLS.find((t) => t[0] === tool)?.[3] === 'shape') finishShape(ringNow(false));
     points = [];
   }
   function undo() {
     if (points.length) { points.pop(); return; }
+    pick(null);
     const e = edits.pop();
     if (!e) return;
-    fresh.delete(e);
-    const g = live.get(e.id);
-    if (g) { scene.remove(g); g.traverse((m) => m.geometry?.dispose()); live.delete(e.id); }
+    const u = undos.get(e);
+    undos.delete(e);
+    if (u) u();
     save();
-    toast(`Undone: ${e.kind}${g ? '' : ' (Rebuild to see it)'}`);
+    toast(`Undone: ${e.kind}${u ? '' : ' (made before the last Rebuild: Rebuild to see it go)'}`);
   }
   function rebuild() {
     save();
@@ -249,31 +327,17 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
   }
 
   // ———————————————— picking what is under the pointer
-  let index = null, indexed = -1;
-  const C = 32, key = (i, j) => `${i},${j}`;
-  function shellIndex() {
-    const all = [...shells()];
-    if (index && all.length === indexed) return index;
-    index = new Map(); indexed = all.length;
-    for (const s of all) {
-      const ring = s[1], xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
-      for (let i = Math.floor(Math.min(...xs) / C); i <= Math.floor(Math.max(...xs) / C); i++) {
-        for (let j = Math.floor(Math.min(...zs) / C); j <= Math.floor(Math.max(...zs) / C); j++) (index.get(key(i, j)) ?? index.set(key(i, j), []).get(key(i, j))).push(s);
-      }
+  /** The building at the point the pointer is on (its roof, a wall, or the ground in it): { id, ring, top }, or null. */
+  function pickBuilding(p) {
+    if (!p) return null;
+    let best = null;
+    for (const s of shells()) {
+      const ring = s[1];
+      if (Math.abs(ring[0][0] - p[0]) > 400 || Math.abs(ring[0][1] - p[2]) > 400) continue;
+      const d = inside([ring], p[0], p[2]) ? 0 : edgeDistance([ring], p[0], p[2]);
+      if (d < 1 && p[1] < s[2] && (!best || d < best.d)) best = { id: s[3], ring, top: s[2] - 3, d };
     }
-    return index;
-  }
-  /** The building the ray through (px, py) hits first: { id, ring, top }, or null. */
-  function pickBuilding(px, py) {
-    const { o, d } = ray(px, py), idx = shellIndex();
-    for (let t = 0.5; t < 2500; t += Math.max(0.4, t * 0.004)) {
-      const x = o[0] + d[0] * t, y = o[1] + d[1] * t, z = o[2] + d[2] * t;
-      for (const s of idx.get(key(Math.floor(x / C), Math.floor(z / C))) ?? []) {
-        if (y < s[2] - 3 && inside([s[1]], x, z)) return { id: s[3], ring: s[1], top: s[2] - 3 };
-      }
-      if (y < groundAt(x, z) - 0.5) return null;
-    }
-    return null;
+    return best;
   }
   function pickRoad(x, z) {
     let best = null;
@@ -282,7 +346,7 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
         const [ax, az] = line[i], [bx, bz] = line[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
         const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
         const dd = Math.hypot(x - ax - dx * t, z - az - dz * t) - w / 2;
-        if (dd < 1.5 && (!best || dd < best.d)) best = { key: k, line, d: dd };
+        if (dd < 1.5 && (!best || dd < best.d)) best = { key: k, line, w, d: dd };
       }
     }
     return best;
@@ -290,8 +354,6 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
   function pickTree(x, z) {
     let best = null;
     for (const t of trees()) { const d = Math.hypot(t.x - x, t.z - z); if (d < 4 && (!best || d < best.d)) best = { x: t.x, z: t.z, d }; }
-    // (Or one planted since the city was built.)
-    for (const e of fresh) if (e.kind === 'tree') { const d = Math.hypot(e.x - x, e.z - z); if (d < 4 && (!best || d < best.d)) best = { x: e.x, z: e.z, d }; }
     return best;
   }
 
@@ -309,62 +371,122 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
   function applyStyle() {
     if (!sel) return;
     // (Its height only if it was changed: one fixed by hand loses the lidar's levels, a tower on its podium.)
-    const e = { kind: 'style', id: sel.id, ...(pickHeight.value !== sel.h0 ? { height: pickHeight.value } : {}), ...kindOf(pickStyle.value), ...matsOf(pickWall, pickRoof, pickGlass) };
+    const e = { kind: 'style', of: sel.id, ...(pickHeight.value !== sel.h0 ? { height: pickHeight.value } : {}), ...kindOf(pickStyle.value), ...matsOf(pickWall, pickRoof, pickGlass) };
     if (Object.keys(e).length <= 2) { toast('Nothing changed'); return; }
-    push(e);
-    toast('Restyled. Rebuild to see it.');
+    push(e, (x) => live.building(x, edits));
+    if (e.height) sel.h0 = e.height;
+    toast('Restyled');
   }
   function removePicked() {
     if (!sel) return;
-    push({ kind: 'remove', id: sel.id, ring: sel.ring });
-    toast('Building removed. Rebuild to see it.');
+    push({ kind: 'remove', of: sel.id, ring: sel.ring }, (e) => live.building(e, edits));
+    toast('Building removed');
     pick(null);
   }
   /** Moves the selected building, folded into the last edit if that moved it too. */
   function shift(dx, dz, dturn = 0) {
     if (!sel) return;
     const last = edits.at(-1);
-    if (last?.kind === 'move' && last.id === sel.id && fresh.has(last)) {
+    if (last?.kind === 'move' && last.of === sel.id && undos.has(last)) {
+      undos.get(last)();
       last.dx = r2(last.dx + dx); last.dz = r2(last.dz + dz); last.turn = +(last.turn + dturn).toFixed(4);
+      undos.set(last, live.building(last, edits));
       save();
-    } else push({ kind: 'move', id: sel.id, dx: r2(dx), dz: r2(dz), turn: dturn, ring: sel.ring });
+    } else {
+      push({ kind: 'move', of: sel.id, dx: r2(dx), dz: r2(dz), turn: dturn, ring: sel.ring }, (e) => live.building(e, edits));
+    }
+    // The selection follows it.
+    const m = edits.at(-1), [cx, cz] = mid(sel.ring0 ??= sel.ring), c = Math.cos(m.turn), s = Math.sin(m.turn);
+    sel.ring = sel.ring0.map(([x, z]) => [cx + (x - cx) * c - (z - cz) * s + m.dx, cz + (x - cx) * s + (z - cz) * c + m.dz]);
   }
   const turn = (a) => shift(0, 0, a);
+
+  // ———————————————— the landscape brush, as it is dragged
+  const dabsAlong = (from, to, gap) => {
+    const out = [], L = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    for (let t = gap; t <= L; t += gap) out.push([r2(from[0] + (to[0] - from[0]) * (t / L)), r2(from[1] + (to[1] - from[1]) * (t / L))]);
+    return out;
+  };
+  /** Some more of the stroke: the ground changed under the new dabs at once (the trees cut, with Cut trees). */
+  function more(list) {
+    if (!list.length) return;
+    stroke.dabs.push(...list);
+    if (tool === 'cut') { for (const [x, z] of list) stroke.undo.push(live.cutTrees(x, z, size.value)); return; }
+    for (const s of live.dabs(stroke.e, list)) if (!stroke.saved.some((t) => t.grid === s.grid)) stroke.saved.push(s);
+  }
 
   // ———————————————— the mouse: a tool's, while one is in hand, and the game's otherwise
   const onCanvas = (ev) => on && tool && ev.button === 0 && host.contains(ev.target) && !panel.contains(ev.target);
   let lastClick = 0;
+  // A right click while drawing takes back the last point (and is not the browser's menu).
+  const drawing = (ev) => on && tool && host.contains(ev.target) && (points.length || drag);
+  addEventListener('contextmenu', (ev) => { if (drawing(ev) || (on && tool && host.contains(ev.target))) ev.preventDefault(); }, true);
   addEventListener('pointerdown', (ev) => {
+    if (ev.button === 2 && drawing(ev)) {
+      ev.stopImmediatePropagation(); ev.preventDefault();
+      if (drag) drag = null; else points.pop();
+      return;
+    }
     if (!onCanvas(ev)) return;
     ev.stopImmediatePropagation(); ev.preventDefault();
     const kind = TOOLS.find((t) => t[0] === tool)[3];
+    const p = toWorld(ev.clientX, ev.clientY);
+    cursor = p;
     if (tool === 'select') {
       if (moving && sel) {
-        const p = toWorld(ev.clientX, ev.clientY);
-        if (p) { const [cx, cz] = mid(sel.ring); shift(p[0] - cx, p[2] - cz); toast('Moved. Rebuild to see it.'); }
+        if (p) { const [cx, cz] = mid(sel.ring); shift(p[0] - cx, p[2] - cz); toast('Moved'); }
         moving = false;
         return;
       }
-      pick(pickBuilding(ev.clientX, ev.clientY));
+      const b = pickBuilding(p);
+      pick(b);
+      if (!b) toast('No building there');
       return;
     }
-    const p = toWorld(ev.clientX, ev.clientY);
+    // The eyedropper (or Alt+click with Paint or the paint can): the surface under the pointer, to paint with.
+    if (tool === 'dropper' || (ev.altKey && (tool === 'paint' || tool === 'fill'))) {
+      const at = live.surfaceAt(ev.clientX, ev.clientY, stage.camera, host.getBoundingClientRect());
+      if (!at) { toast('Nothing there'); return; }
+      take(at.material);
+      if (tool === 'dropper') setTool(before ?? 'paint');
+      return;
+    }
+    if (tool === 'fill') {
+      const at = live.surfaceAt(ev.clientX, ev.clientY, stage.camera, host.getBoundingClientRect());
+      if (!at) { toast('Nothing there'); return; }
+      const r = live.region(at, reach.value);
+      if (!r) { toast('Could not find its edge'); return; }
+      push({ kind: 'paint', material: material.value, rings: r.rings, lift: +r.lift.toFixed(3) }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
+      toast(`Filled ${materialName(at.material)} with ${material.selectedOptions[0].textContent}`);
+      return;
+    }
     if (!p) return;
     if (tool === 'level' && ev.altKey) { target.set(r2(p[1])); toast(`Level to ${r2(p[1])} m`); return; }
-    if (kind === 'brush') { strokePts = [[r2(p[0]), r2(p[2])]]; strokeStart = p[1]; return; }
-    if (kind === 'ring' || kind === 'line') {
+    if (kind === 'brush') {
+      const e = { kind: 'terrain', op: tool, r: size.value, strength: tool === 'raise' || tool === 'lower' ? strength.value : Math.min(1, strength.value) };
+      if (tool === 'flatten') e.target = r2(groundAt(p[0], p[2]));
+      if (tool === 'level') e.target = target.value;
+      stroke = { e, dabs: [], saved: [], undo: [] };
+      more([[r2(p[0]), r2(p[2])]]);
+      return;
+    }
+    if (kind === 'shape' && ['rect', 'circle', 'lasso'].includes(shape)) { drag = { start: xz(p), pts: [xz(p)] }; return; }
+    if (kind === 'shape' || kind === 'line') {
       const now = performance.now();
-      if (now - lastClick < 300 && points.length >= (kind === 'line' ? 2 : 3)) { finish(); lastClick = 0; return; }
+      if (now - lastClick < 300 && points.length >= (kind === 'line' || shape === 'path' ? 2 : 3)) { finish(); lastClick = 0; return; }
       lastClick = now;
       points.push(p);
       return;
     }
-    if (tool === 'tree') { push({ kind: 'tree', x: r2(p[0]), z: r2(p[2]), h: treeH.value, r: r2(treeH.value * 0.32), conifer: conifer.checked }); toast('Tree planted. Rebuild to see it.'); }
-    else if (tool === 'unroad') {
+    if (tool === 'tree') {
+      push({ kind: 'tree', x: r2(p[0]), z: r2(p[2]), h: treeH.value, r: r2(treeH.value * 0.32), conifer: conifer.checked },
+        (e) => live.plantTree([e.x, e.z, e.h, e.r, e.conifer ? 1 : 0, 92, 120, 70]).remove);
+      toast('Tree planted');
+    } else if (tool === 'unroad') {
       const r = pickRoad(p[0], p[2]);
       if (!r) { toast('No road there'); return; }
-      push({ kind: 'unroad', key: r.key, line: r.line });
-      toast('Road taken away. Rebuild to see it.');
+      push({ kind: 'unroad', key: r.key, line: r.line }, () => live.unroad(r.line, r.w));
+      toast('Road taken away');
     } else if (tool === 'treemove') {
       if (!treeFrom) {
         const t = pickTree(p[0], p[2]);
@@ -372,33 +494,46 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
         treeFrom = [r2(t.x), r2(t.z)];
         toast('Now click where it is to go');
       } else {
-        push({ kind: 'treemove', from: treeFrom, to: [r2(p[0]), r2(p[2])] });
+        push({ kind: 'treemove', from: treeFrom, to: [r2(p[0]), r2(p[2])] }, (e) => live.moveTree(e.from, e.to));
         treeFrom = null;
-        toast('Tree moved. Rebuild to see it.');
+        toast('Tree moved');
       }
     }
   }, true);
-  let strokeStart = 0;
   addEventListener('pointermove', (ev) => {
     if (!on) return;
     if (host.contains(ev.target)) cursor = tool ? toWorld(ev.clientX, ev.clientY) : null;
-    if (strokePts && cursor) {
-      const last = strokePts.at(-1);
-      if (Math.hypot(cursor[0] - last[0], cursor[2] - last[1]) > Math.max(1, size.value / 4)) strokePts.push([r2(cursor[0]), r2(cursor[2])]);
-      ev.stopImmediatePropagation();
+    if (!stroke && !drag) return;
+    ev.stopImmediatePropagation();
+    if (!cursor) return;
+    if (stroke) {
+      const last = stroke.dabs.at(-1), gap = Math.max(1, stroke.e.r ?? size.value) / 3;
+      more(dabsAlong(last, xz(cursor), gap));
+    } else if (shape === 'lasso') {
+      const last = drag.pts.at(-1);
+      if (Math.hypot(cursor[0] - last[0], cursor[2] - last[1]) > 0.75) drag.pts.push(xz(cursor));
     }
   }, true);
   addEventListener('pointerup', (ev) => {
-    if (!strokePts) return;
-    ev.stopImmediatePropagation();
-    const pts = strokePts;
-    strokePts = null;
-    if (tool === 'cut') { for (const [x, z] of pts) push({ kind: 'cut', x, z, r: size.value }); toast('Trees cut. Rebuild to see it.'); return; }
-    const e = { kind: 'terrain', op: tool, r: size.value, strength: tool === 'raise' || tool === 'lower' ? strength.value : Math.min(1, strength.value), pts };
-    if (tool === 'flatten') e.target = r2(strokeStart);
-    if (tool === 'level') e.target = target.value;
-    push(e);
-    toast(`${tool[0].toUpperCase()}${tool.slice(1)}: Rebuild to see it.`);
+    if (stroke) {
+      ev.stopImmediatePropagation();
+      const s = stroke;
+      stroke = null;
+      if (tool === 'cut') {
+        // One edit a dab (they are circles), taken back together.
+        const all = s.dabs.map(([x, z]) => ({ kind: 'cut', x, z, r: size.value }));
+        all.forEach((e, i) => push(e, i === all.length - 1 ? () => () => { for (const u of s.undo.reverse()) u(); } : null));
+        return;
+      }
+      push({ ...s.e, dabs: s.dabs }, () => () => live.restore(s.saved));
+      return;
+    }
+    if (drag) {
+      ev.stopImmediatePropagation();
+      const ring = ringNow(true);
+      drag = null;
+      finishShape(ring);
+    }
   }, true);
   addEventListener('dblclick', (ev) => { if (onCanvas(ev)) ev.stopImmediatePropagation(); }, true);
   addEventListener('keydown', (ev) => {
@@ -408,13 +543,11 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
     if (!on) return;
     const stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
     if (ev.code === 'Enter' && points.length) { finish(); stop(); }
-    else if (ev.code === 'Escape') { if (points.length || treeFrom || moving) { points = []; treeFrom = null; moving = false; } else if (sel) pick(null); else setTool(null); stop(); }
+    else if (ev.code === 'Escape') { if (points.length || treeFrom || moving || drag) { points = []; treeFrom = null; moving = false; drag = null; } else if (sel) pick(null); else setTool(null); stop(); }
     else if (ev.code === 'KeyZ' && (ev.ctrlKey || ev.metaKey)) { undo(); stop(); }
     else if (sel && tool === 'select') {
-      const yaw = stage.view.yaw ?? 0;
-      // A metre a press, the way the camera looks.
-      const fwd = [-Math.sin(yaw), -Math.cos(yaw)], right = [Math.cos(yaw), -Math.sin(yaw)];
-      const step = ev.shiftKey ? 5 : 1;
+      // A metre a press (five with Shift), the way the camera looks.
+      const { fwd, right } = axes(), step = ev.shiftKey ? 5 : 1;
       if (ev.code === 'Delete' || ev.code === 'Backspace') { removePicked(); stop(); }
       else if (ev.code === 'BracketLeft') { turn(-Math.PI / 12); stop(); }
       else if (ev.code === 'BracketRight') { turn(Math.PI / 12); stop(); }
@@ -425,7 +558,7 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
     }
   }, true);
 
-  // ———————————————— what is drawn over the game: what is being drawn, the brush, and the edits not yet built
+  // ———————————————— what is drawn over the game: what is being drawn, the brush, the building selected
   const v = new GFX.Vector3();
   const screen = ([x, y, z]) => {
     const [sx, sy, sz] = toScene(x, y, z);
@@ -434,46 +567,34 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
     const r = stage.renderer.domElement.getBoundingClientRect();
     return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
   };
-  const flat = (pts, lift = 0.3) => pts.map(([x, z]) => screen([x, groundAt(x, z) + lift, z])).filter(Boolean);
+  // On the ground, or at the height the pointer is at (a roof, a deck) where that is higher.
+  const flat = (pts, lift = 0.3, y = null) => pts.map(([x, z]) => screen([x, Math.max(groundAt(x, z), y ?? -Infinity) + lift, z])).filter(Boolean);
   const poly = (pts, stroke, fill = 'none', closed = true, w = 2, dash = '') => (pts.length > 1
     ? `<${closed ? 'polygon' : 'polyline'} points="${pts.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>` : '');
   const circle = (x, z, r, stroke, fill = 'none') => {
     const ring = [];
-    for (let k = 0; k < 32; k++) { const a = (k / 32) * Math.PI * 2; ring.push([x + Math.cos(a) * r, z + Math.sin(a) * r]); }
+    for (let k = 0; k < 40; k++) { const a = (k / 40) * Math.PI * 2; ring.push([x + Math.cos(a) * r, z + Math.sin(a) * r]); }
     return poly(flat(ring), stroke, fill);
   };
-  const dot = (x, z, color, r = 5) => { const s = screen([x, groundAt(x, z) + 0.3, z]); return s ? `<circle cx="${s[0]}" cy="${s[1]}" r="${r}" fill="${color}"/>` : ''; };
-  const moved = (ring, e) => {
-    const [cx, cz] = mid(ring), c = Math.cos(e.turn ?? 0), s = Math.sin(e.turn ?? 0);
-    return ring.map(([x, z]) => [cx + (x - cx) * c - (z - cz) * s + e.dx, cz + (x - cx) * s + (z - cz) * c + e.dz]);
-  };
-  const COLORS = { raise: '#7fd67f', lower: '#e0a060', smooth: '#a0c8ff', flatten: '#e0e070', level: '#e0e070' };
+  const dot = ([x, y, z], color, r = 5) => { const s = screen([x, y + 0.3, z]); return s ? `<circle cx="${s[0]}" cy="${s[1]}" r="${r}" fill="${color}" stroke="#000" stroke-width="1"/>` : ''; };
   function update() {
     if (!on) return;
     let html = '';
-    // The edits not yet built.
-    for (const e of fresh) {
-      if (e.kind === 'terrain') html += poly(flat(e.pts), COLORS[e.op] ?? '#fff', 'none', false, 3, '6 4');
-      else if (e.kind === 'water') html += poly(flat(e.ring), '#4aa3ff', 'rgba(60,140,255,0.35)');
-      else if (e.kind === 'road') html += poly(flat(e.line), '#ddd', 'none', false, 4);
-      else if (e.kind === 'unroad') html += poly(flat(e.line), '#ff5050', 'none', false, 4, '8 5');
-      else if (e.kind === 'building') html += poly(flat(e.ring), '#ffd23f', 'rgba(255,210,63,0.2)');
-      else if (e.kind === 'remove') html += poly(flat(e.ring), '#ff5050', 'rgba(255,80,80,0.25)');
-      else if (e.kind === 'move') html += poly(flat(moved(e.ring, e)), '#ffd23f', 'rgba(255,210,63,0.2)', true, 2, '6 4') + poly(flat(e.ring), '#ff5050', 'none', true, 1, '4 4');
-      else if (e.kind === 'tree') html += dot(e.x, e.z, '#3fbf3f', 6);
-      else if (e.kind === 'cut') html += circle(e.x, e.z, e.r, 'rgba(255,80,80,0.6)');
-      else if (e.kind === 'treemove') html += dot(...e.from, '#ff5050') + dot(...e.to, '#3fbf3f', 6) + poly(flat([e.from, e.to]), '#3fbf3f', 'none', false, 2, '4 3');
-    }
-    // What is being drawn.
     const kind = tool && TOOLS.find((t) => t[0] === tool)[3];
-    if (points.length) {
-      const pts = [...points, ...(cursor ? [cursor] : [])].map(([x, , z]) => [x, z]);
-      html += kind === 'line' ? poly(flat(pts), '#ffd23f', 'none', false, 3) : poly(flat(pts), '#ffd23f', 'rgba(255,210,63,0.25)');
-      html += points.map(([x, , z]) => dot(x, z, '#ffd23f', 4)).join('');
+    // What is being drawn.
+    if (points.length || drag) {
+      const y = points.length ? Math.max(...points.map((p) => p[1])) : null;
+      if (kind === 'line') html += poly(flat([...points, ...(cursor ? [cursor] : [])].map(xz), 0.3, y), '#ffd23f', 'none', false, 3);
+      else {
+        if (shape === 'path') html += poly(flat([...points, ...(cursor ? [cursor] : [])].map(xz), 0.3, y), '#ffd23f', 'none', false, 1, '4 3');
+        html += poly(flat(ringNow(true), 0.3, y), '#ffd23f', 'rgba(255,210,63,0.25)');
+      }
+      html += points.map((p) => dot(p, '#ffd23f', 4)).join('');
     }
-    if (strokePts) html += poly(flat(strokePts), '#fff', 'none', false, 3);
     if (kind === 'brush' && cursor) html += circle(cursor[0], cursor[2], size.value, tool === 'cut' ? '#ff5050' : '#78b4ff', 'rgba(120,180,255,0.12)');
-    if (treeFrom) html += dot(...treeFrom, '#ffd23f', 7);
+    // Where the pointer is: a dot exactly there (what a click would take).
+    if (cursor && kind && kind !== 'brush') html += dot(cursor, '#fff', 3);
+    if (treeFrom) html += dot([treeFrom[0], groundAt(...treeFrom), treeFrom[1]], '#ffd23f', 7);
     // The building selected: its footprint and its top.
     if (sel) {
       const g = Math.min(...sel.ring.map(([x, z]) => groundAt(x, z)));

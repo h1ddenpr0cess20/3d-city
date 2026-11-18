@@ -23,17 +23,39 @@ See `docs/next.md` for what is planned and how to pick it up.
 
 ## Dev mode: editing the city by hand
 
-Under `npm run dev` (or with `?dev`), **`** (the backtick key) opens dev mode, a city builder's tools over the game. With a tool chosen, the mouse uses it; the keys still move the ball and the view. Esc puts the tool down.
+Under `npm run dev` (or with `?dev`, which opens it straight away), the **🛠 Dev** button, **`** (the backtick key) or F9 opens dev mode: a city builder's tools over the game. With a tool chosen, the mouse uses it; the keys still move the ball and the view, and the camera comes in closer than usual for fine work. Esc puts the tool down.
 
-- **Land**: Raise, Lower / dig, Smooth, Flatten (to the height where the stroke starts) and Level (to a height set; Alt+click samples one). Drag them as a brush, with its size and strength set.
-- **Ground**: Paint: click round a patch and press Enter (or double-click) to lay it in any surface the city is drawn in. That covers the ground's own surfaces, the roofs' and facades', and every building material in every color the designs use. Water: click round a pond; it is dug out and filled.
-- **Build**: Road: click along it, then press Enter. It can be any kind of road, from a freeway to a footpath, optionally with sidewalks each side. Building: click round a footprint and press Enter; it is built as any kind of building, or as any downtown landmark looks, to any height, and with walls, roof and glass in any material. Tree: click to plant one.
-- **Edit**: Select: click a building to restyle it in the same ways, change its height, or move it. To move it, use Move and then click where it goes; arrow keys nudge it 1 m (5 m with Shift) and [ ] turn it 15°. Delete removes it. Delete road: click a road or path. Cut trees: a brush. Move tree: click one, then where it goes.
+Every edit shows at once, made to the city as it stands:
+- The ground, and everything standing on it, rises and falls under the brush.
+- The ball rolls on the new ground.
+- Buildings, trees, roads and paint appear or go as you make them.
 
-Undo is Ctrl+Z. Painting shows at once. Everything else is outlined over the game and built into the city at the next **Rebuild**, which builds the city again with your camera where it was. The edits are saved as you make them to `public/data/edits.json` (`src/city/edits.js` says what each one is), so they can be committed. Without the dev server they are kept in the browser instead, with a button to download the file.
+**Rebuild** builds the whole city again with the edits, with your camera where it was, as it will be built from then on. Rebuild is only needed to tidy up: where a stroke has bent the ground under a street or a building, the street can show grass poking through it and the building can lean until then.
 
-`npm run audit` rolls a ball along every street and path (downtown and a spread of the greater city's tiles, or `node scripts/audit.mjs all`) and lists where it sticks or falls, and what is in its way.
-`?texture=2048` paints the ground at full resolution (default 1536; 1024 loads fastest); `?mood=noir` shoots it in any of the engine's moods; `?sky=dawn|dusk|storm|night` changes the time of day.
+- **Land**: Raise, Lower / dig, Smooth, Flatten (to the height where the stroke starts) and Level (to a height set; Alt+click samples one). Drag them as a brush, with its size and strength set. The ground is a grid of points 8 m apart, so a brush narrower than that barely changes it.
+- **Ground**:
+  - **Paint**: lays any surface the city is drawn in. That covers the ground's own surfaces, the roofs' and facades', and every building material in every color the designs use.
+  - **Paint can**: click a surface to fill all of it that joins up, as far as the reach set, with the surface chosen. It fills only what you can see of that surface: the grass between a street and a sidewalk, not the ground under them.
+  - **Eyedropper**: click any surface to paint with it. Alt+click does the same from Paint or the paint can.
+  - **Water**: a pond, dug out and filled.
+- **Shapes** for Paint, Water and Building:
+  - Polygon: click round it, then press Enter or double-click.
+  - Rectangle: drag corner to corner, square to the view.
+  - Circle: drag from its middle.
+  - Lasso: drag round it.
+  - Path: click along it, as wide as set.
+  - While clicking points, a right click takes back the last one.
+- **Build**:
+  - Road: any kind of road, from a freeway to a footpath, optionally with sidewalks each side.
+  - Building: built as any kind of building, or as any downtown landmark looks, to any height, and with walls, roof and glass in any material.
+  - Tree: click to plant one.
+- **Edit**:
+  - Select: click a building to restyle it in the same ways, change its height, or move it. To move it, use Move and then click where it goes. Arrow keys nudge it 1 m (5 m with Shift), [ ] turn it 15°, and Delete removes it.
+  - Delete road: click a road or path.
+  - Cut trees: a brush.
+  - Move tree: click one, then where it goes.
+
+Undo is Ctrl+Z. The edits are saved as you make them to `public/data/edits.json` (`src/city/edits.js` says what each one is), so they can be committed. Without the dev server they are kept in the browser instead, with a button to download the file. `src/live.js` makes them to the city as it stands.
 
 ## Where it comes from
 

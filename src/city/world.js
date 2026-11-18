@@ -1,4 +1,4 @@
-import { Builder } from './builder.js';
+import { Builder, CELL } from './builder.js';
 import { footOf } from './buildings.js';
 import { Designs } from './rt/buildings.js';
 import { devosHall, devosPlace, vitesse as designVitesse } from './rt/landmarks.js';
@@ -463,11 +463,19 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   builder.designs = { cells: designs.lazy, make: (entries) => designs.detail(entries), range: 'detail', one: true, shells: designs.shells };
   const placesAt = placeIndex(data.places ?? []);
   const boarded = new Set(boards.map((s) => s.b));
+  // The buildings built their own way (not by the designs) have an outline among the designs' too, so dev mode can
+  // pick them (and the camera knows when it is inside one).
+  const ownWay = (b) => {
+    const r = b.rings?.[0];
+    if (!r?.length) return;
+    const [cx, cz] = [r.reduce((t, p) => t + p[0], 0) / r.length, r.reduce((t, p) => t + p[1], 0) / r.length];
+    designs.shells.push([`${Math.floor(cx / CELL)}|${Math.floor(cz / CELL)}`, r, terrain.heightAt(cx, cz) + (data.lidar?.[b.id]?.height ?? b.height ?? 12) + 3, b.id]);
+  };
   data.buildings.forEach((b, i) => {
     if (b.id === STAGE_ID) return;
-    if (b.name === MARKET && !b.style && !b.look) { downtownMarket(builder, terrain, b, data.lidar?.[b.id], i); return; }
-    if (b.id === STATION.canopy && !b.style && !b.look) { stationCanopy(builder, terrain, b); return; }
-    if (b.name === 'DeVos Place Convention Center' && b.rings?.[0] && !b.style && !b.look) { devosPlace(builder, (x, y) => terrain.heightAt(x, -y), b.rings[0]); return; }
+    if (b.name === MARKET && !b.style && !b.look) { downtownMarket(builder, terrain, b, data.lidar?.[b.id], i); ownWay(b); return; }
+    if (b.id === STATION.canopy && !b.style && !b.look) { stationCanopy(builder, terrain, b); ownWay(b); return; }
+    if (b.name === 'DeVos Place Convention Center' && b.rings?.[0] && !b.style && !b.look) { devosPlace(builder, (x, y) => terrain.heightAt(x, -y), b.rings[0]); ownWay(b); return; }
     const outer = b.rings?.[0];
     if (!outer || outer.length < 3) return;
     if (!b.id) b = { ...b, id: `${tile?.key ?? 'core'}_${i}` };

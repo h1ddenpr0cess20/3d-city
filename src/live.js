@@ -17,7 +17,7 @@ import { lay } from './city/ground.js';
 import { cityGroup, cityWorld } from './city/scene.js';
 import { solid as isSolid } from './city/rt/look.js';
 import { Terrain } from './city/terrain.js';
-import { crownOf, fullTrees, plant } from './city/trees.js';
+import { fullTrees, plant, treeKey } from './city/trees.js';
 
 const GROUNDISH = /^(road|ground|surface):|^water$/;
 
@@ -196,6 +196,57 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     return () => { for (const u of undo) u(); };
   }
 
+  /**
+   * Folds to nothing exactly what `owner` (a building's id, `tree:x,z`, `road:<key>`) drew, as the builder noted it
+   * (Builder.owner): its corners in the city's meshes, and its triangles in the ball's world. Nothing of anything
+   * else, however near. { count, undo }: count, 0 if nothing of it was found (drawn some other way).
+   */
+  function foldOwner(owner) {
+    const undo = [];
+    let count = 0;
+    for (const p of pieces()) {
+      p.group?.traverse((m) => {
+        const own = m.userData?.owners, pos = m.geometry?.attributes?.position;
+        if (!own || !pos?.array.length) return;
+        const a = pos.array;
+        for (const [o, first, end] of own) {
+          if (o !== owner) continue;
+          const from = first * 3, to = end * 3, was = a.slice(from, to);
+          for (let k = from; k < to; k += 9) for (let v = 3; v < 9; v += 3) { a[k + v] = a[k]; a[k + v + 1] = a[k + 1]; a[k + v + 2] = a[k + 2]; }
+          pos.needsUpdate = true;
+          count++;
+          undo.push(() => { a.set(was, from); pos.needsUpdate = true; });
+        }
+      });
+      const w = p.world;
+      if (w?.owners && w.triangles) for (const [o, first, end] of w.owners) {
+        if (o !== owner) continue;
+        const t = w.triangles, was = t.slice(first * 9, end * 9);
+        // Sunk far under the ground, out of the ball's way.
+        for (let i = first; i < end; i++) for (let v = 1; v < 9; v += 3) t[i * 9 + v] = -1e4;
+        count++;
+        undo.push(() => { t.set(was, first * 9); for (let i = first; i < end; i++) normalOf(t, w.normals, i); });
+      }
+    }
+    return { count, undo: () => { for (const u of undo.reverse()) u(); } };
+  }
+  /** Sinks the trunk at (x, z) metres out of the ball's way (every piece's that has it); how to put it back. */
+  function sinkTrunk(x, z) {
+    const undo = [], k = 1 / SCALE, tx = (x - bounds.x0) * k, tz = (z - bounds.z0) * k;
+    for (const p of pieces()) {
+      const w = p.world;
+      if (!w?._statics) continue;
+      const list = w._statics.get(Math.floor(tz - w.z0) * w.cols + Math.floor(tx - w.x0)) ?? [];
+      for (const cy of list) {
+        if (!cy.cylinder || Math.abs(cy.x - tx) > 1e-3 || Math.abs(cy.z - tz) > 1e-3) continue;
+        const was = [cy.y0, cy.y1];
+        cy.y0 = cy.y1 = -1e4;
+        undo.push(() => { [cy.y0, cy.y1] = was; });
+      }
+    }
+    return () => { for (const u of undo) u(); };
+  }
+
   /** The way the triangle at `a[k..k+8]` faces (its corners counter-clockwise from the front): [nx, ny, nz]. */
   const faceOf = (a, k) => {
     const ux = a[k + 3] - a[k], uy = a[k + 4] - a[k + 1], uz = a[k + 5] - a[k + 2], vx = a[k + 6] - a[k], vy = a[k + 7] - a[k + 1], vz = a[k + 8] - a[k + 2];
@@ -239,8 +290,8 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       for (const list of lists) for (let i = list.length - 1; i >= 0; i--) {
         const t = list[i];
         if (Math.hypot(t.x - x, t.z - z) > r) continue;
-        const crown = crownOf(t) * 1.15 + 0.5;
-        undo.push(fold([t.x - crown, t.z - crown, t.x + crown, t.z + crown], (m) => m.startsWith('tree:'), (px, py, pz) => Math.hypot(px - t.x, pz - t.z) < crown && py > t.y - 1));
+        // Just this tree (its thin and its full versions), and its trunk: not a branch of the next one's.
+        undo.push(foldOwner(treeKey(t.x, t.z)).undo, sinkTrunk(t.x, t.z));
         list.splice(i, 1);
         undo.push(() => list.splice(i, 0, t));
       }
@@ -277,6 +328,10 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   }
   /** Folds away a building (by its footprint): its walls, roofs and all, and the ball's walls of it. */
   function foldBuilding(ring, id) {
+    // Exactly what it drew (the designs note it); its signs, hung on it by shopfronts(), by where they are.
+    const exact = foldOwner(id);
+    if (exact.count) return [exact.undo, signsOf(ring, id)];
+    // (A landmark built its own way, not noted: by where its parts are, as below.)
     const xs = ring.map((q) => q[0]), zs = ring.map((q) => q[1]);
     const box = [Math.min(...xs) - REACH, Math.min(...zs) - REACH, Math.max(...xs) + REACH, Math.max(...zs) + REACH];
     const its = ownedBy(ring, id, box);
@@ -291,6 +346,13 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     return [fold(box, (m) => m.startsWith('M_') || m.startsWith('wall:') || m.startsWith('sign:'), (x, y, z, nx, ny, nz) => behind(x, z, nx, nz, ny)),
       fold(box, (m) => m.startsWith('prop:'), (x, y, z) => offRing(ring, x, z) < 0.3 && its(x, z)),
       fold(box, () => false, (x, y, z, nx, ny, nz) => behind(x, z, nx, nz, ny) && y > groundAt(x, z) + 0.4, { solid: true })];
+  }
+  /** A building's signs (not drawn by its design): those hung on it, out from its walls. */
+  function signsOf(ring, id) {
+    const xs = ring.map((q) => q[0]), zs = ring.map((q) => q[1]);
+    const box = [Math.min(...xs) - 3, Math.min(...zs) - 3, Math.max(...xs) + 3, Math.max(...zs) + 3];
+    const its = ownedBy(ring, id, box);
+    return fold(box, (m) => m.startsWith('sign:'), (x, y, z, nx, ny, nz) => offRing(ring, x, z) < 2 && its(x - nx * 0.2, z - nz * 0.2));
   }
   /** How far (x, z) is outside `ring`: less than 0 inside it (how far in). */
   const offRing = (ring, x, z) => (inside([ring], x, z) ? -edgeDistance([ring], x, z) : edgeDistance([ring], x, z));
@@ -324,13 +386,27 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       found = taken.get(id);
       if (!found) {
         found = entryOf(id);
-        if (!found) return null;
-        const folds = foldBuilding(found.entry[0].rings[0], id);
-        const i = found.items.indexOf(found.entry);
-        found.items.splice(i, 1);
-        taken.set(id, found);
-        const f = found;
-        undo.push(() => { f.items.splice(i, 0, f.entry); taken.delete(id); for (const u of folds) u(); });
+        if (found) {
+          const folds = foldBuilding(found.entry[0].rings[0], id);
+          const i = found.items.indexOf(found.entry);
+          found.items.splice(i, 1);
+          taken.set(id, found);
+          const f = found;
+          undo.push(() => { f.items.splice(i, 0, f.entry); taken.delete(id); for (const u of folds) u(); });
+        } else if (!made.has(id)) {
+          // Not one of the designs' (a landmark built its own way: the market, DeVos Place, the station's canopy): taken
+          // away by its outline; built again elsewhere or otherwise only when the city is next built.
+          const ring = e.ring ?? [...shells()].find((q) => q[3] === id)?.[1];
+          if (!ring) return null;
+          const folds = foldBuilding(ring, id);
+          const f = { entry: null, items: null, p: pieceAt(ring[0][0], ring[0][1]) };
+          taken.set(id, f);
+          undo.push(() => { taken.delete(id); for (const u of folds) u(); });
+          const done = () => { for (const u of undo.reverse()) u(); };
+          if (e.kind !== 'remove') done.later = true;
+          return done;
+        }
+        // (Else one put up here this session: its version made here is let go, below.)
       }
     }
     // The version made by an earlier edit this session, let go (and made again if this one is undone).
@@ -338,6 +414,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     if (before) { before.remove(); made.delete(id); undo.push(() => made.set(id, before.again())); }
     const mine = (x) => (x.kind === 'building' ? x.id === id : ['remove', 'style', 'move'].includes(x.kind) && buildingOf(x) === id);
     const upTo = edits.slice(0, edits.indexOf(e) + 1).filter(mine);
+    if (found && !found.entry) { const done = () => { for (const u of undo.reverse()) u(); }; done.later = e.kind !== 'remove'; return done; }
     const base = found ? [{ ...found.entry[0] }] : [];
     const b = editData({ buildings: base, roads: [], lidar: {} }, upTo).buildings.find((q) => q.id === id);
     if (b) {
@@ -373,7 +450,12 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     return show(b.finish(), [x, z], [], { solid: b.solid });
   }
   /** Takes a road away: its asphalt, paint and pavement within its width. */
-  function unroad(line, width) {
+  function unroad(line, width, key = null) {
+    // Exactly what it drew (ground.js notes it): its surface, kerbs, lane lines; not the street it crosses.
+    if (key) {
+      const exact = foldOwner(`road:${key}`);
+      if (exact.count) return exact.undo;
+    }
     const xs = line.map((q) => q[0]), zs = line.map((q) => q[1]), w = width / 2 + 0.3;
     const box = [Math.min(...xs) - w, Math.min(...zs) - w, Math.max(...xs) + w, Math.max(...zs) + w];
     const near = (x, z) => {
@@ -584,6 +666,12 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     for (let q = at.mesh; q; q = q.parent) {
       for (const [id, m] of made) if (m.group === q) return { id, ring: m.ring, top: m.top };
     }
+    // Whose the triangle clicked is, as the builder noted it: that building, exactly.
+    const owner = ownerOf(at);
+    if (owner && !owner.startsWith('tree:') && !owner.startsWith('road:')) {
+      const s = [...shells].find((q) => q[3] === owner);
+      if (s) return { id: owner, ring: s[1], top: s[2] - 3 };
+    }
     // On what a building is built of (its porch, its steps), it is the nearest building's within reach, judged from
     // just behind the face clicked (a shared wall is the building it is the face of); on the ground, only one it is
     // in (or at the foot of).
@@ -616,5 +704,19 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     for (const [id, t] of taken) if (t.p.key === key) taken.delete(id);
   }
 
-  return { tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
+  /** Whose the triangle `surfaceAt` found is (Builder.owner), or null. */
+  function ownerOf(at) {
+    const own = at?.mesh.userData.owners;
+    if (!own) return null;
+    const v = at.face * 3;
+    for (const [o, first, end] of own) if (v >= first && v < end) return o;
+    return null;
+  }
+  /** Whose what is under a point of the page is: { owner, material, point } (owner null if none noted). */
+  function ownerAt(px, py, camera, rect) {
+    const at = surfaceAt(px, py, camera, rect);
+    return at ? { owner: ownerOf(at), material: at.material, point: at.point } : null;
+  }
+
+  return { ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
 }

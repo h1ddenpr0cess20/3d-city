@@ -81,6 +81,21 @@ export class Builder {
     this.solid = [];
     /** Upright cylinders to bump into (a trunk): [x, z, radius, y0, y1], metres. */
     this.trunks = [];
+    /**
+     * What is being built now (a building's id, `tree:x,z`, `road:<key>`), or null: each part keeps which corners of it
+     * are whose (`owners`, [[owner, first, end], …]), and so does `solid` (`solidOwners`, by number in it), so dev mode
+     * can take away just that thing (src/live.js).
+     */
+    this.owner = null;
+    this.solidOwners = [];
+  }
+
+  /** Notes that `p`'s corners from `before` on are the owner's now, if there is one. */
+  mark(p, before) {
+    if (this.owner === null) return;
+    const o = p.owners ?? (p.owners = []), end = p.pos.length / 3, last = o[o.length - 1];
+    if (last && last[0] === this.owner && last[2] === before) last[2] = end;
+    else o.push([this.owner, before, end]);
   }
 
   /** The part for `material` where (x, z) is; with a `lod` ('hi', 'lo' or 'near') it is one of the small cells that scene.js shows or hides by distance. */
@@ -116,7 +131,9 @@ export class Builder {
     }
     const base = baseOf(material);
     const p = this.part(material, (a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3);
+    const before = p.pos.length / 3;
     p.pos.points3(a, b, c);
+    this.mark(p, before);
     // One normal for the triangle, or one at each corner ([na, nb, nc]: a smooth surface, the ground).
     if (!n) p.nor.push3x3(nx, ny, nz);
     else if (Array.isArray(n[0])) p.nor.points3(n[0], n[1], n[2]);
@@ -137,7 +154,7 @@ export class Builder {
 
   /** A copy of a template's `part` (triangles, y up) stood at (x, y, z), turned by `yaw` and stretched `sx` across and `sy` up, its colours multiplied by `tint`. */
   stamp(material, part, x, y, z, yaw, sx, sy, tint = null, lod = null) {
-    const p = this.part(material, x, z, lod);
+    const p = this.part(material, x, z, lod), before = p.pos.length / 3;
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const tr = tint ? tint[0] : 1, tg = tint ? tint[1] : 1, tb = tint ? tint[2] : 1;
     const pos = part.pos, nor = part.nor, uv = part.uv, col = part.col;
@@ -149,10 +166,17 @@ export class Builder {
       p.uv.push2(uv[i * 2], uv[i * 2 + 1]);
       p.col.push3(col[i * 3] * tr, col[i * 3 + 1] * tg, col[i * 3 + 2] * tb);
     }
+    this.mark(p, before);
   }
 
   /** Solid triangles (for the physics) in the same order as a drawn one. */
   collide(a, b, c) {
+    if (this.owner !== null) {
+      // (By triangle: the n-th of `solid` is the n-th of the ball's world built from it.)
+      const n = this.solid.length / 9, o = this.solidOwners, last = o[o.length - 1];
+      if (last && last[0] === this.owner && last[2] === n) last[2] = n + 1;
+      else o.push([this.owner, n, n + 1]);
+    }
     this.solid.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
   }
 
@@ -166,7 +190,7 @@ export class Builder {
   finish() {
     return [...this.parts.values()].map((p) => ({
       material: p.material, lod: p.lod, x: p.x, z: p.z, count: p.pos.length / 3,
-      pos: p.pos.array(), nor: p.nor.array(), uv: p.uv.array(), col: p.col.array(),
+      pos: p.pos.array(), nor: p.nor.array(), uv: p.uv.array(), col: p.col.array(), owners: p.owners,
     }));
   }
 }

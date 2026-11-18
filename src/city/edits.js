@@ -31,7 +31,7 @@
  * Each also has an `id` of its own (the edit's, for undoing it). What is put somewhere (a road, a building, a pond, a
  * tree) is built by the piece of the city its middle is in, so it is built once.
  */
-import { drape, ribbon, widthOf } from './ground.js';
+import { drape, ribbon, roadKey, widthOf } from './ground.js';
 import { edgeDistance, inside } from './geometry.js';
 import { SURFACES } from './surfaces.js';
 import { recipe } from './rt/look.js';
@@ -146,8 +146,8 @@ export function owns(x, z, box, hole = null) {
 /** Whether a ring's (or a line's) middle is this piece's. */
 export const ownsRing = (ring, box, hole = null) => owns(...mid(ring), box, hole);
 
-/** A road of the map, known again: by its two ends, to a decimetre. */
-export const roadKey = (r) => (r.line?.length ? `${r.line[0].map((v) => Math.round(v * 10)).join(',')}|${r.line.at(-1).map((v) => Math.round(v * 10)).join(',')}` : '');
+/** A road of the map, known again: by its two ends (ground.js). */
+export { roadKey };
 
 /** A line moved `d` metres to its left (as it runs), its corners mitred. */
 export function offsetLine(line, d) {

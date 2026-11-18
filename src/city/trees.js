@@ -21,6 +21,9 @@ const MODEL = {
   pine: { make: spruce, R: 0.52, H: 1.62, variants: 3 },
 };
 
+/** A tree as the owner of what is drawn of it (Builder.owner): by where it stands. */
+export const treeKey = (x, z) => `tree:${x},${z}`;
+
 /** How far a planted tree's crown spreads, in metres. */
 export const crownOf = (t) => t.sxz * MODEL[t.model].R;
 
@@ -52,7 +55,7 @@ function stamp(builder, { model, variant, x, y, z, yaw, sxz, sy, tint }, hi) {
 /** The full-detail meshes (parts, as `Builder.finish` gives them) for the trees planted in one cell. */
 export function fullTrees(trees) {
   const b = new Builder();
-  for (const t of trees) stamp(b, t, true);
+  for (const t of trees) { b.owner = treeKey(t.x, t.z); stamp(b, t, true); }
   return b.finish();
 }
 
@@ -110,7 +113,10 @@ export function plant(builder, terrain, trees, { near = null, blocked = null } =
     const tint = [boost(r), boost(g), boost(b)].map((c) => Math.min(1.5, srgbToLinear(Math.min(255, c * k)) / 0.8));
     // The thin tree goes in now; the full one is made when the camera first comes near its cell (see `fullTrees`).
     const placed = { model, variant, x, y, z, yaw, sxz, sy, tint };
+    const was = builder.owner;
+    builder.owner = treeKey(x, z);
     stamp(builder, placed, false);
+    builder.owner = was;
     const key = `${Math.floor(x / CELL)}|${Math.floor(z / CELL)}`;
     let cell = builder.fullTrees.get(key);
     if (!cell) builder.fullTrees.set(key, cell = []);

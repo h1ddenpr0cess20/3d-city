@@ -161,6 +161,11 @@ const SKY = 7;
 
 const valueOf = (rules) => (Array.isArray(rules) && rules.length ? rules[0].value : null);
 
+/** A road of the map, known again: by its two ends, to a decimetre. */
+export const roadKey = (r) => (r.line?.length ? `${r.line[0].map((v) => Math.round(v * 10)).join(',')}|${r.line.at(-1).map((v) => Math.round(v * 10)).join(',')}` : '');
+/** A road as the owner of what is drawn of it (Builder.owner). */
+export const roadOwner = (r) => `road:${roadKey(r)}`;
+
 export const widthOf = (road) => valueOf(road.width) ?? WIDTH[road.class] ?? 5;
 
 /**
@@ -680,9 +685,12 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   const walks = crosswalks(roads);
   const footPieces = footJoints(roads, (r) => order(r) === 2 && r.subclass !== 'crosswalk' && !decks.has(r));
   if (probes.strips) probes.joints = footPieces;
+  const owner = builder.owner ?? null;
   for (const road of [...roads].sort((a, b) => order(a) - order(b))) {
     const line = road.line;
     probes.road = road;
+    // (What is drawn of it is its own: dev mode takes away just that, Builder.owner.)
+    if (builder.owner !== undefined) builder.owner = roadOwner(road);
     if (line.length < 2) continue;
     // A neighbour's road (`ctx`, from a tile of a bigger map next to this one): not drawn here, but known, so a deck
     // that meets it at the seam has no wall across it.
@@ -771,9 +779,11 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   // meets, and not run across another road that lies over it at its height (a ramp merging, a road crossing).
   for (const { road, run } of paint) {
     probes.road = road;
+    if (builder.owner !== undefined) builder.owner = roadOwner(road);
     run((x, z, y) => walks(x, z) || laid.over(x, z, road, 0.3).some((h) => Math.abs(h - y) < 1.0));
   }
   probes.road = null;
+  if (builder.owner !== undefined) builder.owner = owner;
   junctions(builder, terrain, roads, decks, sky);
   fill(builder, bridges, laid);
   // Of the footbridges over the river, one is the Blue Bridge: the one nearest where it stands.

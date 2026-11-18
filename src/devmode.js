@@ -237,13 +237,19 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
 
   const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   /** An edit made: kept, and made to the city now (`make` returns how to take it back). */
+  let later = false;
+  /** A toast for the edit just made, saying so if it shows only once the city is built again. */
+  const said = (m) => toast(later ? `${m}: it shows when you Rebuild` : m);
   const push = (e, make = null) => {
     e.id ??= newId();
     edits.push(e);
+    later = false;
     try {
       const u = make?.(e);
       if (u) undos.set(e, u);
-    } catch (err) { console.error('dev mode:', err); toast('Could not show that one until Rebuild'); }
+      // (Kept, but not to be seen as it is until the city is built again.)
+      if (make && (!u || u.later)) later = true;
+    } catch (err) { console.error('dev mode:', err); later = true; }
     save();
     return e;
   };
@@ -299,7 +305,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
       toast('Pond dug');
     } else if (tool === 'building') {
       push({ kind: 'building', ring, ...kindOf(style.value), height: height.value, ...matsOf(wall, roof, glass) }, (e) => live.building(e, edits));
-      toast(`Building put up: ${style.selectedOptions[0].textContent}`);
+      said(`Building put up: ${style.selectedOptions[0].textContent}`);
     }
   }
   /** The plane through points [x, y, z] (least squares): [a, b, c], y = ax + bz + c; level, at their mean, if they are in a line. */
@@ -383,12 +389,12 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     if (Object.keys(e).length <= 2) { toast('Nothing changed'); return; }
     push(e, (x) => live.building(x, edits));
     if (e.height) sel.h0 = e.height;
-    toast('Restyled');
+    said('Restyled');
   }
   function removePicked() {
     if (!sel) return;
     push({ kind: 'remove', of: sel.id, ring: sel.ring }, (e) => live.building(e, edits));
-    toast('Building removed');
+    said('Building removed');
     pick(null);
   }
   /** Moves the selected building, folded into the last edit if that moved it too. */
@@ -396,9 +402,10 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     if (!sel) return;
     const last = edits.at(-1);
     if (last?.kind === 'move' && last.of === sel.id && undos.has(last)) {
-      undos.get(last)();
+      undos.get(last)?.();
       last.dx = r2(last.dx + dx); last.dz = r2(last.dz + dz); last.turn = +(last.turn + dturn).toFixed(4);
-      undos.set(last, live.building(last, edits));
+      const u = live.building(last, edits);
+      if (u) undos.set(last, u); else undos.delete(last);
       save();
     } else {
       push({ kind: 'move', of: sel.id, dx: r2(dx), dz: r2(dz), turn: dturn, ring: sel.ring }, (e) => live.building(e, edits));
@@ -442,7 +449,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     cursor = p;
     if (tool === 'select') {
       if (moving && sel) {
-        if (p) { const [cx, cz] = mid(sel.ring); shift(p[0] - cx, p[2] - cz); toast('Moved'); }
+        if (p) { const [cx, cz] = mid(sel.ring); shift(p[0] - cx, p[2] - cz); said('Moved'); }
         moving = false;
         return;
       }
@@ -491,13 +498,23 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
         (e) => live.plantTree([e.x, e.z, e.h, e.r, e.conifer ? 1 : 0, 92, 120, 70]).remove);
       toast('Tree planted');
     } else if (tool === 'unroad') {
-      const r = pickRoad(p[0], p[2]);
+      // The road clicked, exactly (what it drew is noted as its own), or failing that the nearest.
+      const hit = live.ownerAt(ev.clientX, ev.clientY, stage.camera, host.getBoundingClientRect());
+      let r = null;
+      if (hit?.owner?.startsWith('road:')) {
+        const key = hit.owner.slice(5);
+        for (const [k, line, w] of roads()) if (k === key) { r = { key, line, w }; break; }
+      }
+      r ??= pickRoad(p[0], p[2]);
       if (!r) { toast('No road there'); return; }
-      push({ kind: 'unroad', key: r.key, line: r.line }, () => live.unroad(r.line, r.w));
+      push({ kind: 'unroad', key: r.key, line: r.line }, () => live.unroad(r.line, r.w, r.key));
       toast('Road taken away');
     } else if (tool === 'treemove') {
       if (!treeFrom) {
-        const t = pickTree(p[0], p[2]);
+        // The tree clicked, exactly (its crown or its trunk), or failing that the nearest.
+        const hit = live.ownerAt(ev.clientX, ev.clientY, stage.camera, host.getBoundingClientRect());
+        const at = hit?.owner?.startsWith('tree:') ? hit.owner.slice(5).split(',').map(Number) : null;
+        const t = at ? { x: at[0], z: at[1] } : pickTree(p[0], p[2]);
         if (!t) { toast('No tree there'); return; }
         treeFrom = [r2(t.x), r2(t.z)];
         toast('Now click where it is to go');

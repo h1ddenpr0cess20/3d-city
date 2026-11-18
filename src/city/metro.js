@@ -48,7 +48,7 @@ export function buildTile(data, i, j, shared) {
   const names = data.roads.filter((r) => r.name && r.subtype === 'road' && !r.ctx).map((r) => ({ name: r.name, line: r.line }));
   return {
     i, j, box, reach: [x0, z0, x1, z1],
-    parts: city.builder.finish(), solid, trunks: city.builder.trunks,
+    parts: city.builder.finish(), solid, solidOwners: city.builder.solidOwners, trunks: city.builder.trunks,
     trees: [...(city.builder.fullTrees ?? new Map())], names,
     // Its buildings' full detail, made on the page's thread a cell at a time as the camera comes near.
     designs: [...(city.builder.designs?.cells ?? new Map())],

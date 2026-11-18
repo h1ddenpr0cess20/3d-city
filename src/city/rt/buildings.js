@@ -304,6 +304,9 @@ export class Designs {
     // Coarse (and solid) now, for seeing from afar and for the ball; in full detail when the camera first comes
     // near its cell (`lazy`, made by `detail`), or now if there is no `lazy`.
     const [x, y] = centroid(ring), at = [x, -y];
+    // (What it draws is noted as its own: dev mode takes away just that, Builder.owner.)
+    const was = builder.owner;
+    builder.owner = b.id ?? null;
     const kind = this.design(new Mesh(builder, { lod: 'far', at, coarse: true }), b, ring, area, names, near);
     if (this.lazy) {
       const key = `${Math.floor(at[0] / CELL)}|${Math.floor(at[1] / CELL)}`;
@@ -315,6 +318,7 @@ export class Designs {
       // All it needs to be built again anywhere (the page's thread, for a tile built in a worker): the way to the street.
       this.lazy.get(key).push([b, names, near, this.streetDir(x, y)]);
     } else this.design(new Mesh(builder, { lod: 'detail', at, solid: false }), b, ring, area, names, near);
+    builder.owner = was;
     if (kind) this.counts[kind] = (this.counts[kind] ?? 0) + 1;
     return kind;
   }
@@ -326,6 +330,7 @@ export class Designs {
       const [ring, area] = ringCcw(b.rings[0]);
       const [x, y] = centroid(ring);
       this.streetDir = () => dir;
+      builder.owner = b.id ?? null;
       this.design(new Mesh(builder, { lod: 'detail', at: [x, -y], solid: false }), b, ring, area, names, near);
     }
     this.streetDir = streetDir;

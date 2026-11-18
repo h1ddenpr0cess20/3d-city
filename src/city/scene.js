@@ -148,6 +148,8 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
     const mesh = new GFX.Mesh(geometry, materialFor(GFX, p.material, cache, painted));
     // (What it is drawn in, by name: dev mode's eyedropper and paint can.)
     mesh.userData.material = p.material;
+    // (Whose its corners are: [[owner, first, end], …], Builder.owner.)
+    if (p.owners) mesh.userData.owners = p.owners;
     mesh.matrixAutoUpdate = false;
     if (p.lod) {
       // The cell's centre in tiles, and how far its corner is from it, for choosing by distance.

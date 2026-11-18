@@ -129,6 +129,8 @@ scene.add(group);
 // The physics: downtown's piece, and the tiles' as they are built round it.
 const world = new Worlds();
 const coreWorld = world.add(cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks, true));
+// (Whose its triangles are, by number: dev mode takes away just a building's or a road's.)
+coreWorld.owners = city.builder.solidOwners;
 city.builder.solid = [];
 const t = city.terrain;
 const metro = hasMetro ? await createMetro({

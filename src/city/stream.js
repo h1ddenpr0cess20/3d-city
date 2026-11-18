@@ -81,6 +81,8 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     ]);
     scene.add(group);
     const world = cityWorld(World, built.solid, bounds, built.trunks, built.reach);
+    // (Whose its triangles are, by number: dev mode takes away just a building's or a road's.)
+    world.owners = built.solidOwners ?? [];
     worlds.add(world);
     Object.assign(t, { state: 'built', group, world, shells: built.shells ?? [], roads: built.roads ?? [], trees: built.trees ?? [], ground: built.ground, names: built.names, lamps: built.lamps ?? [], drive: built.drive ?? [], lots: built.lots ?? [] });
     const b = backdrops.get(key);

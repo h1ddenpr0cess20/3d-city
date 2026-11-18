@@ -603,7 +603,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
    */
   function region(at, reach) {
     const { material, point } = at;
-    const cell = Math.max(0.25, reach / 320), n = Math.ceil((2 * reach) / cell);
+    const cell = Math.max(0.2, (2 * reach) / 1100), n = Math.ceil((2 * reach) / cell);
     const x0 = point[0] - reach, z0 = point[2] - reach;
     const top = new Float32Array(n * n).fill(-Infinity), what = new Int32Array(n * n).fill(-1);
     const names = [], ids = new Map(), idOf = (m) => ids.get(m) ?? (ids.set(m, names.push(m) - 1), names.length - 1);
@@ -676,6 +676,32 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       if ((i > 0 && inR[j * n + i - 1]) || (i < n - 1 && inR[j * n + i + 1]) || (j > 0 && inR[(j - 1) * n + i]) || (j < n - 1 && inR[(j + 1) * n + i])) grown[j * n + i] = 1;
     }
     inR.set(grown);
+    const loops = trace(inR, n, x0, z0, cell);
+    if (!loops.length) return null;
+    if (raised) {
+      // On a deck: the plane through the tops of its cells (least squares; level if they lie in a line).
+      let m = 0, sx = 0, sy = 0, sz = 0;
+      const cs = [];
+      for (let c = 0; c < n * n; c++) if (inR[c] && top[c] > -Infinity) { cs.push(c); }
+      const step = Math.max(1, Math.floor(cs.length / 4000));
+      const pts = [];
+      for (let q = 0; q < cs.length; q += step) { const c = cs[q], i = c % n, j = (c - i) / n; pts.push([x0 + (i + 0.5) * cell, top[c], z0 + (j + 0.5) * cell]); }
+      for (const [x, y, z] of pts) { m++; sx += x; sy += y; sz += z; }
+      const mx = sx / m, my = sy / m, mz = sz / m;
+      let xx = 0, xz = 0, zz = 0, xy = 0, zy = 0;
+      for (const [x, y, z] of pts) { const dx = x - mx, dz = z - mz, dy = y - my; xx += dx * dx; xz += dx * dz; zz += dz * dz; xy += dx * dy; zy += dz * dy; }
+      const det = xx * zz - xz * xz;
+      const pa = Math.abs(det) < 1e-6 ? 0 : (xy * zz - zy * xz) / det, pb = Math.abs(det) < 1e-6 ? 0 : (zy * xx - xy * xz) / det;
+      return { rings: loops.filter((l) => l.length >= 3).map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])), lift: 0.02, plane: [+pa.toFixed(5), +pb.toFixed(5), +(my - pa * mx - pb * mz).toFixed(3)] };
+    }
+    const lift = top[c0] - groundAt(x0 + ((c0 % n) + 0.5) * cell, z0 + (Math.floor(c0 / n) + 0.5) * cell);
+    return { rings: loops.filter((l) => l.length >= 3).map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])), lift: Math.max(0.02, Math.min(0.6, lift + 0.02)) };
+  }
+  /**
+   * The outline of the cells set in `inR` (n by n, a cell `cell` metres, the corner at x0, z0): its rings, the largest
+   * first (the outer one, then its holes), each as [x, z] points, its steps straightened.
+   */
+  function trace(inR, n, x0, z0, cell) {
     // Its outline: the sides of its cells with no cell of it beyond, each going round it the same way, chained.
     const next = new Map(), P = (i, j) => `${i},${j}`;
     const side = (a, b) => (next.get(a) ?? next.set(a, []).get(a)).push(b);
@@ -704,34 +730,40 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
         if (loop.length >= 3) loops.push(straighten(simplify(loop), cell * 0.75));
       }
     }
-    if (!loops.length) return null;
+    if (!loops.length) return loops;
     // (Not the specks under a post or a trunk: a hole under a quarter of a square metre is filled; and no more than
     // the 150 largest. They made a patch of thousands of corners, slow to lay.)
-    {
-      const a2 = (r) => Math.abs(r.reduce((s3, p, i) => s3 + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2);
-      loops.sort((x, y) => a2(y) - a2(x));
-      loops.splice(1, loops.length, ...loops.slice(1).filter((l) => a2(l) >= 0.25).slice(0, 150));
+    const area = (r) => Math.abs(r.reduce((s3, p, i) => s3 + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2);
+    loops.sort((x, y) => area(y) - area(x));
+    loops.splice(1, loops.length, ...loops.slice(1).filter((l) => area(l) >= 0.25).slice(0, 150));
+    return loops.filter((l) => l.length >= 3);
+  }
+
+  /**
+   * The ground a brush stroke covers: the points [x, z] it was dragged through, `r` metres each side of them (round
+   * at its ends). As rings, as `region` gives them, or null.
+   */
+  function strokeRings(pts, r) {
+    if (!pts.length) return null;
+    const pad = r + 0.5, box = boxOf(pts, pad), ext = Math.max(box[2] - box[0], box[3] - box[1]);
+    const cell = Math.max(0.1, Math.min(r / 6, 0.25), ext / 1400), n = Math.ceil(ext / cell) + 1, x0 = box[0], z0 = box[1];
+    const inR = new Uint8Array(n * n), r2c = (r / cell) ** 2, rc = Math.ceil(r / cell);
+    const stamp = (x, z) => {
+      const ci = Math.round((x - x0) / cell), cj = Math.round((z - z0) / cell);
+      for (let dj = -rc; dj <= rc; dj++) for (let di = -rc; di <= rc; di++) {
+        const i = ci + di, j = cj + dj;
+        if (di * di + dj * dj <= r2c && i >= 0 && j >= 0 && i < n && j < n) inR[j * n + i] = 1;
+      }
+    };
+    for (let k = 0; k < pts.length; k++) {
+      stamp(pts[k][0], pts[k][1]);
+      if (k) {
+        const [ax, az] = pts[k - 1], [bx, bz] = pts[k], L = Math.hypot(bx - ax, bz - az), steps = Math.ceil(L / (cell * 0.7));
+        for (let q = 1; q < steps; q++) stamp(ax + ((bx - ax) * q) / steps, az + ((bz - az) * q) / steps);
+      }
     }
-    const area = (r) => r.reduce((s3, p, i) => s3 + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2;
-    loops.sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)));
-    if (raised) {
-      // On a deck: the plane through the tops of its cells (least squares; level if they lie in a line).
-      let m = 0, sx = 0, sy = 0, sz = 0;
-      const cs = [];
-      for (let c = 0; c < n * n; c++) if (inR[c] && top[c] > -Infinity) { cs.push(c); }
-      const step = Math.max(1, Math.floor(cs.length / 4000));
-      const pts = [];
-      for (let q = 0; q < cs.length; q += step) { const c = cs[q], i = c % n, j = (c - i) / n; pts.push([x0 + (i + 0.5) * cell, top[c], z0 + (j + 0.5) * cell]); }
-      for (const [x, y, z] of pts) { m++; sx += x; sy += y; sz += z; }
-      const mx = sx / m, my = sy / m, mz = sz / m;
-      let xx = 0, xz = 0, zz = 0, xy = 0, zy = 0;
-      for (const [x, y, z] of pts) { const dx = x - mx, dz = z - mz, dy = y - my; xx += dx * dx; xz += dx * dz; zz += dz * dz; xy += dx * dy; zy += dz * dy; }
-      const det = xx * zz - xz * xz;
-      const pa = Math.abs(det) < 1e-6 ? 0 : (xy * zz - zy * xz) / det, pb = Math.abs(det) < 1e-6 ? 0 : (zy * xx - xy * xz) / det;
-      return { rings: loops.filter((l) => l.length >= 3).map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])), lift: 0.02, plane: [+pa.toFixed(5), +pb.toFixed(5), +(my - pa * mx - pb * mz).toFixed(3)] };
-    }
-    const lift = top[c0] - groundAt(x0 + ((c0 % n) + 0.5) * cell, z0 + (Math.floor(c0 / n) + 0.5) * cell);
-    return { rings: loops.filter((l) => l.length >= 3).map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])), lift: Math.max(0.02, Math.min(0.6, lift + 0.02)) };
+    const loops = trace(inR, n, x0, z0, cell);
+    return loops.length ? loops.map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])) : null;
   }
   /** A loop's points no further than `tol` off the straight line between those kept (Douglas–Peucker, round the loop). */
   function straighten(loop, tol) {
@@ -893,5 +925,5 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   /** The board as it now stands (as edited here, or as built): for the panel. */
   const boardNow = (of, key) => signMade.get(`${of}#${key}`)?.board ?? boardOf(of, key);
 
-  return { sign, newBoard, boardNow, boardCorners, ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region, swatch: (name) => swatchOf(GFX, name, painted) };
+  return { sign, newBoard, boardNow, boardCorners, ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region, strokeRings, swatch: (name) => swatchOf(GFX, name, painted) };
 }

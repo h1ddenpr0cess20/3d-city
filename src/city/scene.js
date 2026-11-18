@@ -77,7 +77,8 @@ export function swatchOf(GFX, name, painted, size = 56) {
     const c = document.createElement('canvas');
     c.width = c.height = size;
     const g = c.getContext('2d'), img = m.map?.image;
-    g.fillStyle = m.color?.getStyle?.() ?? '#888';
+    const css = (c) => (c?.getHexString ? `#${c.getHexString()}` : '#888');
+    g.fillStyle = css(m.color);
     g.fillRect(0, 0, size, size);
     if (img && (img.width || img.naturalWidth)) {
       const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
@@ -88,12 +89,12 @@ export function swatchOf(GFX, name, painted, size = 56) {
       // (Its tint over it, where the material has one.)
       if (m.color && (m.color.r < 0.98 || m.color.g < 0.98 || m.color.b < 0.98)) {
         g.globalCompositeOperation = 'multiply';
-        g.fillStyle = m.color.getStyle();
+        g.fillStyle = css(m.color);
         g.fillRect(0, 0, size, size);
       }
     }
     url = c.toDataURL('image/png');
-  } catch { /* none: the name only */ }
+  } catch (err) { console.warn('swatch', name, err); }
   SWATCHES.set(name, url);
   return url;
 }

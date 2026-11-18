@@ -57,7 +57,7 @@ const r2 = (v) => +v.toFixed(2);
 const TOOLS = [
   ['raise', 'Raise', 'Land', 'brush'], ['lower', 'Lower / dig', 'Land', 'brush'], ['smooth', 'Smooth', 'Land', 'brush'],
   ['flatten', 'Flatten', 'Land', 'brush'], ['level', 'Level', 'Land', 'brush'],
-  ['paint', 'Paint', 'Ground', 'shape'], ['fill', 'Paint can', 'Ground', 'click'], ['dropper', 'Eyedropper', 'Ground', 'click'], ['water', 'Water', 'Ground', 'shape'],
+  ['paint', 'Paint', 'Ground', 'shape'], ['spot', 'Paint brush', 'Ground', 'stroke'], ['fill', 'Paint can', 'Ground', 'click'], ['dropper', 'Eyedropper', 'Ground', 'click'], ['water', 'Water', 'Ground', 'shape'],
   ['road', 'Road', 'Build', 'line'], ['building', 'Building', 'Build', 'shape'], ['tree', 'Tree', 'Build', 'click'],
   ['select', 'Select', 'Edit', 'click'], ['unroad', 'Delete road', 'Edit', 'click'], ['cut', 'Cut trees', 'Edit', 'brush'],
   ['treemove', 'Move tree', 'Edit', 'click'], ['sign', 'Signs', 'Edit', 'click'],
@@ -65,15 +65,16 @@ const TOOLS = [
 /** How a patch, a pond or a footprint is drawn. */
 const SHAPES = [['polygon', 'Polygon'], ['rect', 'Rectangle'], ['circle', 'Circle'], ['lasso', 'Lasso'], ['path', 'Path']];
 const SHAPE_HINTS = {
-  polygon: 'Click round it; Enter or a double click closes it, a right click takes back a point, Esc starts again.',
-  rect: 'Drag from one corner to the other.', circle: 'Drag from its middle out to its edge.',
+  polygon: 'Click round it; Enter or a double click closes it, a right click takes back a point, Esc starts again. Hold Shift for straight, 45° sides.',
+  rect: 'Drag from one corner to the other. Hold Shift for a square.', circle: 'Drag from its middle out to its edge.',
   lasso: 'Drag round it.', path: 'Click along it (as wide as set); Enter finishes it, a right click takes back a point.',
 };
 const HINTS = {
   raise: 'Drag on the ground to raise it.', lower: 'Drag on the ground to lower it, or dig.', smooth: 'Drag to smooth out bumps.',
   flatten: 'Drag: the ground is brought to the height where the stroke started.', level: 'Drag: the ground is brought to the height set. Alt+click samples a height.',
-  road: 'Click along the road; Enter or a double click finishes it, a right click takes back a point, Esc starts again.',
+  road: 'Click along the road (hold Shift for straight, 45° runs); Enter or a double click finishes it, a right click takes back a point, Esc starts again.',
   tree: 'Click to plant a tree.', select: 'Click a building. Arrow keys nudge it, [ ] turn it, Delete removes it.',
+  spot: 'Drag to paint with the surface chosen, as wide as the brush. Hold Shift for a straight line (Shift+click carries on from where the last stroke ended). Alt+click takes up a surface.',
   fill: 'Click a surface: all of it that joins up (as far as the reach) is painted with the surface chosen. Alt+click takes up a surface.',
   dropper: 'Click any surface to take it up as the one to paint with.',
   sign: 'Click a board to pick it: ← → slide it along its wall (Shift: a metre), ↑ ↓ raise or lower it, Delete takes it down; type its words and press Enter. Click a wall with none to put one up, with the words typed.',
@@ -152,12 +153,13 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     .dv-pick.open .dv-pop{display:block}
     .dv-pop summary{cursor:pointer;padding:4px 2px;font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:#8b909c;list-style:none}
     .dv-pop summary::before{content:'▸ '}.dv-pop details[open]>summary::before{content:'▾ '}
-    .dv-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:2px 2px 6px}
-    .dv-tile{display:flex;flex-direction:column;align-items:center;gap:2px;padding:3px;background:none;border:1px solid transparent;border-radius:6px;cursor:pointer;color:#b9bdc8;font:10px/1.15 system-ui,sans-serif;text-align:center;min-width:0}
-    .dv-tile .dv-sw{width:100%;height:auto;aspect-ratio:1}
+    .dv-tiles{display:flex;flex-direction:column;gap:1px;padding:0 0 6px}
+    .dv-tile{display:flex;align-items:center;gap:9px;width:100%;padding:3px 6px 3px 3px;background:none;border:1px solid transparent;border-radius:6px;cursor:pointer;color:#cfd3dc;font:12.5px system-ui,sans-serif;text-align:left;min-width:0}
+    .dv-tile .dv-sw{width:30px;height:30px}
     .dv-tile:hover{background:#23262d}
     .dv-tile.on{border-color:#5b95e6;background:#22314a;color:#fff}
-    .dv-tile span{max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+    .dv-tile span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .dv-row:has(.dv-pick){align-items:flex-start}.dv-row:has(.dv-pick)>span{padding-top:7px}
   `;
   document.head.append(style_);
   /** 24-px line icons (stroke only), by tool, shape or action. */
@@ -167,6 +169,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     smooth: '<path d="M3 15c3-8 5-8 9-3s6 3 9-4"/><path d="M3 20h18"/>',
     flatten: '<path d="M3 12h18"/><path d="M4 18l4-4M10 18l4-4M16 18l4-4"/><path d="M12 3v6M9.5 6.5 12 9l2.5-2.5"/>',
     level: '<path d="M3 12h18M3 8h18M3 16h18" stroke-dasharray="3 2"/><path d="M12 5v14M9.5 16.5 12 19l2.5-2.5"/>',
+    spot: '<path d="M18.500 3.500a2.100 2.100 0 0 1 3 3L12 16l-4-4z"/><path d="M8 12c-3 0-4.500 1.500-4.500 4 0 1.500-.5 2.500-1.500 3.500 3 1 8 .5 8-4"/>',
     paint: '<path d="M4 20l1-4 10-10 3 3-10 10z"/><path d="m14 6 2-2a1.5 1.5 0 0 1 2 0l1 1a1.5 1.5 0 0 1 0 2l-2 2"/>',
     fill: '<path d="M5 11 11 5l7 7-6 6a2 2 0 0 1-3 0l-4-4a2 2 0 0 1 0-3z"/><path d="M5 11h13"/><path d="M20 16c1 1.5 1.5 2.5 1.5 3.5a1.5 1.5 0 0 1-3 0c0-1 .5-2 1.5-3.5z"/>',
     dropper: '<path d="m15 4 5 5-3 1-1 1-8 8H5v-3l8-8 1-1z"/><path d="m13 6 5 5"/>',
@@ -301,7 +304,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const shapeButtons = new Map(SHAPES.map(([id, label]) => [id, button('', () => setShape(id), label, id)]));
   const shapeBar = el('div', { className: 'dv-shapes' }, ...shapeButtons.values());
 
-  const size = slider('Brush m', 1, 120, 0.5, 16), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
+  const size = slider('Brush m', 0.5, 120, 0.5, 2), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
   const pathWidth = slider('Path width m', 0.05, 40, 0.05, 3), reach = slider('Reach m', 5, 400, 5, 80);
   const material = picker(PAINTS);
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
@@ -320,7 +323,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   };
   const USES = {
     raise: ['size', 'strength'], lower: ['size', 'strength'], smooth: ['size', 'strength'], flatten: ['size', 'strength'], level: ['size', 'strength', 'target'],
-    paint: ['shape', 'pathWidth', 'material'], fill: ['material', 'reach'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'roadWidth', 'median', 'medianSurface'],
+    paint: ['shape', 'pathWidth', 'material'], spot: ['size', 'material'], fill: ['material', 'reach'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'roadWidth', 'median', 'medianSurface'],
     building: ['shape', 'pathWidth', 'style', 'height', 'wall', 'roof', 'glass'], tree: ['treeH', 'conifer'], select: [], unroad: [], cut: ['size'], treemove: [], sign: ['signText', 'signKind'],
   };
   const hint = el('div', { className: 'dv-hint' });
@@ -363,12 +366,12 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   svg.setAttribute('style', 'position:fixed;inset:0;width:100%;height:100%;z-index:21;pointer-events:none;display:none');
   document.body.append(svg);
 
-  let on = false, points = [], cursor = null, sel = null, treeFrom = null, selSign = null, filling = false;
+  let on = false, points = [], cursor = null, rawCursor = null, shiftNow = false, spot = null, lastSpot = null, sel = null, treeFrom = null, selSign = null, filling = false;
   let stroke = null; // a brush stroke being dragged: { e, dabs, saved }
   let drag = null; // a rectangle, circle or lasso being dragged: { start, pts }
   let before = null; // the tool in hand before the eyedropper
   function setTool(id) {
-    if (id === 'dropper' && tool !== 'dropper') before = tool === 'paint' || tool === 'fill' ? tool : 'paint';
+    if (id === 'dropper' && tool !== 'dropper') before = tool === 'paint' || tool === 'fill' || tool === 'spot' ? tool : 'paint';
     tool = id;
     for (const [t, b] of toolButtons) b.classList.toggle('on', t === id);
     optionsTitle.textContent = id ? TOOLS.find((t) => t[0] === id)[1] : 'Tool options';
@@ -379,7 +382,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     const kind = id && TOOLS.find((t) => t[0] === id)[3];
     hintText.textContent = !id ? 'Choose a tool. With none, the mouse moves the game as usual.' : kind === 'shape'
       ? `${SHAPE_HINTS[shape]}${id === 'water' ? ' It is dug out and filled.' : ''}` : HINTS[id];
-    points = []; treeFrom = null; moving = false; drag = null;
+    points = []; treeFrom = null; moving = false; drag = null; spot = null;
     if (id !== 'select') pick(null);
     if (id !== 'sign') selSign = null;
     host.style.cursor = id ? 'crosshair' : '';
@@ -447,9 +450,11 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     fx /= l; fz /= l;
     return { fwd: [fx, fz], right: [-fz, fx] };
   };
-  function rectRing(a, b) {
+  function rectRing(a, b, square = false) {
     const { fwd, right } = axes(), dx = b[0] - a[0], dz = b[1] - a[1];
-    const u = dx * right[0] + dz * right[1], v = dx * fwd[0] + dz * fwd[1];
+    let u = dx * right[0] + dz * right[1], v = dx * fwd[0] + dz * fwd[1];
+    // (Shift: a square, the longer side's length each way.)
+    if (square) { const m = Math.max(Math.abs(u), Math.abs(v)); u = Math.sign(u || 1) * m; v = Math.sign(v || 1) * m; }
     return [a, [a[0] + right[0] * u, a[1] + right[1] * u], [a[0] + right[0] * u + fwd[0] * v, a[1] + right[1] * u + fwd[1] * v], [a[0] + fwd[0] * v, a[1] + fwd[1] * v]];
   }
   function circleRing(c, b) {
@@ -459,13 +464,24 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   /** A path's outline: its line, as wide as set. */
   const pathRing = (line) => (line.length < 2 ? [] : [...offsetLine(line, pathWidth.value / 2), ...offsetLine(line, -pathWidth.value / 2).reverse()]);
   const xz = (p) => [p[0], p[2]];
+  /** With Shift, the point held to the next 45° (to the way the camera looks) from the last one laid, in a polygon, a path or a road. */
+  const snap = (p, shift) => {
+    if (!p || !shift || drag || !points.length || !tool) return p;
+    const k = TOOLS.find((t) => t[0] === tool)?.[3];
+    if (k !== 'line' && !(k === 'shape' && (shape === 'polygon' || shape === 'path'))) return p;
+    const a = points.at(-1), { fwd, right } = axes(), dx = p[0] - a[0], dz = p[2] - a[2];
+    const u = dx * right[0] + dz * right[1], v = dx * fwd[0] + dz * fwd[1], L = Math.hypot(u, v);
+    if (L < 1e-6) return p;
+    const ang = Math.round(Math.atan2(v, u) / (Math.PI / 4)) * (Math.PI / 4), su = Math.cos(ang) * L, sv = Math.sin(ang) * L;
+    return [a[0] + right[0] * su + fwd[0] * sv, p[1], a[2] + right[1] * su + fwd[1] * sv];
+  };
   /** The ring being drawn now (with the pointer where it is). */
   function ringNow(withCursor = true) {
     const c = withCursor && cursor ? [xz(cursor)] : [];
     if (drag) {
       if (shape === 'lasso') return [...drag.pts, ...c];
       const end = c[0] ?? drag.start;
-      return shape === 'rect' ? rectRing(drag.start, end) : circleRing(drag.start, end);
+      return shape === 'rect' ? rectRing(drag.start, end, shiftNow) : circleRing(drag.start, end);
     }
     const pts = [...points.map(xz), ...c];
     return shape === 'path' ? pathRing(pts) : pts;
@@ -477,11 +493,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     ring = ring.map(([x, z]) => [r2(x), r2(z)]);
     if (ring.length < 3 || Math.abs(area(ring)) < 0.5) { toast('Too small: draw it bigger'); return; }
     if (tool === 'paint') {
-      // Over whatever it was drawn on: a lawn or a pavement (as a patch always lies), or a street (just over it).
-      const over = Math.max(0, ...felt.map(([x, y, z]) => y - groundAt(x, z)));
-      // (Well over it, on a bridge's deck or a roof: on the plane through the points it was drawn on.)
-      const lift = over >= 0.7 ? { plane: planeOf(felt) } : over > 0.17 ? { lift: +(over + 0.02).toFixed(3) } : {};
-      push({ kind: 'paint', material: material.value, ring, ...lift }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
+      push({ kind: 'paint', material: material.value, ring, ...liftFor(felt) }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
       toast(`Painted: ${material.label}`);
     } else if (tool === 'water') {
       const level = Math.min(...ring.map(([x, z]) => groundAt(x, z))) - 0.3;
@@ -491,6 +503,21 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
       push({ kind: 'building', ring, ...kindOf(style.value), height: height.value, ...matsOf(wall, roof, glass) }, (e) => live.building(e, edits));
       said(`Building put up: ${style.selectedOptions[0].textContent}`);
     }
+  }
+  /** How a patch drawn on the points [x, y, z] lies: over whatever it was drawn on (a lawn or a pavement, as a patch always lies, or a street, just over it), or on a deck's or roof's plane. */
+  function liftFor(felt) {
+    const over = Math.max(0, ...felt.map(([x, y, z]) => y - groundAt(x, z)));
+    // (Well over it, on a bridge's deck or a roof: on the plane through the points it was drawn on.)
+    return over >= 0.7 ? { plane: planeOf(felt) } : over > 0.17 ? { lift: +(over + 0.02).toFixed(3) } : {};
+  }
+  /** A brush stroke finished: the ground it covered, painted. */
+  function finishSpot(s) {
+    const rings = live.strokeRings(s.pts, size.value);
+    if (!rings) { toast('Nothing painted'); return; }
+    // (A thin line of points sampled for the plane: a long stroke need not all be fitted.)
+    const stepN = Math.max(1, Math.floor(s.felt.length / 60)), felt = s.felt.filter((_, i) => i % stepN === 0);
+    push({ kind: 'paint', material: material.value, rings, ...liftFor(felt) }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
+    toast(`Painted: ${material.label}`);
   }
   /** The plane through points [x, y, z] (least squares): [a, b, c], y = ax + bz + c; level, at their mean, if they are in a line. */
   function planeOf(pts) {
@@ -667,7 +694,9 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     if (!onCanvas(ev)) return;
     ev.stopImmediatePropagation(); ev.preventDefault();
     const kind = TOOLS.find((t) => t[0] === tool)[3];
-    const p = toWorld(ev.clientX, ev.clientY);
+    shiftNow = ev.shiftKey;
+    rawCursor = toWorld(ev.clientX, ev.clientY);
+    const p = snap(rawCursor, shiftNow);
     cursor = p;
     if (tool === 'select') {
       if (moving && sel) {
@@ -681,7 +710,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
       return;
     }
     // The eyedropper (or Alt+click with Paint or the paint can): the surface under the pointer, to paint with.
-    if (tool === 'dropper' || (ev.altKey && (tool === 'paint' || tool === 'fill'))) {
+    if (tool === 'dropper' || (ev.altKey && (tool === 'paint' || tool === 'fill' || tool === 'spot'))) {
       const at = live.surfaceAt(ev.clientX, ev.clientY, stage.camera, host.getBoundingClientRect());
       if (!at) { toast('Nothing there'); return; }
       take(at.material);
@@ -733,6 +762,13 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     }
     if (!p) return;
     if (tool === 'level' && ev.altKey) { target.set(r2(p[1])); toast(`Level to ${r2(p[1])} m`); return; }
+    if (kind === 'stroke') {
+      // Shift+click carries on in a straight line from where the last stroke ended.
+      const from = ev.shiftKey && lastSpot ? lastSpot : null;
+      spot = { pts: from ? [from.pt] : [xz(p)], felt: from ? [from.felt, p] : [p] };
+      if (from) spot.pts.push(xz(p));
+      return;
+    }
     if (kind === 'brush') {
       const e = { kind: 'terrain', op: tool, r: size.value, strength: tool === 'raise' || tool === 'lower' ? strength.value : Math.min(1, strength.value) };
       if (tool === 'flatten') e.target = r2(groundAt(p[0], p[2]));
@@ -783,11 +819,18 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   }, true);
   addEventListener('pointermove', (ev) => {
     if (!on) return;
-    if (host.contains(ev.target)) cursor = tool ? toWorld(ev.clientX, ev.clientY) : null;
-    if (!stroke && !drag) return;
+    shiftNow = ev.shiftKey;
+    if (host.contains(ev.target)) { rawCursor = tool ? toWorld(ev.clientX, ev.clientY) : null; cursor = snap(rawCursor, shiftNow); }
+    if (!stroke && !drag && !spot) return;
     ev.stopImmediatePropagation();
     if (!cursor) return;
-    if (stroke) {
+    if (spot) {
+      // Shift: a straight line from the last point kept, not a path; otherwise each point the pointer passes (a few to the brush's width).
+      if (!ev.shiftKey) {
+        const last = spot.pts.at(-1);
+        if (Math.hypot(cursor[0] - last[0], cursor[2] - last[1]) >= Math.max(0.2, size.value / 4)) { spot.pts.push(xz(cursor)); spot.felt.push(cursor); }
+      }
+    } else if (stroke) {
       const last = stroke.dabs.at(-1), gap = Math.max(1, stroke.e.r ?? size.value) / 3;
       more(dabsAlong(last, xz(cursor), gap));
     } else if (shape === 'lasso') {
@@ -796,6 +839,17 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     }
   }, true);
   addEventListener('pointerup', (ev) => {
+    if (spot) {
+      ev.stopImmediatePropagation();
+      const s = spot;
+      spot = null;
+      shiftNow = ev.shiftKey;
+      // (Let go with Shift held: a straight line on from the last point.)
+      if (cursor && shiftNow) { s.pts.push(xz(cursor)); s.felt.push(cursor); }
+      lastSpot = { pt: s.pts.at(-1), felt: s.felt.at(-1) };
+      finishSpot(s);
+      return;
+    }
     if (stroke) {
       ev.stopImmediatePropagation();
       const s = stroke;
@@ -818,6 +872,10 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     }
   }, true);
   addEventListener('dblclick', (ev) => { if (onCanvas(ev)) ev.stopImmediatePropagation(); }, true);
+  // Shift pressed or let go while the pointer is still: the shape drawn follows it.
+  const shiftKeys = (ev) => { if (ev.key === 'Shift' && shiftNow !== ev.shiftKey) { shiftNow = ev.shiftKey; if (rawCursor) cursor = snap(rawCursor, shiftNow); } };
+  addEventListener('keyup', shiftKeys, true);
+  addEventListener('keydown', shiftKeys, true);
   addEventListener('keydown', (ev) => {
     const typing = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.target instanceof HTMLSelectElement;
     // In the panel's lists and sliders, Escape still works (and lets go of them); other keys are theirs. Elsewhere
@@ -829,7 +887,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     if (!on) return;
     const stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
     if (ev.code === 'Enter' && points.length) { finish(); stop(); }
-    else if (ev.code === 'Escape') { if (points.length || treeFrom || moving || drag) { points = []; treeFrom = null; moving = false; drag = null; } else if (sel) pick(null); else setTool(null); stop(); }
+    else if (ev.code === 'Escape') { if (points.length || treeFrom || moving || drag || spot) { points = []; treeFrom = null; moving = false; drag = null; spot = null; } else if (sel) pick(null); else setTool(null); stop(); }
     else if ((ev.code === 'KeyY' || (ev.code === 'KeyZ' && ev.shiftKey)) && (ev.ctrlKey || ev.metaKey)) { redo(); stop(); }
     else if (ev.code === 'KeyZ' && (ev.ctrlKey || ev.metaKey)) { undo(); stop(); }
     else if (selSign && tool === 'sign') {
@@ -886,7 +944,14 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
       }
       html += points.map((p) => dot(p, '#ffd23f', 4)).join('');
     }
-    if (kind === 'brush' && cursor) html += circle(cursor[0], cursor[2], size.value, tool === 'cut' ? '#ff5050' : '#78b4ff', 'rgba(120,180,255,0.12)');
+    if (spot) {
+      // The stroke so far, as wide as the brush (and, with Shift, the straight line it would go on in).
+      const path = flat([...spot.pts, ...(shiftNow && cursor ? [xz(cursor)] : [])], 0.3, Math.max(...spot.felt.map((f) => f[1])));
+      const a = cursor && screen([cursor[0], cursor[1] + 0.3, cursor[2]]), b = cursor && screen([cursor[0] + size.value, cursor[1] + 0.3, cursor[2]]);
+      const px = a && b ? Math.max(2, Math.hypot(a[0] - b[0], a[1] - b[1]) * 2) : 6;
+      if (path.length) html += `<polyline points="${path.map((q) => q.map((n) => n.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="rgba(255,210,63,0.4)" stroke-width="${px.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    if ((kind === 'brush' || kind === 'stroke') && cursor) html += circle(cursor[0], cursor[2], size.value, tool === 'cut' ? '#ff5050' : '#78b4ff', 'rgba(120,180,255,0.12)');
     // Where the pointer is: a dot exactly there (what a click would take).
     if (cursor && kind && kind !== 'brush') html += dot(cursor, '#fff', 3);
     if (treeFrom) html += dot([treeFrom[0], groundAt(...treeFrom), treeFrom[1]], '#ffd23f', 7);

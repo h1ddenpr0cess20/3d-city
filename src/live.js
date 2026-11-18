@@ -15,7 +15,7 @@ import { buildingOf, drawMedians, drawPonds, editData, editSigns, paintPatch, sh
 import { edgeDistance, inside } from './city/geometry.js';
 import { lay } from './city/ground.js';
 import { cityGroup, cityWorld, signMaterial } from './city/scene.js';
-import { BOARD_AT, boardOn, paintAtlas, signOwner, signs } from './city/storefronts.js';
+import { BOARD_AT, BOARD_HIGH, boardOn, paintAtlas, signOwner, signs } from './city/storefronts.js';
 import { footOf } from './city/buildings.js';
 import { solid as isSolid } from './city/rt/look.js';
 import { Terrain } from './city/terrain.js';
@@ -774,8 +774,21 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     const foot = footOf(p.grid, { rings: [ring] });
     return { ...at, dy: +Math.max(-3, point[1] - (foot + BOARD_AT)).toFixed(2) };
   }
+  /**
+   * The board's corners as it is drawn ([x, y, z] metres, round its face), worked out as signs() does: from its
+   * building's foot, so a frame drawn round it is round it.
+   */
+  function boardCorners(of, key) {
+    const s = boardNow(of, key);
+    if (!s) return null;
+    const [ax, az] = s.A, [bx, bz] = s.B, L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L;
+    const grid = pieceAt(ax, az).grid, foot = footOf(grid, s.b) + (s.dy ?? 0);
+    const y0 = foot + BOARD_AT - BOARD_HIGH / 2, y1 = foot + BOARD_AT + BOARD_HIGH / 2, out = 0.16;
+    const at = (t, y) => [ax + ux * t + s.n[0] * out, y, az + uz * t + s.n[1] * out];
+    return [at(s.t0, y0), at(s.t1, y0), at(s.t1, y1), at(s.t0, y1)];
+  }
   /** The board as it now stands (as edited here, or as built): for the panel. */
   const boardNow = (of, key) => signMade.get(`${of}#${key}`)?.board ?? boardOf(of, key);
 
-  return { sign, newBoard, boardNow, ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
+  return { sign, newBoard, boardNow, boardCorners, ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
 }

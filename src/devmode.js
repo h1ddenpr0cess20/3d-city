@@ -689,13 +689,9 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     if (treeFrom) html += dot([treeFrom[0], groundAt(...treeFrom), treeFrom[1]], '#ffd23f', 7);
     // The board picked: a frame round it.
     if (selSign) {
-      const s = live.boardNow(selSign.of, selSign.key);
-      if (s) {
-        const [ax, az] = s.A, [bx, bz] = s.B, L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L;
-        const at = (t, y) => [ax + ux * t + s.n[0] * 0.2, y, az + uz * t + s.n[1] * 0.2];
-        const g = Math.min(...s.b.rings[0].map(([x, z]) => groundAt(x, z))) + 3.95 + (s.dy ?? 0);
-        html += poly([at(s.t0, g - 0.5), at(s.t1, g - 0.5), at(s.t1, g + 0.5), at(s.t0, g + 0.5)].map(screen).filter(Boolean), '#ffd23f', 'rgba(255,210,63,0.15)', true, 2);
-      }
+      // (Its corners as the board is drawn, from its building's foot.)
+      const c = live.boardCorners(selSign.of, selSign.key);
+      if (c) html += poly(c.map(screen).filter(Boolean), '#ffd23f', 'rgba(255,210,63,0.15)', true, 2);
     }
     // The building selected: its footprint and its top.
     if (sel) {

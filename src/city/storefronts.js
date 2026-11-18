@@ -150,7 +150,7 @@ export const boardWidth = (name, L) => Math.min(BOARD * 8, L - 0.6, Math.max(2.4
 /** How much of its slot in the atlas a board of that width fills. */
 export const boardUsed = (width) => Math.min(1, width / BOARD / 8);
 /** How high a board's middle stands over its building's foot. */
-export const BOARD_AT = AT;
+export const BOARD_AT = AT, BOARD_HIGH = BOARD;
 
 /**
  * A new board for `name` on the wall of footprint `ring` nearest (x, z), its middle there (clear of the wall's ends):

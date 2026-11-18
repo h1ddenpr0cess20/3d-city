@@ -86,7 +86,7 @@ const HINTS = {
  * `roads()`, `trees()`: the buildings ([cell, ring, top, id]), roads ([key, line, width]) and trees ({ x, z }) built;
  * `metro`: the tiles round downtown (told of the edits, for those built from now on), or null.
  */
-export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundAt, toScene, view, shells, roads, trees, host, toast = () => {} }) {
+export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, metro, toWorld, groundAt, toScene, view, shells, roads, trees, host, toast = () => {} }) {
   let server = false;
   fetch('./__edits').then((r) => { server = r.ok && /json/.test(r.headers.get('content-type') ?? ''); list(); }).catch(() => {});
   let saving = null;
@@ -134,7 +134,7 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
     ...TOOLS.filter((t) => t[2] === g).map(([id, label]) => { const b = button(label, () => setTool(tool === id ? null : id)); toolButtons.set(id, b); return b; })));
   const shapeButtons = new Map(SHAPES.map(([id, label]) => [id, button(label, () => setShape(id))]));
 
-  const size = slider('Brush m', 4, 120, 1, 16), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
+  const size = slider('Brush m', 1, 120, 0.5, 16), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
   const pathWidth = slider('Path width m', 0.05, 40, 0.05, 3), reach = slider('Reach m', 5, 400, 5, 80);
   const material = select(PAINTS);
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
@@ -212,6 +212,7 @@ export function createDevMode({ GFX, stage, edits, live, metro, toWorld, groundA
     on = v;
     panel.style.display = svg.style.display = on ? 'block' : 'none';
     opener.style.background = on ? '#4a6fa5' : '#2c3038';
+    onToggle(on);
     if (!on) { setTool(null); svg.innerHTML = ''; } else setTool(tool);
   }
   function list() {

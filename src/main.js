@@ -329,11 +329,14 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { if (['KeyX', 'PageUp'].includes(e.code)) climbKeys.delete(1); else if (['KeyZ', 'PageDown'].includes(e.code)) climbKeys.delete(-1); });
 addEventListener('blur', () => climbKeys.clear());
 const FLY = { speed: 60, boost: 200, climb: 45, floor: 6, ceiling: 1800 };
+/** Dev mode's camera: flying, free of the player (hidden), down to half a metre over the ground. */
+let devCam = false, devWasFlying = false;
 function takeOff() {
   const [wx, wz] = metresOf();
-  flight = { x: ball.x, y: Math.max(ball.y, groundAt(wx, wz) / SCALE) + 60 / SCALE, z: ball.z, vx: 0, vz: 0 };
+  // (In dev mode from where the camera is looking, not high over it.)
+  flight = { x: ball.x, y: Math.max(ball.y, groundAt(wx, wz) / SCALE) + (devCam ? 2 : 60) / SCALE, z: ball.z, vx: 0, vz: 0 };
   pinned = null;
-  hud.toast('Flying: W A S D to go, X up, Z down, Shift for speed, B to land');
+  if (!devCam) hud.toast('Flying: W A S D to go, X up, Z down, Shift for speed, B to land');
 }
 function touchDown() {
   if (!flight) return;
@@ -419,6 +422,13 @@ const flags = createFlags({
 const live = DEV ? createLive({ GFX, scene, city, group, world: coreWorld, worlds: world, World, metro, painted, SCALE }) : null;
 const devmode = DEV ? createDevMode({
   GFX, stage, edits, metro, toWorld, groundAt, host, toast: (m) => hud.toast(m),
+  // Open, the camera flies free (W A S D, X up, Z down) and the player is put away; closed, the player is put down
+  // where the camera is (unless it was flying before).
+  onToggle(on) {
+    if (on === devCam) return;
+    if (on) { devWasFlying = hud.flying; devCam = true; if (!hud.flying) hud.setFly(true); }
+    else { devCam = false; if (!devWasFlying) hud.setFly(false); }
+  },
   live,
   toScene: (x, y, z) => [(x - city.bounds.x0) / SCALE, y / SCALE, (z - city.bounds.z0) / SCALE],
   view: () => ({ x: ball.x * SCALE + city.bounds.x0, z: ball.z * SCALE + city.bounds.z0, camera: { yaw: stage.view.yaw, pitch: stage.view.pitch, zoom: stage.view.zoom } }),
@@ -524,6 +534,7 @@ console.log('ready in', Math.round(performance.now()), 'ms');
 if (devmode && params.has('dev')) devmode.toggle(true);
 stage.run((dt) => {
   devmode?.update();
+  if (avatar) avatar.group.visible = !devCam;
   spire?.update(dt);
   {
     // Turn the current to the river's way where the camera is, smoothly, so a bend is not a jolt.
@@ -569,7 +580,7 @@ stage.run((dt) => {
     flight.vz += (az * sp - flight.vz) * Math.min(1, dt * 3);
     flight.x += flight.vx * dt; flight.z += flight.vz * dt;
     const fx = flight.x * SCALE + city.bounds.x0, fz = flight.z * SCALE + city.bounds.z0;
-    flight.y = Math.max(groundAt(fx, fz) / SCALE + FLY.floor / SCALE, Math.min(FLY.ceiling / SCALE, flight.y + dir * (boosting ? 2.4 : 1) * FLY.climb / SCALE * dt));
+    flight.y = Math.max(groundAt(fx, fz) / SCALE + (devCam ? 0.5 : FLY.floor) / SCALE, Math.min(FLY.ceiling / SCALE, flight.y + dir * (boosting ? 2.4 : 1) * FLY.climb / SCALE * dt));
     if (metro) {
       const [ex0, ez0, ex1, ez1] = metro.edge.map((v, i) => (v - (i % 2 ? city.bounds.z0 : city.bounds.x0)) / SCALE);
       flight.x = Math.max(ex0 + 2, Math.min(ex1 - 2, flight.x)); flight.z = Math.max(ez0 + 2, Math.min(ez1 - 2, flight.z));

@@ -44,6 +44,8 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
   const tiles = new Map(); // key -> { state: 'asked' | 'built', group, world, ground, names }
   const queue = [];
   const pool = [];
+  // Which edits the workers were last given (dev mode's): each is given them again only when it builds a tile.
+  let editsVersion = 0;
   for (let n = 0; n < WORKERS; n++) {
     const w = new Worker(new URL('./metro.worker.js', import.meta.url), { type: 'module' });
     const ready = new Promise((resolve) => {
@@ -68,6 +70,8 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
       else if (tiles.get(job.key) === t) place(job.key, t, data.tile);
       give(worker);
     };
+    // (The edits made in dev mode since it last had them, only when it is to build with them.)
+    if (worker.edits !== editsVersion) { worker.w.postMessage({ edits: shared.edits }); worker.edits = editsVersion; }
     worker.w.postMessage({ i: job.i, j: job.j, file: job.file, base });
   }
 
@@ -158,7 +162,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     *boards() { for (const [key, t] of tiles) if (t.boards) for (const s of t.boards) yield { ...s, tile: key }; },
     *trees() { for (const t of tiles.values()) if (t.trees) for (const [, list] of t.trees) yield* list; },
     /** The edits made in dev mode, for the tiles built from now on. */
-    setEdits(list) { shared.edits = list; for (const { w } of pool) w.postMessage({ edits: list }); },
+    setEdits(list) { shared.edits = list; editsVersion++; },
     /** The street lamps of the built tiles: [x, y, z] metres, where each one's light hangs. */
     *lamps() { for (const t of tiles.values()) if (t.lamps) yield* t.lamps; },
     /** The named streets of the built tiles: [{ name, line }]. */

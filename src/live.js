@@ -267,7 +267,18 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     extra.add(g);
     // What the ball runs into or rolls on, as a piece of its world of its own.
     if (solid?.length || trunks?.length) {
-      const w = cityWorld(World, solid ?? [], bounds, trunks ?? [], solid?.length ? true : [at[0] - 4, at[1] - 4, at[0] + 4, at[1] + 4]);
+      // Just over what it holds (`true` would start from all of downtown's bounds: a grid of 400,000 cells for a
+      // patch of paint, every time, the spikes and the pauses).
+      let box = [at[0] - 4, at[1] - 4, at[0] + 4, at[1] + 4];
+      if (solid?.length) {
+        box = [Infinity, Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < solid.length; i += 3) {
+          if (solid[i] < box[0]) box[0] = solid[i]; if (solid[i] > box[2]) box[2] = solid[i];
+          if (solid[i + 2] < box[1]) box[1] = solid[i + 2]; if (solid[i + 2] > box[3]) box[3] = solid[i + 2];
+        }
+      }
+      for (const [x, z, r] of trunks ?? []) box = [Math.min(box[0], x - r), Math.min(box[1], z - r), Math.max(box[2], x + r), Math.max(box[3], z + r)];
+      const w = cityWorld(World, solid ?? [], bounds, trunks ?? [], box);
       worlds.add(w);
       g.userData.world = w;
     }
@@ -489,7 +500,8 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   function paint(e, order) {
     const [x, z] = (e.rings?.[0] ?? e.ring)[0], b = new Builder();
     paintPatch(b, pieceAt(x, z).grid, e, order);
-    return show(b.finish(), [x, z], [], { solid: b.solid });
+    // (Not solid of its own: it lies centimetres over what the ball rolls on there already. Rebuilt, it is.)
+    return show(b.finish(), [x, z]);
   }
   const boxOf = (pts, pad) => {
     const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);

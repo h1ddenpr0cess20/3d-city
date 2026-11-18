@@ -84,7 +84,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     // (Whose its triangles are, by number: dev mode takes away just a building's or a road's.)
     world.owners = built.solidOwners ?? [];
     worlds.add(world);
-    Object.assign(t, { state: 'built', group, world, shells: built.shells ?? [], roads: built.roads ?? [], trees: built.trees ?? [], ground: built.ground, names: built.names, lamps: built.lamps ?? [], drive: built.drive ?? [], lots: built.lots ?? [] });
+    Object.assign(t, { state: 'built', group, world, shells: built.shells ?? [], roads: built.roads ?? [], boards: built.boards ?? [], trees: built.trees ?? [], ground: built.ground, names: built.names, lamps: built.lamps ?? [], drive: built.drive ?? [], lots: built.lots ?? [] });
     const b = backdrops.get(key);
     if (b) b.visible = false;
     metro.onTile?.(key, t);
@@ -155,6 +155,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     /** For dev mode: the built tiles' buildings ([cell, ring, top, id]), roads ([key, line, width]) and trees ([cell, [placed]]). */
     *shells() { for (const t of tiles.values()) if (t.shells) yield* t.shells; },
     *roads() { for (const t of tiles.values()) if (t.roads) yield* t.roads; },
+    *boards() { for (const [key, t] of tiles) if (t.boards) for (const s of t.boards) yield { ...s, tile: key }; },
     *trees() { for (const t of tiles.values()) if (t.trees) for (const [, list] of t.trees) yield* list; },
     /** The edits made in dev mode, for the tiles built from now on. */
     setEdits(list) { shared.edits = list; for (const { w } of pool) w.postMessage({ edits: list }); },

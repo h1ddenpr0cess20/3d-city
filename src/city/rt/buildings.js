@@ -340,7 +340,9 @@ export class Designs {
   design(M, b, ring, area, names, near) {
     let look = LOOKS[b.id] ?? (b.name ? LOOKS[b.name] : null) ?? null;
     const h = b.fixedHeight ? +b.height : look?.height ? +look.height : heightOf(b);
-    let kind = look ? 'landmark' : archetype(b, h, area, names);
+    // (Of its height as the map has it, if dev mode has made it taller or shorter: it is still the kind it was.)
+    const kh = b.kindHeight ?? h;
+    let kind = look ? 'landmark' : archetype(b, kh, area, names);
     // Built as a house whatever its use says: the Jenison Museum, an old house with a turret.
     const featured = FEATURED[b.name];
     if (featured) { kind = 'heritage'; look = null; }
@@ -352,7 +354,7 @@ export class Designs {
     }
     const c0 = centroid(ring);
     if (!this.creative && !look && !featured && !styled) {
-      if (['house', 'townhouse', 'apartments'].includes(kind) && inHeritageHill(...c0) && area >= 55 && area <= 700 && h <= 18) kind = 'heritage';
+      if (['house', 'townhouse', 'apartments'].includes(kind) && inHeritageHill(...c0) && area >= 55 && area <= 700 && kh <= 18) kind = 'heritage';
       else if (CORE_KINDS.includes(kind) && Math.hypot(c0[0] - CORE[0], c0[1] - CORE[1]) < CORE[2]) {
         // Downtown, the buildings the table does not name look as 3d-city dressed them.
         let cl = coreLook(b, h, b.id);

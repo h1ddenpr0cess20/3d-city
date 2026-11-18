@@ -425,6 +425,8 @@ const live = DEV ? createLive({
   GFX, scene, city, group, world: coreWorld, worlds: world, World, metro, painted, SCALE,
   // Every building's outline ([cell, ring, top, id]): which building a porch beside one is part of.
   *shells() { yield* city.builder.designs?.shells ?? []; if (metro) yield* metro.shells(); },
+  // The shops' boards as built, to edit.
+  *boards() { yield* city.boards ?? []; if (metro) yield* metro.boards(); },
 }) : null;
 const devmode = DEV ? createDevMode({
   GFX, stage, edits, metro, toWorld, groundAt, host, toast: (m) => hud.toast(m),

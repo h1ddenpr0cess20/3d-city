@@ -5,9 +5,9 @@ import { devosHall, devosPlace, vitesse as designVitesse } from './rt/landmarks.
 import { shopfronts, signs } from './storefronts.js';
 import { MARKET, downtownMarket } from './market.js';
 import { STATION, stationCanopy } from './transit.js';
-import { dress, drape, groundRoads, lay, skirt, widthOf } from './ground.js';
+import { dress, drape, groundRoads, lay, roadOwner, skirt, widthOf } from './ground.js';
 import { Terrain } from './terrain.js';
-import { drawMedians, drawPonds, editData, editTrees, paintGround, roadKey, shapeGround } from './edits.js';
+import { drawMedians, drawPonds, editData, editSigns, editTrees, paintGround, roadKey, shapeGround } from './edits.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
 import { rangesOf, skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
@@ -454,6 +454,8 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   }
 
   // The buildings; in a tile, those with a shop, a bar or a restaurant in them dressed as a main street's, with signs.
+  // (Every building with an id first, as editData gives them: a shop's board is noted as its building's.)
+  data = { ...data, buildings: data.buildings.map((b, i) => (b.id ? b : { ...b, id: `${tile?.key ?? 'core'}_${i}` })) };
   if (data.places) boards = shopfronts(data.buildings, data.places, data.roads);
   // Every other footprint is built as its kind of building in Rivertown's designs (rt/buildings.js), on 3d-city's
   // ground; they work in Blender's frame (x east, y north), so a point (x, z) here is (x, -z) there.
@@ -463,8 +465,12 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   builder.designs = { cells: designs.lazy, make: (entries) => designs.detail(entries), range: 'detail', one: true, shells: designs.shells };
   const placesAt = placeIndex(data.places ?? []);
   const boarded = new Set(boards.map((s) => s.b));
+  // The boards as edited by hand in dev mode: changed, moved, taken down, put up.
+  boards = editSigns(boards, data.edits, data.buildings);
   // The buildings built their own way (not by the designs) have an outline among the designs' too, so dev mode can
   // pick them (and the camera knows when it is inside one).
+  /** Builds with `fn` as `owner`'s (Builder.owner): what it draws is that building's, for dev mode. */
+  const as = (owner, fn) => { const was = builder.owner; builder.owner = owner; try { fn(); } finally { builder.owner = was; } };
   const ownWay = (b) => {
     const r = b.rings?.[0];
     if (!r?.length) return;
@@ -473,9 +479,9 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   };
   data.buildings.forEach((b, i) => {
     if (b.id === STAGE_ID) return;
-    if (b.name === MARKET && !b.style && !b.look) { downtownMarket(builder, terrain, b, data.lidar?.[b.id], i); ownWay(b); return; }
-    if (b.id === STATION.canopy && !b.style && !b.look) { stationCanopy(builder, terrain, b); ownWay(b); return; }
-    if (b.name === 'DeVos Place Convention Center' && b.rings?.[0] && !b.style && !b.look) { devosPlace(builder, (x, y) => terrain.heightAt(x, -y), b.rings[0]); ownWay(b); return; }
+    if (b.name === MARKET && !b.style && !b.look) { as(b.id, () => downtownMarket(builder, terrain, b, data.lidar?.[b.id], i)); ownWay(b); return; }
+    if (b.id === STATION.canopy && !b.style && !b.look) { as(b.id, () => stationCanopy(builder, terrain, b)); ownWay(b); return; }
+    if (b.name === 'DeVos Place Convention Center' && b.rings?.[0] && !b.style && !b.look) { as(b.id, () => devosPlace(builder, (x, y) => terrain.heightAt(x, -y), b.rings[0])); ownWay(b); return; }
     const outer = b.rings?.[0];
     if (!outer || outer.length < 3) return;
     if (!b.id) b = { ...b, id: `${tile?.key ?? 'core'}_${i}` };
@@ -487,13 +493,15 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // The places that are more than a footprint: Rosa Parks Circle, the art museum's porch, the planetarium, the Calder.
   if (!tile) {
     rosaParks(builder, terrain);
-    museumPorch(builder, terrain, data.buildings);
-    museumDomes(builder, terrain, data.buildings, data.lidar);
+    // (The porch and the domes are their museums', the river hall DeVos Place's: dev mode takes them with them.)
+    const idOf = (name) => data.buildings.find((b) => b.name === name)?.id ?? null;
+    as(idOf('Grand Rapids Art Museum'), () => museumPorch(builder, terrain, data.buildings));
+    as(idOf('Grand Rapids Public Museum'), () => museumDomes(builder, terrain, data.buildings, data.lidar));
     fordGrave(builder, terrain);
     // La Grande Vitesse and DeVos Place's river hall as Rivertown modeled them (rt/landmarks.js).
     const groundAt = (x, y) => terrain.heightAt(x, -y);
     designVitesse(builder, groundAt);
-    devosHall(builder, groundAt);
+    as(idOf('DeVos Place Convention Center'), () => devosHall(builder, groundAt));
     amwayStadium(builder, terrain);
     acrisureAmphitheater(builder, terrain);
   }
@@ -534,9 +542,11 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
 
   // What the tile's sign atlas is to say: each board's name, kind and slot.
   const signed = boards.map(({ name, kind, slot, used }) => ({ name, kind, slot, used }));
+  // For dev mode to pick and edit a board by: where it is, and its building's outline.
+  const boardsOut = boards.map((s) => ({ ...s, b: { id: s.b.id, rings: s.b.rings } }));
   // For dev mode to pick a road by: each one's key, line and width.
   const pick = { roads: data.roads.filter((r) => !r.ctx && r.line?.length > 1).map((r) => [roadKey(r), r.line, widthOf(r)]) };
-  return { builder, terrain, bridges, bounds: { x0, x1, z0, z1 }, signs: signed, pick };
+  return { builder, terrain, bridges, bounds: { x0, x1, z0, z1 }, signs: signed, pick, boards: boardsOut };
 }
 
 /** How far past a tile's `box` its streets, paths and buildings reach, in whole 8 m cells (at most 1.2 km). */
@@ -611,7 +621,10 @@ function riverwalkWall(builder, terrain, roads) {
     const w = v.slice(Math.max(0, i - k), Math.min(v.length, i + k + 1)).sort((a, b) => a - b);
     return w[w.length >> 1];
   });
+  const ownerWas = builder.owner;
   for (const r of roads) {
+    // (Its wall and rail are its road's: Builder.owner.)
+    builder.owner = roadOwner(r);
     const hw = widthOf(r) / 2, ranges = rangesOf(r);
     const pts = sampleLine(r.line, STEP);
     let total = 0;
@@ -628,6 +641,7 @@ function riverwalkWall(builder, terrain, roads) {
       i = j + 1;
     }
   }
+  builder.owner = ownerWas;
 
   /** One unbroken run of the walk: its paving, its wall and its rail. */
   function riverRun(raw, hw) {

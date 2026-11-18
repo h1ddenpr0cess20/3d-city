@@ -1186,9 +1186,12 @@ function bank(builder, terrain, seg, across, blocked, over = null) {
 export function dress(builder, bridges, terrain = null, blocked = null) {
   const concrete = 'surface:concrete';
   const pale = [0.8, 0.78, 0.74], soffit = [0.58, 0.57, 0.55];
+  const ownerWas = builder.owner;
   for (const bridge of bridges) {
     const { left, right, walk, deck, blue } = bridge;
     probes.road = bridge.road;
+    // (Its deck, rails and piers are its road's: Builder.owner.)
+    if (builder.owner !== undefined) builder.owner = roadOwner(bridge.road);
     const n = left.length;
     // Other roads' surfaces at (x, z) (the heights of them), without this road's own.
     const over = bridges.over ? (x, z) => bridges.over(x, z, bridge.road, 0.3) : null;
@@ -1349,4 +1352,5 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
       }
     }
   }
+  if (builder.owner !== undefined) builder.owner = ownerWas;
 }

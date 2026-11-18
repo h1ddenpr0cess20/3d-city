@@ -142,12 +142,54 @@ export function shopfronts(buildings, places, roads) {
   return boards;
 }
 
+/** A board as the owner of what is drawn of it (Builder.owner): its building's, and so taken away with it. */
+export const signOwner = (id, name) => `${id}#sign:${name}`;
+
+/** How wide a board is for a name, on a wall `L` metres long (as shopfronts sizes them). */
+export const boardWidth = (name, L) => Math.min(BOARD * 8, L - 0.6, Math.max(2.4, 0.34 * name.length + 0.9));
+/** How much of its slot in the atlas a board of that width fills. */
+export const boardUsed = (width) => Math.min(1, width / BOARD / 8);
+/** How high a board's middle stands over its building's foot. */
+export const BOARD_AT = AT;
+
+/**
+ * A new board for `name` on the wall of footprint `ring` nearest (x, z), its middle there (clear of the wall's ends):
+ * { A, B, n, L, t0, t1 }, or null if there is no wall long enough.
+ */
+export function boardOn(ring, x, z, name) {
+  const pts = ring.length > 1 && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1] ? ring.slice(0, -1) : ring;
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; area += p[0] * q[1] - q[0] * p[1]; }
+  let best = null;
+  for (let i = 0; i < pts.length; i++) {
+    const A = pts[i], B = pts[(i + 1) % pts.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    if (L < 2.6) continue;
+    const ux = (B[0] - A[0]) / L, uz = (B[1] - A[1]) / L;
+    const t = Math.max(0, Math.min(L, (x - A[0]) * ux + (z - A[1]) * uz));
+    const d = Math.hypot(A[0] + ux * t - x, A[1] + uz * t - z);
+    if (!best || d < best.d) {
+      // Outward: to the right of the way round for a counter-clockwise ring (x east, z south), else the left.
+      const n = area > 0 ? [uz, -ux] : [-uz, ux];
+      best = { A, B, L, n, t, d };
+    }
+  }
+  if (!best) return null;
+  const width = boardWidth(name, best.L);
+  if (width < 2) return null;
+  const c = Math.max(width / 2 + 0.3, Math.min(best.L - width / 2 - 0.3, best.t));
+  return { A: best.A, B: best.B, n: best.n, L: best.L, t0: +(c - width / 2).toFixed(2), t1: +(c + width / 2).toFixed(2) };
+}
+
 /** The boards and their awnings into `builder`, the boards on material `sign:<key>` (the tile's atlas, `rows` slots high). */
 export function signs(builder, terrain, boards, key, footOf) {
   const rows = atlasRows(boards.length);
   const W = SLOT.w * SLOT.cols, H = SLOT.h * rows;
+  const ownerWas = builder.owner;
   for (const s of boards) {
-    const foot = footOf(s.b);
+    // (A shop's board, frame and awning are its building's: dev mode takes them with it, Builder.owner.)
+    if (builder.owner !== undefined) builder.owner = s.b.id != null ? signOwner(s.b.id, s.key ?? s.name) : null;
+    // (`dy`: raised or lowered by hand in dev mode; its awning with it.)
+    const foot = footOf(s.b) + (s.dy ?? 0);
     const [ax, az] = s.A, [bx, bz] = s.B, L = Math.hypot(bx - ax, bz - az);
     const ux = (bx - ax) / L, uz = (bz - az) / L, [nx, nz] = s.n;
     // Seen from the street (looking along -n), its right hand is (nz, -nx): the board reads left to right that way,
@@ -211,6 +253,7 @@ export function signs(builder, terrain, boards, key, footOf) {
       builder.quad('prop:cloth', p(vl, reach, a1 - 0.25), p(vr, reach, a1 - 0.25), p(vr, reach, a1), p(vl, reach, a1), [0, 0], [1, 0], [1, 1], [0, 1], awning, n);
     }
   }
+  if (builder.owner !== undefined) builder.owner = ownerWas;
 }
 
 /** The businesses that keep their awnings and umbrellas. */

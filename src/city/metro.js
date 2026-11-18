@@ -54,6 +54,7 @@ export function buildTile(data, i, j, shared) {
     designs: [...(city.builder.designs?.cells ?? new Map())],
     shells: city.builder.designs?.shells ?? [],
     roads: city.pick.roads,
+    boards: city.boards,
     signs: city.signs,
     lamps: city.builder.lamps ?? [],
     // Its streets, for keeping a player on the roads (drive mode).

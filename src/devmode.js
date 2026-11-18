@@ -60,7 +60,7 @@ const TOOLS = [
   ['paint', 'Paint', 'Ground', 'shape'], ['fill', 'Paint can', 'Ground', 'click'], ['dropper', 'Eyedropper', 'Ground', 'click'], ['water', 'Water', 'Ground', 'shape'],
   ['road', 'Road', 'Build', 'line'], ['building', 'Building', 'Build', 'shape'], ['tree', 'Tree', 'Build', 'click'],
   ['select', 'Select', 'Edit', 'click'], ['unroad', 'Delete road', 'Edit', 'click'], ['cut', 'Cut trees', 'Edit', 'brush'],
-  ['treemove', 'Move tree', 'Edit', 'click'],
+  ['treemove', 'Move tree', 'Edit', 'click'], ['sign', 'Signs', 'Edit', 'click'],
 ];
 /** How a patch, a pond or a footprint is drawn. */
 const SHAPES = [['polygon', 'Polygon'], ['rect', 'Rectangle'], ['circle', 'Circle'], ['lasso', 'Lasso'], ['path', 'Path']];
@@ -76,6 +76,7 @@ const HINTS = {
   tree: 'Click to plant a tree.', select: 'Click a building. Arrow keys nudge it, [ ] turn it, Delete removes it.',
   fill: 'Click a surface: all of it that joins up (as far as the reach) is painted with the surface chosen. Alt+click takes up a surface.',
   dropper: 'Click any surface to take it up as the one to paint with.',
+  sign: 'Click a board to pick it: ← → slide it along its wall (Shift: a metre), ↑ ↓ raise or lower it, Delete takes it down; type its words and press Enter. Click a wall with none to put one up, with the words typed.',
   unroad: 'Click a road or path to take it away.', cut: 'Drag over the trees to take them away.', treemove: 'Click a tree, then where it is to go.',
 };
 
@@ -143,16 +144,18 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   const style = select(KINDS), wall = select(mats(WALL_MATERIALS)), roof = select(mats(ROOF_MATERIALS)), glass = select(mats(GLASS_MATERIALS));
   const height = slider('Height m', 3, 150, 0.5, 12);
   const treeH = slider('Tree height', 3, 30, 0.5, 12), conifer = el('input', { type: 'checkbox' });
+  const signText = el('input', { type: 'text', placeholder: 'The words on the board', style: { cssText: 'flex:1;min-width:0;background:#2c3038;color:#eee;border:1px solid #444;border-radius:6px;padding:3px 5px;font:inherit' } });
+  const signKind = select([['shop', 'Shop'], ['food', 'Restaurant'], ['drink', 'Bar'], ['venue', 'Venue']]);
   const opts = {
     shape: row(el('span', { textContent: 'Shape', style: { cssText: 'width:44px;color:#99a' } }), ...shapeButtons.values()), pathWidth: pathWidth.el, reach: reach.el,
     size: size.el, strength: strength.el, target: target.el, material: labelled('Surface', material), roadKind: labelled('Kind', roadKind),
     walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, median: median.el, medianSurface: labelled('Median of', medianSurface), style: labelled('Style', style), wall: labelled('Walls', wall), roof: labelled('Roof', roof), glass: labelled('Glass', glass), height: height.el,
-    treeH: treeH.el, conifer: labelled('Conifer', conifer),
+    treeH: treeH.el, conifer: labelled('Conifer', conifer), signText: labelled('Words', signText), signKind: labelled('Kind', signKind),
   };
   const USES = {
     raise: ['size', 'strength'], lower: ['size', 'strength'], smooth: ['size', 'strength'], flatten: ['size', 'strength'], level: ['size', 'strength', 'target'],
     paint: ['shape', 'pathWidth', 'material'], fill: ['material', 'reach'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'roadWidth', 'median', 'medianSurface'],
-    building: ['shape', 'pathWidth', 'style', 'height', 'wall', 'roof', 'glass'], tree: ['treeH', 'conifer'], select: [], unroad: [], cut: ['size'], treemove: [],
+    building: ['shape', 'pathWidth', 'style', 'height', 'wall', 'roof', 'glass'], tree: ['treeH', 'conifer'], select: [], unroad: [], cut: ['size'], treemove: [], sign: ['signText', 'signKind'],
   };
   const hint = el('div', { style: { cssText: 'color:#aab;font-size:12px;margin:4px 0;line-height:1.35' } });
   // The building selected.
@@ -185,7 +188,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
   svg.setAttribute('style', 'position:fixed;inset:0;width:100%;height:100%;z-index:21;pointer-events:none;display:none');
   document.body.append(svg);
 
-  let on = false, points = [], cursor = null, sel = null, treeFrom = null;
+  let on = false, points = [], cursor = null, sel = null, treeFrom = null, selSign = null;
   let stroke = null; // a brush stroke being dragged: { e, dabs, saved }
   let drag = null; // a rectangle, circle or lasso being dragged: { start, pts }
   let before = null; // the tool in hand before the eyedropper
@@ -201,6 +204,7 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
       ? `${SHAPE_HINTS[shape]}${id === 'water' ? ' It is dug out and filled.' : ''}` : HINTS[id];
     points = []; treeFrom = null; moving = false; drag = null;
     if (id !== 'select') pick(null);
+    if (id !== 'sign') selSign = null;
     host.style.cursor = id ? 'crosshair' : '';
   }
   function setShape(id) {
@@ -397,6 +401,33 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     said('Building removed');
     pick(null);
   }
+  /**
+   * An edit to the board picked: its words, slid, raised or lowered (folded into the last edit if that only moved it
+   * too), or taken down.
+   */
+  function signEdit(change) {
+    if (!selSign) return;
+    const last = edits.at(-1), moving = !change.remove && change.text == null;
+    if (moving && last?.kind === 'sign' && last.of === selSign.of && last.name === selSign.key && undos.has(last) && last.text == null && !last.remove) {
+      undos.get(last)?.();
+      if (change.dt) last.dt = r2((last.dt ?? 0) + change.dt);
+      if (change.dy) last.dy = r2((last.dy ?? 0) + change.dy);
+      const u = live.sign(last, edits);
+      if (u) undos.set(last, u); else undos.delete(last);
+      save();
+      return;
+    }
+    push({ kind: 'sign', of: selSign.of, name: selSign.key, ...change }, (x) => live.sign(x, edits));
+    if (change.remove) said('Board taken down');
+  }
+  signText.addEventListener('keydown', (ev) => {
+    if (ev.code !== 'Enter' || !selSign) return;
+    ev.preventDefault();
+    signEdit({ text: signText.value.trim(), signKind: signKind.value });
+    signText.blur();
+    said('Board changed');
+  });
+
   /** Moves the selected building, folded into the last edit if that moved it too. */
   function shift(dx, dz, dturn = 0) {
     if (!sel) return;
@@ -464,6 +495,30 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
       if (!at) { toast('Nothing there'); return; }
       take(at.material);
       if (tool === 'dropper') setTool(before ?? 'paint');
+      return;
+    }
+    if (tool === 'sign') {
+      const hit = live.ownerAt(ev.clientX, ev.clientY, stage.camera, host.getBoundingClientRect());
+      const own = hit?.owner ?? '';
+      if (own.includes('#sign:')) {
+        // A board: picked, its words in the box.
+        const at = own.indexOf('#sign:');
+        selSign = { of: own.slice(0, at), key: own.slice(at + 6) };
+        const s = live.boardNow(selSign.of, selSign.key);
+        signText.value = s?.name ?? '';
+        if (s?.kind) signKind.value = s.kind;
+        toast(`Board: ${signText.value}`);
+        return;
+      }
+      // A building's wall: a board put up there.
+      const b = live.buildingAt(ev.clientX, ev.clientY, stage.camera, host.getBoundingClientRect(), shells());
+      if (!b || !hit) { toast('Click a board, or a building’s wall to put one up'); return; }
+      const text = signText.value.trim() || 'New sign';
+      const at = live.newBoard(b.id, hit.point, text);
+      if (!at) { toast('No wall there long enough for a board'); return; }
+      const e = push({ kind: 'newsign', of: b.id, text, signKind: signKind.value, ...at }, (x) => live.sign(x, edits));
+      selSign = { of: b.id, key: e.id };
+      said(`Board put up: ${text}`);
       return;
     }
     if (tool === 'fill') {
@@ -574,6 +629,14 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     if (ev.code === 'Enter' && points.length) { finish(); stop(); }
     else if (ev.code === 'Escape') { if (points.length || treeFrom || moving || drag) { points = []; treeFrom = null; moving = false; drag = null; } else if (sel) pick(null); else setTool(null); stop(); }
     else if (ev.code === 'KeyZ' && (ev.ctrlKey || ev.metaKey)) { undo(); stop(); }
+    else if (selSign && tool === 'sign') {
+      const step = ev.shiftKey ? 1 : 0.25;
+      if (ev.code === 'Delete' || ev.code === 'Backspace') { signEdit({ remove: true }); selSign = null; stop(); }
+      else if (ev.code === 'ArrowLeft') { signEdit({ dt: -step }); stop(); }
+      else if (ev.code === 'ArrowRight') { signEdit({ dt: step }); stop(); }
+      else if (ev.code === 'ArrowUp') { signEdit({ dy: 0.25 }); stop(); }
+      else if (ev.code === 'ArrowDown') { signEdit({ dy: -0.25 }); stop(); }
+    }
     else if (sel && tool === 'select') {
       // A metre a press (five with Shift), the way the camera looks.
       const { fwd, right } = axes(), step = ev.shiftKey ? 5 : 1;
@@ -624,6 +687,16 @@ export function createDevMode({ onToggle = () => {}, GFX, stage, edits, live, me
     // Where the pointer is: a dot exactly there (what a click would take).
     if (cursor && kind && kind !== 'brush') html += dot(cursor, '#fff', 3);
     if (treeFrom) html += dot([treeFrom[0], groundAt(...treeFrom), treeFrom[1]], '#ffd23f', 7);
+    // The board picked: a frame round it.
+    if (selSign) {
+      const s = live.boardNow(selSign.of, selSign.key);
+      if (s) {
+        const [ax, az] = s.A, [bx, bz] = s.B, L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L;
+        const at = (t, y) => [ax + ux * t + s.n[0] * 0.2, y, az + uz * t + s.n[1] * 0.2];
+        const g = Math.min(...s.b.rings[0].map(([x, z]) => groundAt(x, z))) + 3.95 + (s.dy ?? 0);
+        html += poly([at(s.t0, g - 0.5), at(s.t1, g - 0.5), at(s.t1, g + 0.5), at(s.t0, g + 0.5)].map(screen).filter(Boolean), '#ffd23f', 'rgba(255,210,63,0.15)', true, 2);
+      }
+    }
     // The building selected: its footprint and its top.
     if (sel) {
       const g = Math.min(...sel.ring.map(([x, z]) => groundAt(x, z)));

@@ -76,3 +76,19 @@ test('a boulevard is two carriageways, one each way, with its median between and
   assert.equal(d.medians.length, 1);
   assert.ok(walks.every((w) => Math.abs(w.line[0][1] - 100) > 7 + 5));
 });
+
+test('dev mode edits change, move, take down and put up shop boards', async () => {
+  const { editSigns } = await import('../src/city/edits.js');
+  const b = { id: 'x', rings: square(0, 0, 10) };
+  const boards = [{ name: 'Old', kind: 'shop', b, A: [0, 0], B: [10, 0], n: [0, -1], L: 10, t0: 2, t1: 5 }, { name: 'Gone', kind: 'shop', b, A: [0, 0], B: [10, 0], n: [0, -1], L: 10, t0: 6, t1: 9 }];
+  const out = editSigns(boards, [
+    { kind: 'sign', of: 'x', name: 'Old', text: 'New words', dt: 1, dy: 0.5 },
+    { kind: 'sign', of: 'x', name: 'Gone', remove: true },
+    { id: 'n1', kind: 'newsign', of: 'x', text: 'Put up', A: [10, 0], B: [10, 10], n: [1, 0], L: 10, t0: 3, t1: 6 },
+    { kind: 'sign', of: 'x', name: 'n1', dy: -1 },
+  ], [b]);
+  assert.deepEqual(out.map((s) => [s.key, s.name, s.slot]), [['Old', 'New words', 0], ['n1', 'Put up', 1]]);
+  assert.equal(out[0].t0, 3);
+  assert.equal(out[0].dy, 0.5);
+  assert.equal(out[1].dy, -1);
+});

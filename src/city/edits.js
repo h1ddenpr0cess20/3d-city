@@ -26,6 +26,10 @@
  *   { kind: 'style', of, style?, look?, height?, wall?, roof?, glass? }
  *                                                           a building built as another kind (or as a landmark looks),
  *                                                           to another height, or in other materials
+ *   { kind: 'sign', of, name, text?, dt?, dy?, remove? } a shop's board (`of` its building, `name` the one it had):
+ *                                                           its words, slid along its wall, up or down, or taken down
+ *   { kind: 'newsign', of, text, signKind?, A, B, n, L, t0, t1, dy? }
+ *                                                           a board put up on a building's wall
  *   { kind: 'move', of, dx, dz, turn? }                     a building moved (and turned, radians, about its middle)
  *
  * Each also has an `id` of its own (the edit's, for undoing it). What is put somewhere (a road, a building, a pond, a
@@ -36,7 +40,8 @@ import { edgeDistance, inside } from './geometry.js';
 import { SURFACES } from './surfaces.js';
 import { recipe } from './rt/look.js';
 import { LOOKS } from './rt/looks.js';
-import { PALETTES } from './rt/buildings.js';
+import { PALETTES, heightOf } from './rt/buildings.js';
+import { boardUsed } from './storefronts.js';
 
 /**
  * Every surface the city is drawn in, that may be painted on the ground: [group, [material, label], …]. The ground's
@@ -216,7 +221,8 @@ export function editData(data, edits = [], { own = null, hole = null, key = 'cor
       if (st?.style) { out.style = st.style; delete out.look; }
       if (st?.look) { out.look = st.look; delete out.style; }
       for (const k of ['wall', 'roof', 'glass']) if (st?.[k]) out[k] = st[k];
-      if (st?.height) { out.height = st.height; out.floors = null; out.fixedHeight = true; }
+      // (Built to the height set, but as the kind of building it was at its own height, a kind not being chosen.)
+      if (st?.height) { out.kindHeight ??= heightOf({ ...b, measured: lidar?.[b.id] ?? b.measured }); out.height = st.height; out.floors = null; out.fixedHeight = true; }
       if (mv) {
         const [cx, cz] = mid(b.rings[0]);
         out.rings = b.rings.map((r) => shift(r, cx, cz, mv.dx, mv.dz, mv.turn));
@@ -282,6 +288,35 @@ export function editTrees(trees = [], edits = [], own = null, hole = null) {
     }
   }
   return [kept, planted];
+}
+
+/**
+ * The shops' boards as edited (`boards` as shopfronts() makes them, for `buildings`): words changed, slid along their
+ * walls, raised or lowered, taken down; and boards put up. Each keeps the name it had as `key` (what it is known by,
+ * and noted as, after its words change); the atlas slots are numbered again.
+ */
+export function editSigns(boards = [], edits = [], buildings = []) {
+  const out = boards.map((s) => ({ ...s, key: s.key ?? s.name }));
+  let byId = null;
+  for (const e of edits) {
+    if (e.kind === 'sign') {
+      const i = out.findIndex((s) => s.b.id === e.of && s.key === e.name);
+      if (i < 0) continue;
+      if (e.remove) { out.splice(i, 1); continue; }
+      const s = out[i] = { ...out[i] };
+      if (e.text != null && e.text !== '') s.name = e.text;
+      if (e.dt) { const w = s.t1 - s.t0; s.t0 = Math.max(0.2, Math.min(s.L - w - 0.2, s.t0 + e.dt)); s.t1 = s.t0 + w; }
+      if (e.dy) s.dy = (s.dy ?? 0) + e.dy;
+      if (e.signKind) s.kind = e.signKind;
+    } else if (e.kind === 'newsign') {
+      byId ??= new Map(buildings.map((b) => [b.id, b]));
+      const b = byId.get(e.of);
+      if (!b || !e.A) continue;
+      out.push({ name: e.text, key: e.id, kind: e.signKind ?? 'shop', b, A: e.A, B: e.B, n: e.n, L: e.L, t0: e.t0, t1: e.t1, room: 0, dy: e.dy ?? 0 });
+    }
+  }
+  out.forEach((s, i) => { s.slot = i; s.used = boardUsed(s.t1 - s.t0); });
+  return out;
 }
 
 /** The landscape's edits, made to `terrain` before anything is laid on it (ponds dug last, under their water). */

@@ -54,6 +54,7 @@ Every edit shows at once, made to the city as it stands:
   - Delete road: click a road or path.
   - Cut trees: a brush.
   - Move tree: click one, then where it goes.
+  - Signs: click a shop's board to pick it. ← → slide it along its wall (Shift for 1 m steps), ↑ ↓ raise or lower it, and Delete takes it down. Type new words and press Enter to change them. Click a wall with no board on it to put one up with the words typed.
 
 Undo is Ctrl+Z. The edits are saved as you make them to `public/data/edits.json` (`src/city/edits.js` says what each one is), so they can be committed. Without the dev server they are kept in the browser instead, with a button to download the file. `src/live.js` makes them to the city as it stands.
 

@@ -11,10 +11,12 @@
  * the ball's world (in tiles) is scaled from them.
  */
 import { Builder } from './city/builder.js';
-import { buildingOf, drawMedians, drawPonds, editData, paintPatch, shapeGround } from './city/edits.js';
+import { buildingOf, drawMedians, drawPonds, editData, editSigns, paintPatch, shapeGround } from './city/edits.js';
 import { edgeDistance, inside } from './city/geometry.js';
 import { lay } from './city/ground.js';
-import { cityGroup, cityWorld } from './city/scene.js';
+import { cityGroup, cityWorld, signMaterial } from './city/scene.js';
+import { BOARD_AT, boardOn, paintAtlas, signOwner, signs } from './city/storefronts.js';
+import { footOf } from './city/buildings.js';
 import { solid as isSolid } from './city/rt/look.js';
 import { Terrain } from './city/terrain.js';
 import { fullTrees, plant, treeKey } from './city/trees.js';
@@ -25,7 +27,7 @@ const GROUNDISH = /^(road|ground|surface):|^water$/;
  * `city`: downtown as buildCity built it; `group`: its meshes; `world`: its piece of the ball's world; `worlds`;
  * `metro`: the tiles round it, or null; `SCALE`: metres to a tile.
  */
-export function createLive({ GFX, scene, city, group, world, worlds, World, metro, painted, SCALE, shells = () => [] }) {
+export function createLive({ GFX, scene, city, group, world, worlds, World, metro, painted, SCALE, shells = () => [], boards = () => [] }) {
   const { bounds } = city;
   const extra = new Set(); // groups made here (painted patches, ponds, trees, buildings, roads), beside the city's
 
@@ -210,7 +212,8 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
         if (!own || !pos?.array.length) return;
         const a = pos.array;
         for (const [o, first, end] of own) {
-          if (o !== owner) continue;
+          // (A building's own, and its boards': `<id>#sign:…`.)
+          if (o !== owner && !o.startsWith(`${owner}#`)) continue;
           const from = first * 3, to = end * 3, was = a.slice(from, to);
           for (let k = from; k < to; k += 9) for (let v = 3; v < 9; v += 3) { a[k + v] = a[k]; a[k + v + 1] = a[k + 1]; a[k + v + 2] = a[k + 2]; }
           pos.needsUpdate = true;
@@ -718,5 +721,61 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     return at ? { owner: ownerOf(at), material: at.material, point: at.point } : null;
   }
 
-  return { ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
+  // ———————————————— the shops' boards
+  let atlases = 0;
+  const signTaken = new Map(); // `${of}#${key}` -> how to put the board as built back
+  const signMade = new Map(); // `${of}#${key}` -> its version drawn here: how to let it go
+  /** A board as built (city.boards, or a tile's), by its building and the name it had; or null. */
+  const boardOf = (of, key) => { for (const s of boards()) if (s.b.id === of && (s.key ?? s.name) === key) return s; return null; };
+  /**
+   * A board edit, now (`sign` or `newsign`): the board as built folded away (once), and the board as all the edits to
+   * it so far have it drawn again on its own, with an atlas of its own for its words. Returns how to undo it.
+   */
+  function sign(e, edits) {
+    const of = e.of, key = e.kind === 'newsign' ? e.id : e.name, id = `${of}#${key}`, undo = [];
+    const built = e.kind === 'newsign' ? null : boardOf(of, key);
+    // (A board put up this session is not built: the edits make it.)
+    if (e.kind === 'sign' && !built && !edits.some((x) => x.kind === 'newsign' && x.id === key && x.of === of)) return null;
+    if (built && !signTaken.has(id)) {
+      const f = foldOwner(signOwner(of, key));
+      signTaken.set(id, f.undo);
+      undo.push(() => { signTaken.get(id)?.(); signTaken.delete(id); });
+    }
+    const before = signMade.get(id);
+    if (before) { before.remove(); signMade.delete(id); undo.push(() => signMade.set(id, before.again())); }
+    // The board as the edits up to this one have it.
+    const mine = (x) => (x.kind === 'newsign' ? x.id === key && x.of === of : x.kind === 'sign' && x.of === of && x.name === key);
+    const upTo = edits.slice(0, edits.indexOf(e) + 1).filter(mine);
+    const ring = built?.b.rings ?? [...shells()].find((q) => q[3] === of)?.[1];
+    const b = built?.b ?? (ring ? { id: of, rings: Array.isArray(ring[0][0]) ? ring : [ring] } : null);
+    if (!b) return () => { for (const u of undo.reverse()) u(); };
+    const [s] = editSigns(built ? [built] : [], upTo, [b]);
+    if (s) {
+      const [x, z] = s.A, p = pieceAt(x, z);
+      const again = () => {
+        const k = `live${++atlases}`, bb = new Builder();
+        signMaterial(GFX, k, paintAtlas([{ name: s.name, kind: s.kind, slot: 0, used: s.used }]));
+        signs(bb, p.grid, [{ ...s, slot: 0 }], k, (q) => footOf(p.grid, q));
+        const remove = show(bb.finish(), [x, z]);
+        return { remove, again, board: s };
+      };
+      signMade.set(id, again());
+      undo.push(() => { signMade.get(id)?.remove(); signMade.delete(id); });
+    }
+    return () => { for (const u of undo.reverse()) u(); };
+  }
+  /** Where a new board for `name` goes on building `of`'s wall nearest the point clicked, at the height clicked. */
+  function newBoard(of, point, name) {
+    const s = [...shells()].find((q) => q[3] === of);
+    if (!s) return null;
+    const ring = s[1], at = boardOn(ring, point[0], point[2], name);
+    if (!at) return null;
+    const p = pieceAt(point[0], point[2]);
+    const foot = footOf(p.grid, { rings: [ring] });
+    return { ...at, dy: +Math.max(-3, point[1] - (foot + BOARD_AT)).toFixed(2) };
+  }
+  /** The board as it now stands (as edited here, or as built): for the panel. */
+  const boardNow = (of, key) => signMade.get(`${of}#${key}`)?.board ?? boardOf(of, key);
+
+  return { sign, newBoard, boardNow, ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region };
 }

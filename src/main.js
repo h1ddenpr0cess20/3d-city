@@ -513,6 +513,8 @@ await cast();
 document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
 
+// `?dev` opens it at once.
+if (devmode && params.has('dev')) devmode.toggle(true);
 stage.run((dt) => {
   devmode?.update();
   spire?.update(dt);

@@ -161,6 +161,11 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
     count,
   );
   document.body.append(panel);
+  // A button that is always there, to open and close it (the key is not on every keyboard).
+  const opener = el('button', { textContent: '🛠 Dev', title: 'Dev mode: edit the city (` or F9)', style: { cssText: `${BTN};position:fixed;right:12px;bottom:64px;z-index:31;pointer-events:auto;padding:6px 10px;box-shadow:0 2px 10px rgba(0,0,0,.4)` } });
+  opener.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
+  opener.addEventListener('pointerdown', (e) => e.stopPropagation());
+  document.body.append(opener);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('style', 'position:fixed;inset:0;width:100%;height:100%;z-index:21;pointer-events:none;display:none');
   document.body.append(svg);
@@ -180,6 +185,7 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
   function toggle(v = !on) {
     on = v;
     panel.style.display = svg.style.display = on ? 'block' : 'none';
+    opener.style.background = on ? '#4a6fa5' : '#2c3038';
     if (!on) { setTool(null); svg.innerHTML = ''; } else setTool(tool);
   }
   function list() {
@@ -397,7 +403,8 @@ export function createDevMode({ GFX, stage, scene, bounds, painted, edits, ray, 
   addEventListener('dblclick', (ev) => { if (onCanvas(ev)) ev.stopImmediatePropagation(); }, true);
   addEventListener('keydown', (ev) => {
     if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.target instanceof HTMLSelectElement) return;
-    if (ev.code === 'Backquote') { toggle(); ev.preventDefault(); return; }
+    // ` (wherever a layout puts it), ~, or F9.
+    if (ev.code === 'Backquote' || ev.key === '`' || ev.key === '~' || ev.code === 'F9') { toggle(); ev.preventDefault(); ev.stopImmediatePropagation(); return; }
     if (!on) return;
     const stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
     if (ev.code === 'Enter' && points.length) { finish(); stop(); }

@@ -363,7 +363,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
       section('Tools', '', toolbox), optsBox, picked,
       el('div', { className: 'dv-sec' }, el('div', { className: 'dv-actions' },
         button('Undo', undo, 'Take back the last edit (Ctrl+Z)', 'undo'), button('Redo', redo, 'Make the last edit undone again (Ctrl+Y, Ctrl+Shift+Z)', 'redo'),
-        button('Rebuild', rebuild, 'Build the city again with the edits, here', 'rebuild'), button('', download, 'Download edits.json', 'download')))),
+        button('Rebuild', rebuild, 'Build the city again with the edits, here', 'rebuild'), button('', download, 'Download edits.json', 'download'), button('Clear', clearEdits, 'Take back every edit (not those built into the code)', 'trash')))),
     count,
   );
   document.body.append(panel);
@@ -575,6 +575,26 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     redoing = true;
     try { push(e, makers.get(e) ?? null); } finally { redoing = false; }
     said(`Redone: ${e.kind}`);
+  }
+  /** Every edit not built into the code, taken back (those made since the city was built, at once; the rest at the next Rebuild). */
+  function clearEdits() {
+    const mine = edits.filter((e) => !baked.has(e.id));
+    if (!mine.length) { toast('No edits to clear'); return; }
+    if (!confirm(`Clear ${mine.length} edit${mine.length === 1 ? '' : 's'}?\n\nDownload them first if you want to keep them. Edits built into the code (npm run bake) stay.`)) return;
+    pick(null); points = []; treeFrom = null; moving = false; drag = null; spot = null; selSign = null;
+    let rest = 0;
+    // Latest first, as Undo takes them back.
+    for (let i = edits.length - 1; i >= 0; i--) {
+      const e = edits[i];
+      if (baked.has(e.id)) continue;
+      const u = undos.get(e);
+      undos.delete(e); makers.delete(e);
+      if (u) u(); else rest++;
+      edits.splice(i, 1);
+    }
+    redoable.length = 0;
+    save();
+    toast(`Cleared ${mine.length} edit${mine.length === 1 ? '' : 's'}${rest ? `: ${rest} made before the last Rebuild show gone at the next Rebuild` : ''}`);
   }
   function rebuild() {
     save();

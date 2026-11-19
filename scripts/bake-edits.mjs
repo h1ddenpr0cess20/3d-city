@@ -3,12 +3,13 @@
  * Builds the edits made by hand in dev mode into the code: merges an edits file into src/city/edits.baked.js, which the
  * city loads along with every other edit. After it, the file need not be kept (or committed): the edits are in the source.
  *
- *   npm run bake                          bake public/data/edits.json (what `npm run dev` saves), then empty it
+ *   npm run bake                          bake public/data/edits.json (what `npm run dev` saves), then ask whether to empty it
  *   npm run bake -- ~/Downloads/edits.json   bake a file downloaded from dev mode (it is left as it is)
  *   npm run bake -- --list                what is baked now
  *   npm run bake -- --remove ID[,ID…]     take baked edits out again, by id (--list shows them)
  *   npm run bake -- --dry                 say what would change, and change nothing
- *   npm run bake -- --keep                do not empty public/data/edits.json afterwards
+ *   npm run bake -- --keep                do not empty public/data/edits.json afterwards (and do not ask)
+ *   npm run bake -- --yes                 empty public/data/edits.json afterwards without asking (the only way when not at a terminal)
  *
  * An edit already baked (the same id) is updated in place, not added twice; the rest go on the end, in order, as edits
  * are made one over another.
@@ -17,6 +18,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { createInterface } from 'node:readline/promises';
 
 const root = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 const BAKED = root('src/city/edits.baked.js'), DEFAULT = root('public/data/edits.json');
@@ -27,7 +29,7 @@ export default [
 
 const args = process.argv.slice(2), flag = (f) => args.includes(f);
 const value = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : null; };
-const dry = flag('--dry'), keep = flag('--keep');
+const dry = flag('--dry'), keep = flag('--keep'), yes = flag('--yes') || flag('-y');
 const file = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--remove');
 const fail = (m) => { console.error(`bake-edits: ${m}`); process.exit(1); };
 
@@ -88,9 +90,21 @@ for (const e of incoming) {
 write(out);
 console.log(`${dry ? 'would bake' : 'baked'} ${source}: ${added} added, ${updated} updated, ${same} already there; ${out.length} edits baked (${tally(out)})`);
 
-// What dev mode saved is now in the code: emptied, so it is not kept twice (a downloaded file is left alone).
+// What dev mode saved is now in the code, so the file need not be kept: emptied, but only once asked (or told --yes), as
+// that is the one thing here that cannot be undone from git if the file was never committed.
 if (!dry && !keep && source === DEFAULT && incoming.length) {
-  writeFileSync(DEFAULT, '[]\n');
-  console.log('emptied public/data/edits.json (--keep leaves it)');
+  let ok = yes;
+  if (!ok && process.stdin.isTTY && process.stdout.isTTY) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    const answer = (await rl.question(`Empty public/data/edits.json now its ${incoming.length} edit${incoming.length === 1 ? ' is' : 's are'} baked? [y/N] `)).trim().toLowerCase();
+    rl.close();
+    ok = answer === 'y' || answer === 'yes';
+  }
+  if (ok) {
+    writeFileSync(DEFAULT, '[]\n');
+    console.log('emptied public/data/edits.json');
+  } else {
+    console.log('left public/data/edits.json as it is (its edits are baked too: the same id is not applied twice). --yes empties it without asking.');
+  }
 }
 if (!dry && out.length !== current.length) console.log('Commit src/city/edits.baked.js. Reload the game (or Rebuild) to see them built in.');

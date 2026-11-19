@@ -58,7 +58,7 @@ Every edit shows at once, made to the city as it stands:
 
 Undo is Ctrl+Z. The edits are saved as you make them to `public/data/edits.json` (`src/city/edits.js` says what each one is), so they can be committed. Without the dev server they are kept in the browser instead, with a button to download the file. `src/live.js` makes them to the city as it stands.
 
-To build your edits into the code, run `npm run bake` (it merges `public/data/edits.json` into `src/city/edits.baked.js`, then empties the file), or `npm run bake -- path/to/edits.json` for a file downloaded from dev mode. Commit `src/city/edits.baked.js`: the city loads it ahead of the file and the browser's edits, an edit already baked (same id) is not added twice, and Undo leaves baked edits alone. `npm run bake -- --list` shows what is baked; `--remove ID` takes one out; `--dry` changes nothing.
+To build your edits into the code, run `npm run bake` (it merges `public/data/edits.json` into `src/city/edits.baked.js`, then asks whether to empty the file; `--yes` empties it without asking, `--keep` leaves it, and away from a terminal it is left unless `--yes`), or `npm run bake -- path/to/edits.json` for a file downloaded from dev mode. Commit `src/city/edits.baked.js`: the city loads it ahead of the file and the browser's edits, an edit already baked (same id) is not added twice, and Undo leaves baked edits alone. `npm run bake -- --list` shows what is baked; `--remove ID` takes one out; `--dry` changes nothing.
 
 ## Where it comes from
 

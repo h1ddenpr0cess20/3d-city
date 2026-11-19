@@ -74,11 +74,11 @@ const SHAPE_HINTS = {
   lasso: 'Drag round it.', path: 'Click along it (as wide as set); Enter finishes it, a right click takes back a point.',
 };
 const HINTS = {
-  raise: 'Drag on the ground to raise it.', lower: 'Drag on the ground to lower it, or dig.', smooth: 'Drag to smooth out bumps.',
+  raise: 'Drag on the ground to raise it. [ and ] change the brush size.', lower: 'Drag on the ground to lower it, or dig.', smooth: 'Drag to smooth out bumps.',
   flatten: 'Drag: the ground is brought to the height where the stroke started.', level: 'Drag: the ground is brought to the height set. Alt+click samples a height.',
   road: 'Click along the road (hold Shift for straight, 45° runs); Enter or a double click finishes it, a right click takes back a point, Esc starts again.',
   tree: 'Click to plant a tree.', select: 'Click a building. Arrow keys nudge it, [ ] turn it, Delete removes it.',
-  spot: 'Drag to paint with the surface chosen, as wide as the brush. Hold Shift for a straight line (Shift+click carries on from where the last stroke ended). Alt+click takes up a surface.',
+  spot: 'Drag to paint with the surface chosen, as wide as the brush. Hold Shift for a straight line (Shift+click carries on from where the last stroke ended). [ and ] change the size. Alt+click takes up a surface.',
   fill: 'Click a surface: all of it that joins up (as far as the reach) is painted with the surface chosen. Alt+click takes up a surface.',
   dropper: 'Click any surface to take it up as the one to paint with.',
   sign: 'Click a board to pick it: ← → slide it along its wall (Shift: a metre), ↑ ↓ raise or lower it, Delete takes it down; type its words and press Enter. Click a wall with none to put one up, with the words typed.',
@@ -138,7 +138,9 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     .dv-shapes{display:flex;gap:4px;margin:0 0 8px}.dv-shapes .dv-btn{flex:1;padding:5px 0}
     .dv-row{display:flex;gap:8px;align-items:center;margin:6px 0}
     .dv-row>span{width:78px;flex:none;color:#9aa0ad}
-    .dv-row output{width:42px;text-align:right;color:#e6e9ef;font-variant-numeric:tabular-nums}
+    .dv-row input[type=number]{flex:none;width:62px;text-align:right;font-variant-numeric:tabular-nums;background:#14161a;color:#e6e9ef;border:1px solid #343843;border-radius:6px;padding:3px 4px;font:inherit;-moz-appearance:textfield}
+    .dv-row input[type=number]::-webkit-inner-spin-button{display:none}
+    .dv-row input[type=number]:focus{outline:none;border-color:#5b95e6}
     .dv input[type=range]{flex:1;min-width:0;accent-color:#5b95e6;height:4px}
     .dv input[type=checkbox]{accent-color:#5b95e6;width:15px;height:15px}
     .dv select,.dv input[type=text]{flex:1;min-width:0;background:#14161a;color:#e6e9ef;border:1px solid #343843;border-radius:6px;padding:4px 6px;font:inherit}
@@ -224,12 +226,28 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   /** A building's kind and materials, as an edit's fields. */
   const kindOf = (v) => (v.startsWith('look:') ? { look: v.slice(5) } : v ? { style: v } : {});
   const matsOf = (w, r, g) => ({ ...(w.value ? { wall: w.value } : {}), ...(r.value ? { roof: r.value } : {}), ...(g.value ? { glass: g.value } : {}) });
-  const slider = (label, min, max, step, value) => {
-    const input = el('input', { type: 'range', min, max, step, value });
-    const out = el('output', { textContent: value });
-    input.addEventListener('input', () => { out.textContent = input.value; });
-    const set = (v) => { input.value = v; out.textContent = input.value; };
-    return { input, set, get value() { return +input.value; }, el: row(el('span', { textContent: label }), input, out) };
+  /**
+   * A slider with a box beside it to type an exact value in. `log`: the slider runs by ratios (each step a few per cent
+   * of the size), fine for the smallest and still quick across the largest, as a brush size needs.
+   */
+  const slider = (label, min, max, step, value, { log = false } = {}) => {
+    const T = 1000, clamp = (v) => Math.min(max, Math.max(min, v));
+    const input = el('input', log ? { type: 'range', min: 0, max: T, step: 1 } : { type: 'range', min, max, step, value });
+    const out = el('input', { type: 'number', min, max, step: log ? 'any' : step });
+    // (Two significant figures where it runs by ratios: 0.05, 0.13, 1.2, 12, 120.)
+    const read = () => (log ? clamp(+(min * (max / min) ** (+input.value / T)).toPrecision(2)) : +input.value);
+    const show = () => { out.value = String(log ? read() : +input.value); };
+    const set = (v) => {
+      v = clamp(+v);
+      input.value = log ? Math.round((Math.log(v / min) / Math.log(max / min)) * T) : v;
+      out.value = String(v);
+    };
+    // The value kept as it was set or typed (a ratio's slider cannot give back every number), until the slider is moved.
+    let held = null;
+    input.addEventListener('input', () => { held = null; show(); });
+    out.addEventListener('change', () => { if (out.value === '' || Number.isNaN(+out.value)) { show(); return; } held = clamp(+out.value); set(held); out.value = String(held); });
+    set(value); held = clamp(+value);
+    return { input, set: (v) => { held = clamp(log ? +(+v).toPrecision(2) : +v); set(held); }, get value() { return held ?? read(); }, el: row(el('span', { textContent: label }), input, out) };
   };
   const labelled = (label, input) => row(el('span', { textContent: label }), input);
   /**
@@ -318,7 +336,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const shapeButtons = new Map(SHAPES.map(([id, label]) => [id, button('', () => setShape(id), label, id)]));
   const shapeBar = el('div', { className: 'dv-shapes' }, ...shapeButtons.values());
 
-  const size = slider('Brush m', 0.05, 120, 0.05, 1), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
+  const size = slider('Brush m', 0.05, 120, 0.05, 1, { log: true }), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
   const pathWidth = slider('Path width m', 0.05, 40, 0.05, 3), reach = slider('Reach m', 5, 400, 5, 80);
   const material = picker(PAINTS);
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
@@ -384,6 +402,8 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   let stroke = null; // a brush stroke being dragged: { e, dabs, saved }
   let drag = null; // a rectangle, circle or lasso being dragged: { start, pts }
   let before = null; // the tool in hand before the eyedropper
+  const sizes = { spot: 1, land: 16 };
+  let sizeCat = 'spot';
   function setTool(id) {
     if (id === 'dropper' && tool !== 'dropper') before = tool === 'paint' || tool === 'fill' || tool === 'spot' ? tool : 'paint';
     tool = id;
@@ -396,6 +416,9 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     const kind = id && TOOLS.find((t) => t[0] === id)[3];
     hintText.textContent = !id ? 'Choose a tool. With none, the mouse moves the game as usual.' : kind === 'shape'
       ? `${SHAPE_HINTS[shape]}${id === 'water' ? ' It is dug out and filled.' : ''}` : HINTS[id];
+    // The paint brush and the landscape brushes keep a size of their own (a metre to touch up a patch, sixteen to raise a hill).
+    const cat = kind === 'stroke' ? 'spot' : kind === 'brush' || id === 'cut' ? 'land' : sizeCat;
+    if (cat !== sizeCat) { sizes[sizeCat] = size.value; size.set(sizes[cat]); sizeCat = cat; }
     points = []; treeFrom = null; moving = false; drag = null; spot = null;
     if (id !== 'select') pick(null);
     if (id !== 'sign') selSign = null;
@@ -925,6 +948,12 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     else if (ev.code === 'Escape') { if (points.length || treeFrom || moving || drag || spot) { points = []; treeFrom = null; moving = false; drag = null; spot = null; } else if (sel) pick(null); else setTool(null); stop(); }
     else if ((ev.code === 'KeyY' || (ev.code === 'KeyZ' && ev.shiftKey)) && (ev.ctrlKey || ev.metaKey)) { redo(); stop(); }
     else if (ev.code === 'KeyZ' && (ev.ctrlKey || ev.metaKey)) { undo(); stop(); }
+    else if ((ev.code === 'BracketLeft' || ev.code === 'BracketRight') && ['brush', 'stroke'].includes(TOOLS.find((t) => t[0] === tool)?.[3]) || (tool === 'cut' && (ev.code === 'BracketLeft' || ev.code === 'BracketRight'))) {
+      // A tenth bigger or smaller a press (a quarter with Shift), as a brush is in a graphics editor.
+      const f = ev.shiftKey ? 1.25 : 1.1;
+      size.set(ev.code === 'BracketRight' ? size.value * f : size.value / f);
+      stop();
+    }
     else if (selSign && tool === 'sign') {
       const step = ev.shiftKey ? 1 : 0.25;
       if (ev.code === 'Delete' || ev.code === 'Backspace') { signEdit({ remove: true }); selSign = null; stop(); }

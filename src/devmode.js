@@ -22,6 +22,8 @@
  */
 import { GLASS_MATERIALS, LANDMARKS, MEDIANS, PAINTS, ROADS, ROOF_MATERIALS, STYLES, WALL_MATERIALS, materialName, offsetLine } from './city/edits.js';
 
+import BAKED from './city/edits.baked.js';
+
 const STORE = 'grand-rapids.edits';
 const VIEW = 'grand-rapids.dev.view';
 
@@ -31,8 +33,10 @@ export async function loadEdits(base) {
   try { const r = await fetch(`${base}data/edits.json`, { cache: 'no-store' }); if (r.ok) file = await r.json(); } catch { /* none yet */ }
   let local = [];
   try { local = JSON.parse(localStorage.getItem(STORE) ?? '[]'); } catch { /* private window */ }
-  const ids = new Set(file.map((e) => e.id));
-  return [...file, ...local.filter((e) => !ids.has(e.id))];
+  // The edits built into the code (scripts/bake-edits.mjs) first, then the file's and the browser's that are not among them.
+  const out = BAKED.map((e) => ({ ...e })), ids = new Set(out.map((e) => e.id));
+  for (const e of [...file, ...local]) if (!ids.has(e.id)) { ids.add(e.id); out.push(e); }
+  return out;
 }
 
 /** Where the camera was when Rebuild was pressed, to go back to; null if it was not. */
@@ -92,13 +96,15 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   let server = false;
   fetch('./__edits').then((r) => { server = r.ok && /json/.test(r.headers.get('content-type') ?? ''); list(); }).catch(() => {});
   let saving = null;
+  const baked = new Set(BAKED.map((e) => e.id));
   // Saved once things settle, not on every click (the whole list each time, a paint can's patches and all, was a
   // spike of memory): to the file under the dev server, else in the browser; and told to the tiles' workers.
   const save = () => {
     list();
     clearTimeout(saving);
     saving = setTimeout(() => {
-      const text = JSON.stringify(edits);
+      // (Not the edits built into the code: they are kept there.)
+      const text = JSON.stringify(edits.filter((e) => !baked.has(e.id)));
       // (Under the dev server the file is the store: the browser's copy is let go, or it would bring back an edit
       // undone since, loadEdits() joining the two.)
       if (server) { fetch('./__edits', { method: 'POST', body: text }).catch(() => { server = false; }); try { localStorage.removeItem(STORE); } catch { /* none */ } }
@@ -552,6 +558,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   function undo() {
     if (points.length) { points.pop(); return; }
     pick(null);
+    if (edits.length && baked.has(edits.at(-1).id)) { toast('That edit is built into the code: take it out with `npm run bake -- --remove <id>`'); return; }
     const e = edits.pop();
     if (!e) return;
     const u = undos.get(e);

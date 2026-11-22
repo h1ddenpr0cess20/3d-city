@@ -373,8 +373,78 @@ export function paintPatch(builder, terrain, e, order = 0) {
   const sets = e.parts ?? [e.rings ?? (e.ring ? [e.ring] : null)];
   for (const rings of sets) paintPiece(builder, terrain, e, p, rings, order);
 }
+/**
+ * A fill's outline as the paint can first poured it is stepped (a cell, a quarter metre, at a time), so along a street
+ * that runs on a slant it makes a sawtooth, the ground showing in each tooth between it and the kerb. Each such
+ * ring is straightened (its steps within 35 cm of a line become the line) and moved out 35 cm (a hole's in), under
+ * what lies higher beside it, where it is hidden. Outlines drawn another way are left as they are.
+ */
+export function mendRings(rings) {
+  // (Stepped: a few of its sides 80 cm or less long, along an axis, as the cell grid's steps are.)
+  const stepped = (r) => {
+    let jogs = 0;
+    for (let i = 0; i < r.length; i++) {
+      const p = r[i], q = r[(i + 1) % r.length], dx = Math.abs(p[0] - q[0]), dz = Math.abs(p[1] - q[1]);
+      if ((dx < 1e-6 && dz <= 0.8) || (dz < 1e-6 && dx <= 0.8)) jogs++;
+    }
+    return jogs >= 4;
+  };
+  if (!rings.some(stepped)) return rings;
+  const TOL = 0.35, OUT = 0.35;
+  return rings.map((ring, k) => {
+    let r = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring.slice();
+    if (r.length < 8 || !stepped(r)) return ring;
+    // Douglas-Peucker on the closed ring, split at its two farthest apart points.
+    const dist = (p, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); return l < 1e-9 ? Math.hypot(p[0] - a[0], p[1] - a[1]) : Math.abs((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) / l; };
+    const keep = new Uint8Array(r.length);
+    const run = (i, j) => {
+      let far = -1, fd = TOL;
+      for (let t = i + 1; t < j; t++) { const d = dist(r[t], r[i], r[j]); if (d > fd) { fd = d; far = t; } }
+      if (far < 0) return;
+      keep[far] = 1; run(i, far); run(far, j);
+    };
+    let o = 0, h = 0;
+    for (let i = 1; i < r.length; i++) { const d = Math.hypot(r[i][0] - r[0][0], r[i][1] - r[0][1]); if (d > h) { h = d; o = i; } }
+    keep[0] = keep[o] = 1; run(0, o);
+    const back = r.slice(o).concat([r[0]]);
+    const keepB = new Uint8Array(back.length); keepB[0] = keepB[back.length - 1] = 1;
+    const runB = (i, j) => {
+      let far = -1, fd = TOL;
+      for (let t = i + 1; t < j; t++) { const d = dist(back[t], back[i], back[j]); if (d > fd) { fd = d; far = t; } }
+      if (far < 0) return;
+      keepB[far] = 1; runB(i, far); runB(far, j);
+    };
+    runB(0, back.length - 1);
+    const out = [];
+    for (let i = 0; i < o; i++) if (keep[i]) out.push(r[i]);
+    for (let i = 0; i < back.length - 1; i++) if (keepB[i]) out.push(back[i]);
+    r = out;
+    if (r.length < 3) return ring;
+    // Moved out along each corner's bisector (limited, so a sharp one does not spike).
+    let area = 0;
+    for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; area += p[0] * q[1] - q[0] * p[1]; }
+    const side = (area > 0 ? 1 : -1) * (k === 0 ? 1 : -1); // toward the outside of the fill: right of a CCW outer ring's way
+    const moved = r.map((p, i) => {
+      const a = r[(i + r.length - 1) % r.length], b = r[(i + 1) % r.length];
+      const n = (u, v) => { const dx = v[0] - u[0], dz = v[1] - u[1], l = Math.hypot(dx, dz) || 1; return [dz / l * side, -dx / l * side]; };
+      const n1 = n(a, p), n2 = n(p, b);
+      let mx = n1[0] + n2[0], mz = n1[1] + n2[1];
+      const ml = Math.hypot(mx, mz);
+      if (ml < 1e-6) return p;
+      mx /= ml; mz /= ml;
+      const k2 = Math.min(2.5, 1 / Math.max(0.2, mx * n1[0] + mz * n1[1]));
+      return [+(p[0] + mx * OUT * k2).toFixed(3), +(p[1] + mz * OUT * k2).toFixed(3)];
+    });
+    // (A ring that has turned inside out, a hole narrower than the move, goes: for a hole, the fill closes over it.)
+    let after = 0;
+    for (let i = 0; i < moved.length; i++) { const p = moved[i], q = moved[(i + 1) % moved.length]; after += p[0] * q[1] - q[0] * p[1]; }
+    if (after * area <= 0 || Math.abs(after) < 0.25 * Math.abs(area)) return k ? null : ring;
+    return moved;
+  }).filter(Boolean);
+}
 function paintPiece(builder, terrain, e, p, rings, order) {
   if (!p || !rings?.[0] || rings[0].length < 3) return;
+  if (!e.plane) rings = mendRings(rings);
   // Painted on something over the ground (a bridge's deck, a roof): on the plane through what it was drawn on.
   if (e.plane) {
     const [a, b, c] = e.plane;

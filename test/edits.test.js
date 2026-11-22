@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editData, editTrees, offsetLine, paintGround, roadKey } from '../src/city/edits.js';
+import { editData, editTrees, mendRings, offsetLine, paintGround, roadKey } from '../src/city/edits.js';
 import { Terrain } from '../src/city/terrain.js';
 
 const square = (x, z, s) => [[[x, z], [x + s, z], [x + s, z + s], [x, z + s], [x, z]]];
@@ -108,4 +108,18 @@ test('a paint edit with parts lays every piece, and one with rings lays one', ()
   assert.equal(two.length, one.length * 2);
   // (Each piece is where it was said to be: the second is out at x = 20.)
   assert.ok(two.some((t) => t[1][0] >= 20));
+});
+
+test('a stepped fill outline is straightened and moved out, a smooth one is left', () => {
+  // A staircase along a slant (quarter-metre rises every metre), as the paint can's cells once made, over 20 m.
+  const ring = [[0, 5]];
+  for (let x = 0; x < 20; x++) { ring.push([x, 0 + x * 0.25]); ring.push([x + 1, x * 0.25]); }
+  ring.push([20, 5]);
+  const out = mendRings([ring])[0];
+  assert.ok(out.length < ring.length / 2);
+  // Every tooth of the old edge now lies inside the new one (the new outline is at or past the staircase).
+  const area = (r) => Math.abs(r.reduce((a, p, i) => a + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2);
+  assert.ok(area(out) > area(ring));
+  const circle = Array.from({ length: 40 }, (_, i) => [Math.cos(i / 6.4) * 5, Math.sin(i / 6.4) * 5]);
+  assert.equal(mendRings([circle])[0], circle);
 });

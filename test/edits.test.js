@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editData, editTrees, mendRings, offsetLine, paintGround, roadKey, shapeGround } from '../src/city/edits.js';
+import { editData, editTrees, mendRings, offsetLine, paintGround, roadKey, shapeGround, tidyDabs } from '../src/city/edits.js';
 import { profiles } from '../src/city/bridges.js';
 import { Terrain } from '../src/city/terrain.js';
 
@@ -163,4 +163,14 @@ test('a road laid with a height is a bridge held that high (as steeply as a road
   // (The pavements laid with it are no bridges of their own.)
   const walked = editData({ buildings: [], roads: [], lidar: {} }, [{ kind: 'road', class: 'tertiary', line: [[20, 150], [180, 150]], bridge: true, rise: 8, walks: true }]);
   assert.ok(walked.roads.filter((r) => r.class === 'footway').every((r) => !r.flags && !r.rise));
+});
+
+test('a row of spot dabs of one surface is laid as one stripe, other patches are left alone', () => {
+  const dab = (x, id) => ({ kind: 'paint', material: 'ground:pavers', id, rings: [[[x, 0], [x + 0.4, 0.1], [x + 0.5, 0.5], [x, 0.4]]], lift: 0.2 + x * 0.001 });
+  const lawn = { kind: 'paint', material: 'ground:lawn', id: 'l', rings: [[[0, 5], [10, 5], [10, 15], [0, 15]]], lift: 0.08 };
+  const out = tidyDabs([dab(0, 'a'), lawn, dab(0.4, 'b'), dab(0.8, 'c'), dab(1.2, 'd'), dab(30, 'far')]);
+  assert.equal(out.length, 3, 'four dabs become one; the lawn and the dab far off stay');
+  const merged = out.find((e) => e.id === 'a');
+  assert.ok(Math.max(...merged.rings[0].map((p) => p[0])) >= 1.6 && merged.rings[0].length >= 4);
+  assert.ok(out.includes(lawn));
 });

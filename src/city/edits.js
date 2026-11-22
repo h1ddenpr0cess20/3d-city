@@ -563,10 +563,57 @@ function paintPiece(builder, terrain, e, p, rings, order) {
   drape(builder, terrain, e.material, rings, { lift: (e.lift ?? LIFT) + STEP * (order % LAYERS), tile: p.tile, color: p.color, most: 3, collide: true });
 }
 
+/**
+ * Spot strokes of the brush, one after another along a line (each a patch of a square metre or less), are one
+ * ragged stripe of patches, their edges stepping in and out. Where three or more of the same surface touch, and
+ * their outline is no more than half again their area (a stripe, not a ring or a scatter), they are laid as one
+ * patch of the stripe's outline (the convex hull), at the height of the highest.
+ */
+export function tidyDabs(edits) {
+  const small = [];
+  edits.forEach((e, i) => {
+    if (e.kind !== 'paint' || e.parts || e.plane || !e.rings || e.rings.length !== 1 || e.ring) return;
+    const r = e.rings[0];
+    if (r.length > 40) return;
+    let a = 0;
+    for (let k = 0; k < r.length; k++) { const p = r[k], q = r[(k + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; }
+    if (Math.abs(a / 2) < 6) small.push({ i, e, r, area: Math.abs(a / 2) });
+  });
+  if (small.length < 3) return edits;
+  const parent = small.map((_, k) => k);
+  const find = (k) => (parent[k] === k ? k : (parent[k] = find(parent[k])));
+  const near = (a, b) => {
+    for (const p of a.r) for (const q of b.r) if (Math.abs(p[0] - q[0]) < 0.6 && Math.abs(p[1] - q[1]) < 0.6 && Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.6) return true;
+    return false;
+  };
+  for (let a = 0; a < small.length; a++) for (let b = a + 1; b < small.length; b++) {
+    if (small[a].e.material === small[b].e.material && near(small[a], small[b])) parent[find(a)] = find(b);
+  }
+  const groups = new Map();
+  small.forEach((d, k) => { const g = find(k); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(d); });
+  const drop = new Set(), put = new Map();
+  for (const g of groups.values()) {
+    if (g.length < 3) continue;
+    const pts = g.flatMap((d) => d.r).map((p) => [p[0], p[1]]).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const half = (list) => { const h = []; for (const p of list) { while (h.length > 1 && cross(h.at(-2), h.at(-1), p) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
+    const hull = half(pts).concat(half(pts.slice().reverse()));
+    let area = 0;
+    for (let k = 0; k < hull.length; k++) { const p = hull[k], q = hull[(k + 1) % hull.length]; area += p[0] * q[1] - q[0] * p[1]; }
+    area = Math.abs(area / 2);
+    if (hull.length < 3 || area > 1.5 * g.reduce((t, d) => t + d.area, 0)) continue;
+    const first = g.reduce((m, d) => (d.i < m.i ? d : m));
+    for (const d of g) drop.add(d.i);
+    put.set(first.i, { ...first.e, rings: [hull.map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)])], lift: Math.max(...g.map((d) => d.e.lift ?? 0)) });
+  }
+  if (!drop.size) return edits;
+  return edits.flatMap((e, i) => (put.has(i) ? [put.get(i)] : drop.has(i) ? [] : [e]));
+}
+
 /** Every painted patch this build lays (those whose middle is in `box` and not in `hole`). */
 export function paintGround(builder, terrain, edits = [], box = null, hole = null) {
   let order = 0;
-  for (const e of edits) {
+  for (const e of tidyDabs(edits)) {
     if (e.kind !== 'paint') continue;
     if (ownsRing(e.parts?.[0]?.[0] ?? e.rings?.[0] ?? e.ring, box, hole)) paintPatch(builder, terrain, e, order);
     order++;

@@ -134,7 +134,7 @@ export function dropMaterial(name) {
  * material in each chunk, the group moved so that the north-west corner of
  * the map is the origin the physics counts from.
  */
-export function cityGroup(GFX, parts, bounds, painted, full = null) {
+export function cityGroup(GFX, parts, bounds, painted, full = null, { keep = KEEP } = {}) {
   const group = new GFX.Group();
   // One material (and one set of textures) for each name across the whole city: downtown, every tile, the far city.
   // Made apart for each, they were thousands of copies of the same few textures, more than a card holds.
@@ -179,7 +179,7 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
     if (!p.material.startsWith('M_')) geometry.setAttribute('color', new GFX.BufferAttribute(p.col, 3));
     geometry.computeBoundingSphere();
     // A city is millions of triangles that never change: once on the card, the page lets go of its own copy.
-    for (const [k, a] of Object.entries(geometry.attributes)) a.freeAfterUpload = !(KEEP && (k === 'position' || (k === 'normal' && GROUNDISH.test(p.material))));
+    for (const [k, a] of Object.entries(geometry.attributes)) a.freeAfterUpload = !(keep && (k === 'position' || (k === 'normal' && GROUNDISH.test(p.material))));
     const mesh = new GFX.Mesh(geometry, materialFor(GFX, p.material, cache, painted));
     // (What it is drawn in, by name: dev mode's eyedropper and paint can.)
     mesh.userData.material = p.material;

@@ -343,6 +343,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const material = picker(PAINTS);
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
   const walks = el('input', { type: 'checkbox', checked: true });
+  const bridge = el('input', { type: 'checkbox' }), rise = slider('Height m', 0, 40, 0.5, 0);
   const roadWidth = slider('Width m', 0, 30, 0.5, 0), median = slider('Median m', 0, 30, 0.5, 0), medianSurface = picker(MEDIANS);
   const style = select(KINDS), wall = picker(mats(WALL_MATERIALS)), roof = picker(mats(ROOF_MATERIALS)), glass = picker(mats(GLASS_MATERIALS));
   const height = slider('Height m', 3, 150, 0.5, 12);
@@ -352,12 +353,12 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const opts = {
     shape: shapeBar, pathWidth: pathWidth.el, reach: reach.el, gapWidth: gapWidth.el,
     size: size.el, strength: strength.el, target: target.el, material: labelled('Surface', material.el), roadKind: labelled('Kind', roadKind),
-    walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, median: median.el, medianSurface: labelled('Median of', medianSurface.el), style: labelled('Style', style), wall: labelled('Walls', wall.el), roof: labelled('Roof', roof.el), glass: labelled('Glass', glass.el), height: height.el,
+    walks: labelled('Sidewalks', walks), bridge: labelled('Bridge / overpass', bridge), rise: rise.el, roadWidth: roadWidth.el, median: median.el, medianSurface: labelled('Median of', medianSurface.el), style: labelled('Style', style), wall: labelled('Walls', wall.el), roof: labelled('Roof', roof.el), glass: labelled('Glass', glass.el), height: height.el,
     treeH: treeH.el, conifer: labelled('Conifer', conifer), signText: labelled('Words', signText), signKind: labelled('Kind', signKind),
   };
   const USES = {
     raise: ['size', 'strength'], lower: ['size', 'strength'], smooth: ['size', 'strength'], flatten: ['size', 'strength'], level: ['size', 'strength', 'target'],
-    paint: ['shape', 'pathWidth', 'material'], spot: ['size', 'material'], fill: ['material', 'reach'], gaps: ['material', 'reach', 'gapWidth'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'roadWidth', 'median', 'medianSurface'],
+    paint: ['shape', 'pathWidth', 'material'], spot: ['size', 'material'], fill: ['material', 'reach'], gaps: ['material', 'reach', 'gapWidth'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'bridge', 'rise', 'roadWidth', 'median', 'medianSurface'],
     building: ['shape', 'pathWidth', 'style', 'height', 'wall', 'roof', 'glass'], tree: ['treeH', 'conifer'], select: [], unroad: [], cut: ['size'], treemove: [], sign: ['signText', 'signKind'],
   };
   const hint = el('div', { className: 'dv-hint' });
@@ -574,6 +575,8 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
       if (points.length < 2) { toast('A road needs two points or more'); return; }
       const e = { kind: 'road', class: roadKind.value, line: points.map(xz).map(([x, z]) => [r2(x), r2(z)]), walks: walks.checked };
       if (roadWidth.value > 0) e.width = roadWidth.value;
+      // A bridge or an overpass: raised to clear what it crosses (height 0), or held that many metres over the ground.
+      if (bridge.checked || rise.value > 0) { e.bridge = true; if (rise.value > 0) e.rise = rise.value; }
       if (median.value > 0) { e.median = median.value; e.medianSurface = medianSurface.value; }
       push(e, (x) => live.road(x));
       toast(`Road laid: ${roadKind.selectedOptions[0].textContent}`);

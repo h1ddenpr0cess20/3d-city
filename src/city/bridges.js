@@ -184,6 +184,16 @@ export function profiles(roads, terrain, skip = new Set()) {
         if (first >= 0 && surface !== null && wet(pts[i][0], pts[i][1])) base[i] = Math.max(base[i], surface + 2.8);
         if (first >= 0) span[i] = 1;
       }
+      // A road laid by hand with a height (`rise`, metres over the highest ground it crosses): held level at that, coming
+      // down at road grade from either end of the span, never under the ground.
+      if (road.rise > 0) {
+        let top = -Infinity;
+        for (let i = ia; i <= ib; i++) top = Math.max(top, ground[i]);
+        for (let i = ia; i <= ib; i++) {
+          const level = Math.min(top + road.rise, ground[ia] + (s[i] - s[ia]) * GRADE, ground[ib] + (s[ib] - s[i]) * GRADE);
+          base[i] = Math.max(base[i], level, ground[i] + 0.2);
+        }
+      }
       // A highway's bridge is a viaduct: held its clearance over the land all along, coming down at road grade only toward an end that meets the streets.
       if (HIGHWAY.has(road.class)) {
         const down0 = grounded(road, 0), down1 = grounded(road, 1);

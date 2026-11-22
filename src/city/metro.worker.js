@@ -1,7 +1,7 @@
 /** Builds the tiles of the greater city round downtown, away from the page's own thread (metro.js). */
 import { backdrop, buildTile, metroShared, transferables } from './metro.js';
 
-let shared = null;
+let shared = null, farCity = null;
 const get = (url) => fetch(url).then((r) => r.json());
 
 onmessage = async ({ data }) => {
@@ -14,7 +14,8 @@ onmessage = async ({ data }) => {
       return;
     }
     if (data.backdrop) {
-      const parts = [...backdrop(shared, { far: data.far })];
+      if (data.far) farCity = data.far;
+      const parts = [...backdrop(shared, { far: farCity, only: data.only ? new Set(data.only) : null })];
       postMessage({ backdrop: parts }, parts.flatMap(([, ps]) => ps.flatMap((p) => [p.pos.buffer, p.nor.buffer, p.uv.buffer, p.col.buffer])));
       return;
     }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editData, editTrees, mendRings, offsetLine, paintGround, roadKey } from '../src/city/edits.js';
+import { editData, editTrees, mendRings, offsetLine, paintGround, roadKey, shapeGround } from '../src/city/edits.js';
+import { profiles } from '../src/city/bridges.js';
 import { Terrain } from '../src/city/terrain.js';
 
 const square = (x, z, s) => [[[x, z], [x + s, z], [x + s, z + s], [x, z + s], [x, z]]];
@@ -122,4 +123,44 @@ test('a stepped fill outline is straightened and moved out, a smooth one is left
   assert.ok(area(out) > area(ring));
   const circle = Array.from({ length: 40 }, (_, i) => [Math.cos(i / 6.4) * 5, Math.sin(i / 6.4) * 5]);
   assert.equal(mendRings([circle])[0], circle);
+});
+
+test('a hill raised in many small dabs comes out smooth, and the ground past it is not touched', () => {
+  const heights = Array.from({ length: 30 }, () => Array(30).fill(100));
+  const elevation = { x0: 0, z0: 0, step: 10, cols: 30, rows: 30, heights };
+  const rough = (t) => { let s = 0; for (let x = 100; x < 180; x += 4) for (let z = 100; z < 180; z += 4) s += Math.abs(t.heightAt(x - 4, z) - 2 * t.heightAt(x, z) + t.heightAt(x + 4, z)); return s; };
+  const dabs = [];
+  for (let k = 0; k < 40; k++) dabs.push([120 + (k * 37) % 40, 120 + (k * 53) % 40]);
+  const edit = { kind: 'terrain', op: 'raise', r: 8, strength: 0.4, dabs };
+  const raw = new Terrain(elevation, [], { cell: 4 });
+  raw.brush('raise', 0, 0, 0.1, 0);
+  for (const [x, z] of dabs) raw.brush('raise', x, z, 8, 0.4);
+  const made = new Terrain(elevation, [], { cell: 4 });
+  shapeGround(made, [edit]);
+  assert.ok(rough(made) < rough(raw) * 0.8, 'rounder than the dabs alone');
+  assert.ok(Math.abs(made.heightAt(220, 220) - raw.heightAt(220, 220)) < 1e-6, 'nothing far off moves');
+  assert.ok(Math.max(...dabs.map(([x, z]) => made.heightAt(x, z))) > raw.heightAt(220, 220) + 0.3, 'still a hill');
+});
+
+test('a road laid with a height is a bridge held that high (as steeply as a road climbs), and one laid across another is raised to clear it', () => {
+  const heights = Array.from({ length: 30 }, () => Array(30).fill(100));
+  const terrain = new Terrain({ x0: 0, z0: 0, step: 10, cols: 30, rows: 30, heights }, [], { cell: 4 });
+  const ground = (x, z) => terrain.heightAt(x, z);
+  const street = { line: [[100, 20], [100, 280]], subtype: 'road', class: 'tertiary', subclass: null, surface: null, flags: null, level: null, width: null, name: 'Cross' };
+  const high = editData({ buildings: [], roads: [street], lidar: {} }, [{ kind: 'road', class: 'tertiary', line: [[20, 150], [180, 150]], bridge: true, rise: 4, walks: false }]);
+  const road = high.roads.find((r) => r.rise);
+  assert.equal(road.rise, 4);
+  assert.ok(road.flags[0].values.includes('is_bridge'));
+  const deck = profiles(high.roads, terrain).get(road);
+  const mid = deck.pts.findIndex(([x]) => x >= 100);
+  assert.ok(deck.y[mid] - ground(100, 150) >= 3.9, 'held four metres up in the middle');
+  assert.ok(deck.y[0] - ground(20, 150) < 1, 'down on the ground at its end');
+  // With no height, over a street: raised to clear it (about 5.6 m).
+  const auto = editData({ buildings: [], roads: [street], lidar: {} }, [{ kind: 'road', class: 'tertiary', line: [[20, 150], [180, 150]], bridge: true, walks: false }]);
+  const over = profiles(auto.roads, terrain).get(auto.roads.find((r) => r.edited));
+  const k = over.pts.findIndex(([x]) => x >= 100);
+  assert.ok(over.y[k] - ground(100, 150) > 5, 'clears the street under it');
+  // (The pavements laid with it are no bridges of their own.)
+  const walked = editData({ buildings: [], roads: [], lidar: {} }, [{ kind: 'road', class: 'tertiary', line: [[20, 150], [180, 150]], bridge: true, rise: 8, walks: true }]);
+  assert.ok(walked.roads.filter((r) => r.class === 'footway').every((r) => !r.flags && !r.rise));
 });

@@ -75,9 +75,10 @@ export function transferables(tile) {
 /**
  * The far ground: the whole area's heights in coarse cells, a metre and a half under where a tile's ground will
  * be, so the horizon is land before the tiles there are built; one part per tile, hidden once its tile is.
- * Past the edge of the tiles it carries on for `reach` metres. Returns Map(key -> parts) ('i,j', and 'edge').
+ * Past the edge of the tiles it carries on for `reach` metres. Returns Map(key -> parts) ('i,j', and 'edge'); of just
+ * the keys in `only`, if it is given (the page asks for those within sight of the ball, as it moves).
  */
-export function backdrop(shared, { cell = 50, reach = 3000, far = null } = {}) {
+export function backdrop(shared, { cell = 50, reach = 3000, far = null, only = null } = {}) {
   const { index, elevation, hole } = shared;
   const height = (x, z) => {
     const { x0, z0, step, cols, rows, heights } = elevation;
@@ -96,6 +97,7 @@ export function backdrop(shared, { cell = 50, reach = 3000, far = null } = {}) {
   const out = new Map();
   const T = index.tile;
   for (let j = 0; j < index.nj; j++) for (let i = 0; i < index.ni; i++) {
+    if (only && !only.has(`${i},${j}`)) continue;
     // One mesh per material for the whole tile: far off, a hundred and more tiles of it are drawn at once.
     const b = new Builder({ chunk: 4000 }), [x0, z0] = tileBox(index, i, j);
     for (let z = z0; z < z0 + T - 1e-6; z += cell) for (let x = x0; x < x0 + T - 1e-6; x += cell) {
@@ -106,6 +108,7 @@ export function backdrop(shared, { cell = 50, reach = 3000, far = null } = {}) {
     if (f) farCity(b, f, height);
     out.set(`${i},${j}`, b.finish());
   }
+  if (only && !only.has('edge')) return out;
   const b = new Builder({ chunk: 12000 }), X0 = index.x0, Z0 = index.z0, X1 = X0 + index.ni * T, Z1 = Z0 + index.nj * T, big = cell * 4;
   for (let z = Z0 - reach; z < Z1 + reach; z += big) for (let x = X0 - reach; x < X1 + reach; x += big) {
     if (x >= X0 && x + big <= X1 && z >= Z0 && z + big <= Z1) continue;

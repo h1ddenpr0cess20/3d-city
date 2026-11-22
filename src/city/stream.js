@@ -13,30 +13,58 @@ import { BASE, SCALE } from './config.js';
 
 const WORKERS = Math.max(1, Math.min(3, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2));
 
-export async function createMetro({ GFX, scene, World, worlds, bounds, painted, coreLevel, hole, base, edits = [], near = 900, far = 1700, onTile = null }) {
+export async function createMetro({ GFX, scene, World, worlds, bounds, painted, coreLevel, hole, base, edits = [], near = 900, far = 1700, sight = 3400, onTile = null }) {
   const get = (name) => fetch(`${base}${name}.json`).then((r) => (r.ok ? r.json() : null));
   const [index, elevation, waterLevel] = await Promise.all(['index', 'elevation', 'water-level'].map(get));
   if (!index) return null;
   const shared = metroShared({ index, elevation, waterLevel, coreLevel, hole, edits });
 
   // The far ground and the far city: one group per tile, and one past the edge, made in a worker of their own.
+  // Only what lies within `sight` metres of the ball (the camera's far plane is 3300): the tiles' far ground and far
+  // city are made, in the worker, as the ball comes within it, and let go as it goes off, so the whole map is never held.
   const backdrops = new Map();
+  const wantedBackdrop = new Set();
   const farCity = await get('far');
   const maker = new Worker(new URL('./metro.worker.js', import.meta.url), { type: 'module' });
   maker.onmessage = ({ data }) => {
     if (data.error) { console.error('far city:', data.error); return; }
     if (!data.backdrop) return;
     for (const [key, parts] of data.backdrop) {
-      const g = cityGroup(GFX, parts, bounds, painted);
+      // (Let go of before it came back: not wanted any more.)
+      if (!wantedBackdrop.has(key) || backdrops.has(key)) continue;
+      // (Never edited, so dev mode keeps no copy of it.)
+      const g = cityGroup(GFX, parts, bounds, painted, null, { keep: false });
       g.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = true; } });
       g.visible = tiles.get(key)?.state !== 'built';
       scene.add(g);
       backdrops.set(key, g);
     }
-    maker.terminate();
   };
   maker.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole, edits } });
-  maker.postMessage({ backdrop: true, far: farCity });
+  let farSent = false;
+  /** The far ground of the tiles within sight of (x, z), asked for if it is not made, and of those beyond it, dropped. */
+  function seeBackdrop(x, z) {
+    const ask = [];
+    const X1 = index.x0 + index.ni * index.tile, Z1 = index.z0 + index.nj * index.tile;
+    for (let j = 0; j < index.nj; j++) for (let i = 0; i < index.ni; i++) {
+      const key = `${i},${j}`, d = distance(i, j, x, z);
+      if (d < sight && !wantedBackdrop.has(key)) { wantedBackdrop.add(key); ask.push(key); }
+      else if (d > sight * 1.25 && wantedBackdrop.has(key)) dropBackdrop(key);
+    }
+    // The ground past the map's edge, while the edge is within sight.
+    const outside = Math.hypot(Math.max(index.x0 - x, 0, x - X1), Math.max(index.z0 - z, 0, z - Z1));
+    if (outside < sight && !wantedBackdrop.has('edge')) { wantedBackdrop.add('edge'); ask.push('edge'); }
+    else if (outside > sight * 1.25 && wantedBackdrop.has('edge')) dropBackdrop('edge');
+    if (ask.length) { maker.postMessage({ backdrop: true, only: ask, far: farSent ? null : farCity }); farSent = true; }
+  }
+  function dropBackdrop(key) {
+    wantedBackdrop.delete(key);
+    const g = backdrops.get(key);
+    if (!g) return;
+    scene.remove(g);
+    g.traverse((m) => m.geometry?.dispose());
+    backdrops.delete(key);
+  }
 
   // Every tile but those downtown covers whole.
   const covered = (i, j) => { const [x0, z0, x1, z1] = tileBox(index, i, j); return x0 >= hole[0] - 1 && z0 >= hole[1] - 1 && x1 <= hole[2] + 1 && z1 <= hole[3] + 1; };
@@ -117,6 +145,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     index, shared, onTile, onDrop: null,
     /** Asks for the tiles near (x, z) metres, nearest first, and lets go of the far ones; call as the ball moves. */
     update(x, z) {
+      seeBackdrop(x, z);
       const wanted = [];
       for (const [key, f] of files) {
         const d = distance(f.i, f.j, x, z);

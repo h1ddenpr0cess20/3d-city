@@ -14,8 +14,10 @@
  *   { kind: 'raise' | 'lower', x, z, r, amount }            (one click: a smooth rise or dip)
  *   { kind: 'flatten', x, z, r }                            (one click: levelled to its mean)
  *   { kind: 'water', ring, level }                          a pond, dug out under its surface at `level`
- *   { kind: 'road', class, line, width?, walks?, median?, medianSurface? }
+ *   { kind: 'road', class, line, width?, walks?, median?, medianSurface?, bridge?, rise? }
  *                                                           a street or path; `walks`: with a pavement each side;
+ *                                                           `bridge`: a span raised to clear what it crosses; `rise` (metres): held that
+ *                                                           high over the ground, coming down at road grade;
  *                                                           `median` (metres): a boulevard, a carriageway each side
  *   { kind: 'unroad', key }                                 a road of the map taken away (`roadKey`)
  *   { kind: 'tree', x, z, h, r, conifer? }                  a tree planted
@@ -171,10 +173,67 @@ export function offsetLine(line, d) {
   return out;
 }
 
+/** A line without a point repeated (a road finished by a double click ends in two or three at one spot, and the strip pinches there). */
+const thin = (line) => line.filter((p, i) => !i || i === line.length - 1 || Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) > 0.3);
+
 const roadOf = (e, line = e.line, cls = e.class, width = e.width) => ({
-  line, subtype: 'road', class: cls, subclass: cls === 'footway' && e.walks ? 'sidewalk' : null, surface: null, flags: null, level: null,
+  line: thin(line), subtype: 'road', class: cls, subclass: cls === 'footway' && e.walks ? 'sidewalk' : null, surface: null,
+  // (A bridge or an overpass: a span the whole way, raised to clear what it crosses, or `rise` metres over the ground.)
+  flags: e.bridge || e.rise ? [{ values: ['is_bridge'], between: [0, 1] }] : null, level: e.bridge || e.rise ? [{ value: 1, between: [0, 1] }] : null,
+  ...(e.rise > 0 ? { rise: +e.rise } : {}),
   width: width ? [{ value: +width, between: null }] : null, name: e.name ?? null, edited: true,
 });
+
+/**
+ * Roads laid by hand, joined to the streets they meet, as the map's own are: it draws a junction (the corners filled,
+ * the lane paint stopped short) only where streets end at one point, and cuts a street at each street that meets it.
+ * So an end of a new road within 3.5 m of another's end goes to it, and one on the side of a street (within a metre
+ * and a half) cuts that street in two there and ends on the cut. Returns the roads, the new ones among them.
+ */
+function joinRoads(roads, laid) {
+  const driven = (r) => r.subtype === 'road' && r.line?.length > 1 && !WALKERS.includes(r.class) && r.subclass !== 'crosswalk';
+  const out = roads.slice();
+  const mine = laid.map((r) => ({ ...r, line: r.line.map((p) => p.slice()) }));
+  const segd = (p, a, b) => {
+    const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+    return { d: Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t), at: [a[0] + dx * t, a[1] + dz * t], t };
+  };
+  for (const r of mine) {
+    if (!driven(r) || r.subclass) continue;
+    for (const end of [0, 1]) {
+      const k = end ? r.line.length - 1 : 0, p = r.line[k];
+      // Another road's end close by: this goes to it.
+      let near = null;
+      for (const o of [...out, ...mine]) {
+        if (o === r || !driven(o)) continue;
+        for (const q of [o.line[0], o.line.at(-1)]) {
+          const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          if (d < 3.5 && (!near || d < near.d)) near = { d, q };
+        }
+      }
+      if (near) { if (near.d > 0.01) r.line[k] = [near.q[0], near.q[1]]; continue; }
+      // Or the side of a road: that one is cut there.
+      let best = null;
+      for (let n = 0; n < out.length; n++) {
+        const o = out[n];
+        if (!driven(o) || o.ctx) continue;
+        for (let i = 1; i < o.line.length; i++) {
+          const m = segd(p, o.line[i - 1], o.line[i]);
+          if (m.d < 1.5 && (!best || m.d < best.d)) best = { ...m, n, i };
+        }
+      }
+      if (!best) continue;
+      const o = out[best.n], at = [+best.at[0].toFixed(2), +best.at[1].toFixed(2)];
+      // (Not at its own ends: a cut there makes a piece of nothing.)
+      if (Math.hypot(at[0] - o.line[0][0], at[1] - o.line[0][1]) < 1 || Math.hypot(at[0] - o.line.at(-1)[0], at[1] - o.line.at(-1)[1]) < 1) continue;
+      const a = [...o.line.slice(0, best.i), at], b = [at, ...o.line.slice(best.i)];
+      out.splice(best.n, 1, { ...o, line: a }, { ...o, line: b });
+      r.line[k] = at;
+    }
+  }
+  return [...out, ...mine];
+}
 
 /** The building a remove, style or move edit is of: `of` (or, as the first edits had it, `id`). */
 export const buildingOf = (e) => e.of ?? e.id;
@@ -254,11 +313,13 @@ export function editData(data, edits = [], { own = null, hole = null, key = 'cor
     } else laid.push(r);
     if (e.walks && !WALKERS.includes(e.class)) {
       const d = half + 1.25;
-      for (const s of [1, -1]) laid.push({ ...roadOf({ ...e, walks: true }, offsetLine(e.line, d * s), 'footway', 2.2) });
+      for (const s of [1, -1]) laid.push({ ...roadOf({ ...e, walks: true, bridge: false, rise: 0 }, offsetLine(e.line, d * s), 'footway', 2.2) });
     }
   }
   // (A road laid by hand and taken away again later, a carriageway or a pavement of it: gone too.)
-  if (laid.length) roads = [...roads, ...laid.filter((r) => !unroad.has(roadKey(r)))];
+  if (laid.length) {
+    roads = joinRoads(roads, laid.filter((r) => !unroad.has(roadKey(r))));
+  }
   // Ponds: water the city knows of, at their own level (in this piece, where their middle is).
   const ponds = of('water').filter((e) => e.ring?.length >= 3 && ownsRing(e.ring, own, hole));
   return { ...data, buildings, lidar, roads, ponds, medians };
@@ -324,19 +385,61 @@ export function editSigns(boards = [], edits = [], buildings = []) {
 
 /** The landscape's edits, made to `terrain` before anything is laid on it (ponds dug last, under their water). */
 export function shapeGround(terrain, edits = [], ponds = []) {
+  const hills = [];
   for (const e of edits) {
-    if (e.kind === 'raise') terrain.mound(e.x, e.z, e.r, Math.abs(e.amount));
+    if (e.kind === 'raise') { terrain.mound(e.x, e.z, e.r, Math.abs(e.amount)); hills.push([e.x, e.z, e.r]); }
     else if (e.kind === 'lower') terrain.mound(e.x, e.z, e.r, -Math.abs(e.amount));
     else if (e.kind === 'flatten') terrain.level(e.x, e.z, e.r, Math.max(4, e.r * 0.5));
-    else if (e.kind === 'terrain') stroke(terrain, e);
-    else if (e.kind === 'water') dig(terrain, e);
+    else if (e.kind === 'terrain') {
+      stroke(terrain, e);
+      if (e.op === 'raise') for (const [x, z] of dabsOf(e)) hills.push([x, z, e.r]);
+    } else if (e.kind === 'water') dig(terrain, e);
+  }
+  if (hills.length) roundHills(terrain, hills);
+}
+
+/**
+ * What was raised, rounded: the brush lays a dab every third of its radius on a grid of 4 m cells, so a hill made of
+ * them is lumpy, a bump to each dab. Where ground was raised, it is eased toward the mean of the ground round it
+ * (a few passes of a three-by-three blur, about 6 m's worth), the most in the middle of the raised ground and
+ * none at its rim, so nothing beyond it moves and a path past it keeps its height.
+ */
+function roundHills(terrain, hills) {
+  const { nx, nz, cell, x0, z0, h } = terrain;
+  let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+  for (const [x, z, r] of hills) { lo = [Math.min(lo[0], x - r), Math.min(lo[1], z - r)]; hi = [Math.max(hi[0], x + r), Math.max(hi[1], z + r)]; }
+  const i0 = Math.max(1, Math.floor((lo[0] - x0) / cell)), i1 = Math.min(nx - 2, Math.ceil((hi[0] - x0) / cell));
+  const j0 = Math.max(1, Math.floor((lo[1] - z0) / cell)), j1 = Math.min(nz - 2, Math.ceil((hi[1] - z0) / cell));
+  if (i1 < i0 || j1 < j0) return;
+  const w = new Float32Array(nx * nz);
+  for (const [x, z, r] of hills) {
+    const a = Math.max(1, Math.floor((x - r - x0) / cell)), b = Math.min(nx - 2, Math.ceil((x + r - x0) / cell));
+    const c = Math.max(1, Math.floor((z - r - z0) / cell)), d = Math.min(nz - 2, Math.ceil((z + r - z0) / cell));
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
+      const t = Math.min(1, Math.max(0, (r - Math.hypot(x0 + i * cell - x, z0 + j * cell - z)) / (0.5 * r)));
+      if (t > w[j * nx + i]) w[j * nx + i] = t;
+    }
+  }
+  const passes = Math.max(1, Math.round(1.5 * (6 / cell) ** 2));
+  let cur = Float32Array.from(h);
+  for (let n = 0; n < passes; n++) {
+    const next = Float32Array.from(cur);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      let sum = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) sum += cur[(j + dj) * nx + i + di];
+      next[j * nx + i] = sum / 9;
+    }
+    cur = next;
+  }
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const k = j * nx + i;
+    if (w[k] > 0) h[k] += (cur[k] - h[k]) * w[k];
   }
 }
 
-/** One brush stroke: a dab every third of the brush along it, each eased out to nothing at its rim. */
-function stroke(terrain, e) {
-  // The dabs where they were made (dev mode records them), or spaced along the stroke's points.
-  if (e.dabs) { for (const [x, z] of e.dabs) terrain.brush(e.op, x, z, e.r, e.strength ?? 0.5, e.target); return; }
+/** A stroke's dabs: where they were made (dev mode records them), or spaced a third of the brush along its points. */
+function dabsOf(e) {
+  if (e.dabs) return e.dabs;
   const pts = e.pts ?? [];
   const gap = Math.max(1, e.r / 3);
   const dabs = [];
@@ -345,7 +448,12 @@ function stroke(terrain, e) {
     const [ax, az] = pts[i - 1], [bx, bz] = pts[i], L = Math.hypot(bx - ax, bz - az);
     for (let t = gap; t <= L; t += gap) dabs.push([ax + (bx - ax) * (t / L), az + (bz - az) * (t / L)]);
   }
-  for (const [x, z] of dabs) terrain.brush(e.op, x, z, e.r, e.strength ?? 0.5, e.target);
+  return dabs;
+}
+
+/** One brush stroke: a dab every third of the brush along it, each eased out to nothing at its rim. */
+function stroke(terrain, e) {
+  for (const [x, z] of dabsOf(e)) terrain.brush(e.op, x, z, e.r, e.strength ?? 0.5, e.target);
 }
 
 /** A pond's bed: dug under its water, deepest in the middle, its banks rising to its edge. */

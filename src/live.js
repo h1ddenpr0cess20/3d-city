@@ -485,7 +485,9 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       }
       return false;
     };
-    lay(b, terrain, roads, { avoid });
+    // A bridge is raised to clear the streets it crosses, which it must know of (as a tile knows its neighbour's road: `ctx`).
+    const known = e.bridge ? near.map(([line, w]) => ({ line, subtype: 'road', class: w < 6 ? 'service' : 'tertiary', subclass: null, surface: null, flags: null, level: null, width: [{ value: w * 2 - 3, between: null }], name: null, ctx: true })) : [];
+    lay(b, terrain, [...roads, ...known], { avoid });
     drawMedians(b, terrain, medians);
     return show(b.finish(), [x, z], [], { solid: b.solid });
   }

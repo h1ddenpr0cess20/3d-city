@@ -61,7 +61,7 @@ const r2 = (v) => +v.toFixed(2);
 const TOOLS = [
   ['raise', 'Raise', 'Land', 'brush'], ['lower', 'Lower / dig', 'Land', 'brush'], ['smooth', 'Smooth', 'Land', 'brush'],
   ['flatten', 'Flatten', 'Land', 'brush'], ['level', 'Level', 'Land', 'brush'],
-  ['paint', 'Paint', 'Ground', 'shape'], ['spot', 'Paint brush', 'Ground', 'stroke'], ['fill', 'Paint can', 'Ground', 'click'], ['dropper', 'Eyedropper', 'Ground', 'click'], ['water', 'Water', 'Ground', 'shape'],
+  ['paint', 'Paint', 'Ground', 'shape'], ['spot', 'Paint brush', 'Ground', 'stroke'], ['fill', 'Paint can', 'Ground', 'click'], ['gaps', 'Fill gaps', 'Ground', 'click'], ['dropper', 'Eyedropper', 'Ground', 'click'], ['water', 'Water', 'Ground', 'shape'],
   ['road', 'Road', 'Build', 'line'], ['building', 'Building', 'Build', 'shape'], ['tree', 'Tree', 'Build', 'click'],
   ['select', 'Select', 'Edit', 'click'], ['unroad', 'Delete road', 'Edit', 'click'], ['cut', 'Cut trees', 'Edit', 'brush'],
   ['treemove', 'Move tree', 'Edit', 'click'], ['sign', 'Signs', 'Edit', 'click'],
@@ -79,6 +79,7 @@ const HINTS = {
   road: 'Click along the road (hold Shift for straight, 45° runs); Enter or a double click finishes it, a right click takes back a point, Esc starts again.',
   tree: 'Click to plant a tree.', select: 'Click a building. Arrow keys nudge it, [ ] turn it, Delete removes it.',
   spot: 'Drag to paint with the surface chosen, as wide as the brush. Hold Shift for a straight line (Shift+click carries on from where the last stroke ended). [ and ] change the size. Alt+click takes up a surface.',
+  gaps: 'Click beside a green sliver (bare grass between a patch, a pavement and a kerb): every thin strip of grass joined to it, no wider than the gap width and as far as the reach, is filled with the surface chosen. Alt+click takes up a surface.',
   fill: 'Click a surface: all of it that joins up (as far as the reach) is painted with the surface chosen. Alt+click takes up a surface.',
   dropper: 'Click any surface to take it up as the one to paint with.',
   sign: 'Click a board to pick it: ← → slide it along its wall (Shift: a metre), ↑ ↓ raise or lower it, Delete takes it down; type its words and press Enter. Click a wall with none to put one up, with the words typed.',
@@ -179,6 +180,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     level: '<path d="M3 12h18M3 8h18M3 16h18" stroke-dasharray="3 2"/><path d="M12 5v14M9.5 16.5 12 19l2.5-2.5"/>',
     spot: '<path d="M18.500 3.500a2.100 2.100 0 0 1 3 3L12 16l-4-4z"/><path d="M8 12c-3 0-4.500 1.500-4.500 4 0 1.500-.5 2.500-1.500 3.500 3 1 8 .5 8-4"/>',
     paint: '<path d="M4 20l1-4 10-10 3 3-10 10z"/><path d="m14 6 2-2a1.5 1.5 0 0 1 2 0l1 1a1.5 1.5 0 0 1 0 2l-2 2"/>',
+    gaps: '<path d="M3 8h6M15 8h6M3 16h6M15 16h6"/><path d="M9 5v14M15 5v14" stroke-dasharray="2 2"/><path d="M10.500 12h3"/>',
     fill: '<path d="M5 11 11 5l7 7-6 6a2 2 0 0 1-3 0l-4-4a2 2 0 0 1 0-3z"/><path d="M5 11h13"/><path d="M20 16c1 1.5 1.5 2.5 1.5 3.5a1.5 1.5 0 0 1-3 0c0-1 .5-2 1.5-3.5z"/>',
     dropper: '<path d="m15 4 5 5-3 1-1 1-8 8H5v-3l8-8 1-1z"/><path d="m13 6 5 5"/>',
     water: '<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/><path d="M9 15a3 3 0 0 0 3 3"/>',
@@ -337,7 +339,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const shapeBar = el('div', { className: 'dv-shapes' }, ...shapeButtons.values());
 
   const size = slider('Brush m', 0.05, 120, 0.05, 1, { log: true }), strength = slider('Strength', 0.05, 3, 0.05, 0.4), target = slider('Level to m', -10, 80, 0.1, 10);
-  const pathWidth = slider('Path width m', 0.05, 40, 0.05, 3), reach = slider('Reach m', 5, 400, 5, 80);
+  const pathWidth = slider('Path width m', 0.05, 40, 0.05, 3), reach = slider('Reach m', 5, 400, 5, 80), gapWidth = slider('Gap width m', 0.1, 4, 0.05, 1.6);
   const material = picker(PAINTS);
   const roadKind = select(ROADS.map((r) => [r.class, r.label]));
   const walks = el('input', { type: 'checkbox', checked: true });
@@ -348,14 +350,14 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const signText = el('input', { type: 'text', placeholder: 'The words on the board' });
   const signKind = select([['shop', 'Shop'], ['food', 'Restaurant'], ['drink', 'Bar'], ['venue', 'Venue']]);
   const opts = {
-    shape: shapeBar, pathWidth: pathWidth.el, reach: reach.el,
+    shape: shapeBar, pathWidth: pathWidth.el, reach: reach.el, gapWidth: gapWidth.el,
     size: size.el, strength: strength.el, target: target.el, material: labelled('Surface', material.el), roadKind: labelled('Kind', roadKind),
     walks: labelled('Sidewalks', walks), roadWidth: roadWidth.el, median: median.el, medianSurface: labelled('Median of', medianSurface.el), style: labelled('Style', style), wall: labelled('Walls', wall.el), roof: labelled('Roof', roof.el), glass: labelled('Glass', glass.el), height: height.el,
     treeH: treeH.el, conifer: labelled('Conifer', conifer), signText: labelled('Words', signText), signKind: labelled('Kind', signKind),
   };
   const USES = {
     raise: ['size', 'strength'], lower: ['size', 'strength'], smooth: ['size', 'strength'], flatten: ['size', 'strength'], level: ['size', 'strength', 'target'],
-    paint: ['shape', 'pathWidth', 'material'], spot: ['size', 'material'], fill: ['material', 'reach'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'roadWidth', 'median', 'medianSurface'],
+    paint: ['shape', 'pathWidth', 'material'], spot: ['size', 'material'], fill: ['material', 'reach'], gaps: ['material', 'reach', 'gapWidth'], dropper: ['material'], water: ['shape', 'pathWidth'], road: ['roadKind', 'walks', 'roadWidth', 'median', 'medianSurface'],
     building: ['shape', 'pathWidth', 'style', 'height', 'wall', 'roof', 'glass'], tree: ['treeH', 'conifer'], select: [], unroad: [], cut: ['size'], treemove: [], sign: ['signText', 'signKind'],
   };
   const hint = el('div', { className: 'dv-hint' });
@@ -405,7 +407,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   const sizes = { spot: 1, land: 16 };
   let sizeCat = 'spot';
   function setTool(id) {
-    if (id === 'dropper' && tool !== 'dropper') before = tool === 'paint' || tool === 'fill' || tool === 'spot' ? tool : 'paint';
+    if (id === 'dropper' && tool !== 'dropper') before = tool === 'paint' || tool === 'fill' || tool === 'spot' || tool === 'gaps' ? tool : 'paint';
     tool = id;
     for (const [t, b] of toolButtons) b.classList.toggle('on', t === id);
     optionsTitle.textContent = id ? TOOLS.find((t) => t[0] === id)[1] : 'Tool options';
@@ -549,11 +551,11 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
   }
   /** A brush stroke finished: the ground it covered, painted. */
   function finishSpot(s) {
-    const rings = live.strokeRings(s.pts, size.value);
-    if (!rings) { toast('Nothing painted'); return; }
+    const made = live.strokeRings(s.pts, size.value);
+    if (!made) { toast('Nothing painted'); return; }
     // (A thin line of points sampled for the plane: a long stroke need not all be fitted.)
     const stepN = Math.max(1, Math.floor(s.felt.length / 60)), felt = s.felt.filter((_, i) => i % stepN === 0);
-    push({ kind: 'paint', material: material.value, rings, ...liftFor(felt) }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
+    push({ kind: 'paint', material: material.value, ...(made.parts ? { parts: made.parts } : { rings: made.rings }), ...liftFor(felt) }, (e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
     toast(`Painted: ${material.label}`);
   }
   /** The plane through points [x, y, z] (least squares): [a, b, c], y = ax + bz + c; level, at their mean, if they are in a line. */
@@ -768,7 +770,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
       return;
     }
     // The eyedropper (or Alt+click with Paint or the paint can): the surface under the pointer, to paint with.
-    if (tool === 'dropper' || (ev.altKey && (tool === 'paint' || tool === 'fill' || tool === 'spot'))) {
+    if (tool === 'dropper' || (ev.altKey && (tool === 'paint' || tool === 'fill' || tool === 'spot' || tool === 'gaps'))) {
       const at = live.surfaceAt(ev.clientX, ev.clientY, stage.camera, host.getBoundingClientRect());
       if (!at) { toast('Nothing there'); return; }
       take(at.material);
@@ -799,21 +801,22 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
       said(`Board put up: ${text}`);
       return;
     }
-    if (tool === 'fill') {
+    if (tool === 'fill' || tool === 'gaps') {
       // One fill at a time (a click while one is being worked out waits for it), and after a frame, so the page says
       // what it is doing rather than freezing.
       if (filling) return;
       filling = true;
       toast('Filling…');
       const [cx, cy, rect, mat, name] = [ev.clientX, ev.clientY, host.getBoundingClientRect(), material.value, material.label];
+      const gaps = tool === 'gaps', gapMax = gapWidth.value, span = reach.value;
       setTimeout(() => {
         try {
           const at = live.surfaceAt(cx, cy, stage.camera, rect);
           if (!at) { toast('Nothing there'); return; }
-          const r = live.region(at, reach.value);
-          if (!r) { toast('Could not find its edge'); return; }
-          push({ kind: 'paint', material: mat, rings: r.rings, ...(r.plane ? { plane: r.plane } : { lift: +r.lift.toFixed(3) }) },(e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
-          toast(`Filled ${materialName(at.material)} with ${name}`);
+          const r = live.region(at, span, gaps ? { gaps: true, width: gapMax } : {});
+          if (!r) { toast(gaps ? 'No gap there: click right beside a green sliver' : 'Could not find its edge'); return; }
+          push({ kind: 'paint', material: mat, ...(r.parts ? { parts: r.parts } : { rings: r.rings }), ...(r.plane ? { plane: r.plane } : { lift: +r.lift.toFixed(3) }) },(e) => live.paint(e, edits.filter((x) => x.kind === 'paint').length - 1));
+          toast(gaps ? `Gaps filled with ${name}` : `Filled ${materialName(at.material)} with ${name}`);
         } finally { filling = false; }
       }, 30);
       return;

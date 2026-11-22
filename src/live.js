@@ -490,6 +490,31 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     return show(b.finish(), [x, z], [], { solid: b.solid });
   }
   /**
+   * Every ground surface drawn over a point, highest first: [{ material, y, over }] (`over`: its height over the ground).
+   * For looking into why one shows through another (`devLive.stack(x, z)` from the console).
+   */
+  function stack(x, z, pad = 1) {
+    const out = [], groundAt = (px, pz) => pieceAt(px, pz).grid.heightAt(px, pz);
+    const roots = [...pieces().map((q) => q.group), ...extra].filter(Boolean);
+    for (const grp of roots) grp.traverse((m) => {
+      const name = m.userData?.material, a = m.geometry?.attributes?.position?.array;
+      if (!m.isMesh || !name || !/^(road|ground|surface|water)/.test(name) || !a?.length || !shown(m)) return;
+      const s = m.geometry.boundingSphere;
+      if (s && Math.hypot(s.center.x - x, s.center.z - z) > s.radius + pad) return;
+      for (let k = 0; k < a.length; k += 9) {
+        const ax = a[k], ay = a[k + 1], az = a[k + 2], bx = a[k + 3], by = a[k + 4], bz = a[k + 5], cx = a[k + 6], cy = a[k + 7], cz = a[k + 8];
+        if (Math.max(ax, bx, cx) < x - 1e-6 || Math.min(ax, bx, cx) > x + 1e-6 || Math.max(az, bz, cz) < z - 1e-6 || Math.min(az, bz, cz) > z + 1e-6) continue;
+        const d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+        if (Math.abs(d) < 1e-9) continue;
+        const u = ((bx - x) * (cz - z) - (bz - z) * (cx - x)) / d, v = ((cx - x) * (az - z) - (cz - z) * (ax - x)) / d, w = 1 - u - v;
+        if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
+        const y = u * ay + v * by + w * cy;
+        out.push({ material: name, y: +y.toFixed(3), over: +(y - groundAt(x, z)).toFixed(3), mine: extra.has(grp) });
+      }
+    });
+    return out.sort((p, q) => q.y - p.y);
+  }
+  /**
    * The height of the highest surface drawn on the ground at a point, within `box`: (x, z, walk) => y, or null where
    * there is none (`walk`: not counting a street or its paint). From the up-facing triangles of the ground surfaces
    * (roads, paving, lawns, patches), none more than a metre or so over the ground (not a roof or a deck).
@@ -567,7 +592,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     return () => { remove(); restore(saved); };
   }
   function paint(e, order) {
-    const [x, z] = (e.rings?.[0] ?? e.ring)[0], b = new Builder();
+    const [x, z] = (e.parts?.[0]?.[0] ?? e.rings?.[0] ?? e.ring)[0], b = new Builder();
     paintPatch(b, pieceAt(x, z).grid, e, order);
     // (Not solid of its own: it lies centimetres over what the ball rolls on there already. Rebuilt, it is.)
     return show(b.finish(), [x, z]);
@@ -670,9 +695,10 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
    * the cells of the one clicked that join it, no further than `reach` metres. As rings (its outline, then its holes),
    * and how high over the ground it lies.
    */
-  function region(at, reach) {
+  function region(at, reach, { gaps = false, width = 1.6, strips = true, grass = true, tuck = true } = {}) {
     const { material, point } = at;
-    const cell = Math.max(0.125, (2 * reach) / 1400), n = Math.ceil((2 * reach) / cell);
+    // (Finer for gaps: a green line along a kerb is a few centimetres wide, and falls between the cells' middles of a coarser grid.)
+    const cell = gaps ? Math.max(0.05, (2 * reach) / 1800) : Math.max(0.125, (2 * reach) / 1400), n = Math.ceil((2 * reach) / cell);
     const x0 = point[0] - reach, z0 = point[2] - reach;
     const top = new Float32Array(n * n).fill(-Infinity), what = new Int32Array(n * n).fill(-1);
     const names = [], ids = new Map(), idOf = (m) => ids.get(m) ?? (ids.set(m, names.push(m) - 1), names.length - 1);
@@ -709,33 +735,122 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       }
     });
     const want = ids.get(material);
-    if (want === undefined) return null;
+    if (!gaps && want === undefined) return null;
+    // Lawn and turf (the ground's own grass, under the lawns) look the same and lie one over the other: a fill that took
+    // only the one it was poured on left the other green round its edge. Poured on either, it takes both.
+    const GRASS = /^ground:(lawn|turf)$/, isWant = new Uint8Array(names.length + 1);
+    if (want !== undefined) {
+      isWant[want] = 1;
+      if (grass && !gaps && GRASS.test(material)) names.forEach((m, id) => { if (GRASS.test(m)) isWant[id] = 1; });
+    }
+    // Bare ground narrower than `width` (the base grass showing in a strip between a lawn, a pavement and a kerb): the
+    // soft ground left over when what is wider than that is taken away (an opening: eroded, then grown back).
+    const SOFT = /^(ground:(lawn|turf)|surface:dirt)$/;
+    let thin = null;
+    const thinCells = () => {
+      if (thin) return thin;
+      const soft = new Uint8Array(n * n), r = Math.max(1, Math.round(width / 2 / cell));
+      for (let c = 0; c < n * n; c++) soft[c] = what[c] >= 0 && SOFT.test(names[what[c]]) ? 1 : 0;
+      const thick = morph(morph(soft, n, r, true), n, r, false);
+      thin = new Uint8Array(n * n);
+      for (let c = 0; c < n * n; c++) thin[c] = soft[c] && !thick[c] ? 1 : 0;
+      return thin;
+    };
+    if (gaps && raised) return null;
     // The cell clicked, or failing that the nearest cell with the surface on top (the point is a triangle's middle, and
-    // a lane line, a kerb or an earlier patch can lie over just that cell): searched out a few metres in rings.
+    // a lane line, a kerb or an earlier patch can lie over just that cell): searched out a few metres in rings. (For
+    // gaps, the nearest cell of a thin strip, within a metre and a half.)
     const ci = Math.floor((point[0] - x0) / cell), cj = Math.floor((point[2] - z0) / cell);
     let c0 = -1;
-    const span = Math.min(n, Math.ceil(4 / cell));
+    const span = Math.min(n, Math.ceil((gaps ? 1.5 : 4) / cell)), isSeed = gaps ? thinCells() : null;
     for (let r = 0; r <= span && c0 < 0; r++) {
       let bestD = Infinity;
       for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
         if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
         const i = ci + di, j = cj + dj;
-        if (i < 0 || j < 0 || i >= n || j >= n || what[j * n + i] !== want) continue;
+        if (i < 0 || j < 0 || i >= n || j >= n || !(gaps ? isSeed[j * n + i] : what[j * n + i] >= 0 && isWant[what[j * n + i]])) continue;
         const d = di * di + dj * dj;
         if (d < bestD) { bestD = d; c0 = j * n + i; }
       }
     }
     if (c0 < 0) return null;
-    // Out from the cell clicked, through the cells with the same surface on top.
+    // Out from the cell clicked, through the cells with the same surface on top (for gaps, through the thin strips, on
+    // the diagonals too, as a strip runs aslant across the cells).
     const inR = new Uint8Array(n * n), queue = [c0];
     inR[c0] = 1;
+    const steps = gaps ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] : [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    // (Strips are broken by a kerb's end or a post: a strip carries on across a break of up to half a metre.)
+    const link = gaps ? morph(isSeed, n, Math.max(1, Math.round(0.5 / cell)), false) : null;
     while (queue.length) {
       const c = queue.pop(), i = c % n, j = (c - i) / n;
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (const [di, dj] of steps) {
         const a = i + di, b = j + dj;
         if (a < 0 || b < 0 || a >= n || b >= n) continue;
         const q = b * n + a;
-        if (!inR[q] && what[q] === want && Math.hypot(a - n / 2, b - n / 2) * cell <= reach) { inR[q] = 1; queue.push(q); }
+        if (!inR[q] && (gaps ? link[q] : what[q] >= 0 && isWant[what[q]]) && Math.hypot(a - n / 2, b - n / 2) * cell <= reach) { inR[q] = 1; queue.push(q); }
+      }
+    }
+    if (gaps) for (let c = 0; c < n * n; c++) if (inR[c] && !isSeed[c]) inR[c] = 0;
+    // Pouring on grass takes the thin strips of bare grass beside it too (the green left between it and a kerb, or beyond a
+    // narrow pavement): each strip joined to the fill, or to another, across a break of half a metre (a pavement's edge,
+    // a kerb's end, a post), as far as the reach.
+    if (strips && !gaps && want !== undefined && SOFT.test(material) && !raised) {
+      const slivers = thinCells(), bridge = morph(slivers, n, Math.max(1, Math.round(0.5 / cell)), false), seen = new Uint8Array(n * n);
+      let edge = [];
+      for (let c = 0; c < n * n; c++) {
+        if (!inR[c]) continue;
+        const i = c % n, j = (c - i) / n;
+        if ((i > 0 && !inR[c - 1]) || (i < n - 1 && !inR[c + 1]) || (j > 0 && !inR[c - n]) || (j < n - 1 && !inR[c + n])) edge.push(c);
+      }
+      while (edge.length) {
+        const next = [];
+        for (const c of edge) {
+          const i = c % n, j = (c - i) / n;
+          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+            const a = i + di, b = j + dj;
+            if (a < 0 || b < 0 || a >= n || b >= n) continue;
+            const q = b * n + a;
+            if (inR[q] || seen[q] || !bridge[q] || Math.hypot(a - n / 2, b - n / 2) * cell > reach) continue;
+            seen[q] = 1;
+            if (slivers[q]) inR[q] = 1;
+            next.push(q);
+          }
+        }
+        edge = next;
+      }
+    }
+    let lift = top[c0] - groundAt(x0 + ((c0 % n) + 0.5) * cell, z0 + (Math.floor(c0 / n) + 0.5) * cell);
+    // Over grass of both kinds it lies over the higher (the lawn's few centimetres), where it would be under it.
+    if (!gaps && grass && GRASS.test(material)) {
+      const cs = [];
+      for (let c = 0; c < n * n; c++) if (inR[c] && what[c] >= 0 && GRASS.test(names[what[c]])) cs.push(c);
+      const step = Math.max(1, Math.floor(cs.length / 3000));
+      for (let q = 0; q < cs.length; q += step) { const c = cs[q], i = c % n, j = (c - i) / n; lift = Math.max(lift, Math.min(0.25, top[c] - groundAt(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell))); }
+    }
+    const patchLift = Math.max(gaps ? 0.1 : 0.02, Math.min(0.6, lift + 0.02));
+    // Tucked under what lies higher beside it (a pavement, a street, a kerb, a wall): out 40 cm into it, where it is hidden.
+    // The outline is cell by cell and then smoothed, so it wanders a few centimetres: with it only to the neighbour's
+    // edge, a sliver of what lies under shows wherever it wanders inward. (Not out over what is lower: that would show.)
+    if (!raised && tuck) {
+      let edge = [];
+      for (let c = 0; c < n * n; c++) {
+        if (!inR[c]) continue;
+        const i = c % n, j = (c - i) / n;
+        if ((i > 0 && !inR[c - 1]) || (i < n - 1 && !inR[c + 1]) || (j > 0 && !inR[c - n]) || (j < n - 1 && !inR[c + n])) edge.push(c);
+      }
+      for (let step = 0, most = Math.ceil(0.4 / cell); step < most && edge.length; step++) {
+        const next = [];
+        for (const c of edge) {
+          const i = c % n, j = (c - i) / n;
+          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const a = i + di, b = j + dj;
+            if (a < 0 || b < 0 || a >= n || b >= n) continue;
+            const q = b * n + a;
+            if (inR[q] || top[q] === -Infinity) continue;
+            if (top[q] - groundAt(x0 + (a + 0.5) * cell, z0 + (b + 0.5) * cell) > patchLift + 0.003) { inR[q] = 1; next.push(q); }
+          }
+        }
+        edge = next;
       }
     }
     // A cell further all round, tucked under what is beside it (it lies just over the surface poured on, under the rest).
@@ -745,8 +860,9 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       if ((i > 0 && inR[j * n + i - 1]) || (i < n - 1 && inR[j * n + i + 1]) || (j > 0 && inR[(j - 1) * n + i]) || (j < n - 1 && inR[(j + 1) * n + i])) grown[j * n + i] = 1;
     }
     inR.set(grown);
-    const loops = trace(inR, n, x0, z0, cell);
-    if (!loops.length) return null;
+    const parts = trace(inR, n, x0, z0, cell);
+    if (!parts.length) return null;
+    const out = { rings: fmtRings(parts[0]), parts: parts.length > 1 ? parts.map(fmtRings) : undefined };
     if (raised) {
       // On a deck: the plane through the tops of its cells (least squares; level if they lie in a line).
       let m = 0, sx = 0, sy = 0, sz = 0;
@@ -761,10 +877,28 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       for (const [x, y, z] of pts) { const dx = x - mx, dz = z - mz, dy = y - my; xx += dx * dx; xz += dx * dz; zz += dz * dz; xy += dx * dy; zy += dz * dy; }
       const det = xx * zz - xz * xz;
       const pa = Math.abs(det) < 1e-6 ? 0 : (xy * zz - zy * xz) / det, pb = Math.abs(det) < 1e-6 ? 0 : (zy * xx - xy * xz) / det;
-      return { rings: loops.filter((l) => l.length >= 3).map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])), lift: 0.02, plane: [+pa.toFixed(5), +pb.toFixed(5), +(my - pa * mx - pb * mz).toFixed(3)] };
+      return { ...out, lift: 0.02, plane: [+pa.toFixed(5), +pb.toFixed(5), +(my - pa * mx - pb * mz).toFixed(3)] };
     }
-    const lift = top[c0] - groundAt(x0 + ((c0 % n) + 0.5) * cell, z0 + (Math.floor(c0 / n) + 0.5) * cell);
-    return { rings: loops.filter((l) => l.length >= 3).map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])), lift: Math.max(0.02, Math.min(0.6, lift + 0.02)) };
+    return { ...out, lift: patchLift };
+  }
+  /**
+   * A binary grid (n by n) eroded (`all`: a cell stays only if every cell within `r` of it, in a square, is set; beyond the
+   * edge counts as set) or grown (not `all`: a cell is set if any within `r` is), in two passes, a row's and a column's.
+   */
+  function morph(src, n, r, all) {
+    const pass = (a, byRow) => {
+      const out = new Uint8Array(n * n), line = new Int32Array(n + 1);
+      for (let k = 0; k < n; k++) {
+        const at = (t) => (byRow ? k * n + t : t * n + k);
+        for (let t = 0; t < n; t++) line[t + 1] = line[t] + a[at(t)];
+        for (let t = 0; t < n; t++) {
+          const lo = Math.max(0, t - r), hi = Math.min(n - 1, t + r), sum = line[hi + 1] - line[lo];
+          out[at(t)] = all ? (sum === hi - lo + 1 ? 1 : 0) : (sum > 0 ? 1 : 0);
+        }
+      }
+      return out;
+    };
+    return pass(pass(src, true), false);
   }
   /**
    * The outline of the cells set in `inR` (n by n, a cell `cell` metres, the corner at x0, z0): its rings, the largest
@@ -799,13 +933,24 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
         if (loop.length >= 3) loops.push(straighten(smooth(simplify(loop), cell * 2.5), cell * 0.4));
       }
     }
-    if (!loops.length) return loops;
-    // (Not the specks under a post or a trunk: a hole under a quarter of a square metre is filled; and no more than
-    // the 150 largest. They made a patch of thousands of corners, slow to lay.)
-    const area = (r) => Math.abs(r.reduce((s3, p, i) => s3 + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2);
+    if (!loops.length) return [];
+    // Each loop runs the one way if it is the outline of a piece, the other if it is a hole in one: the pieces, each with
+    // its holes. (Not the specks under a post or a trunk: a hole under a quarter of a square metre is filled; and no more
+    // than the 150 largest, nor more than 400 pieces. They made a patch of thousands of corners, slow to lay.)
+    const signed = (r) => r.reduce((s3, p, i) => s3 + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2;
+    const area = (r) => Math.abs(signed(r));
     loops.sort((x, y) => area(y) - area(x));
-    loops.splice(1, loops.length, ...loops.slice(1).filter((l) => area(l) >= 0.25).slice(0, 150));
-    return loops.filter((l) => l.length >= 3);
+    const way = Math.sign(signed(loops[0]));
+    const outers = loops.filter((l) => Math.sign(signed(l)) === way && area(l) >= 0.01).slice(0, 400);
+    const holes = loops.filter((l) => Math.sign(signed(l)) !== way && area(l) >= 0.25).slice(0, 150);
+    const inRing = (r, [x, z]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+    const parts = outers.map((o) => [o]);
+    for (const h of holes) {
+      let best = null;
+      for (const part of parts) if (inRing(part[0], h[0]) && (!best || area(part[0]) < area(best[0]))) best = part;
+      best?.push(h);
+    }
+    return parts;
   }
 
   /**
@@ -831,9 +976,10 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
         for (let q = 1; q < steps; q++) stamp(ax + ((bx - ax) * q) / steps, az + ((bz - az) * q) / steps);
       }
     }
-    const loops = trace(inR, n, x0, z0, cell);
-    return loops.length ? loops.map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)])) : null;
+    const parts = trace(inR, n, x0, z0, cell);
+    return parts.length ? { rings: fmtRings(parts[0]), parts: parts.length > 1 ? parts.map(fmtRings) : undefined } : null;
   }
+  const fmtRings = (rs) => rs.map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)]));
   /**
    * A loop with its steps rubbed out: each corner the mean of those within `w` metres along it each way (the cells' stair
    * steps, which a fill's or a stroke's edge would show, become a line; a real corner is rounded no more than `w`).
@@ -1016,5 +1162,5 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   /** The board as it now stands (as edited here, or as built): for the panel. */
   const boardNow = (of, key) => signMade.get(`${of}#${key}`)?.board ?? boardOf(of, key);
 
-  return { sign, newBoard, boardNow, boardCorners, ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region, strokeRings, swatch: (name) => swatchOf(GFX, name, painted) };
+  return { sign, newBoard, boardNow, boardCorners, ownerAt, tileBuilt, buildingAt, dabs, restore, pond, paint, cutTrees, plantTree, moveTree, building, road, unroad, surfaceAt, region, strokeRings, stack, swatch: (name) => swatchOf(GFX, name, painted) };
 }

@@ -5,7 +5,8 @@
  *
  *   { kind: 'paint', material, ring: [[x, z], …] }          a patch of ground laid with one of the city's surfaces
  *   { kind: 'paint', material, rings, lift? }               (or filled with the paint can: its outline and holes,
- *                                                           just over the surface it was poured on)
+ *                                                           just over the surface it was poured on; `parts`: [rings, …],
+ *                                                           several pieces, as the gap filler lays strips not joined)
  *   (`lift`: just over a street it was painted on; `plane`: [a, b, c], y = ax + bz + c, the deck or roof it was on)
  *   { kind: 'terrain', op, r, strength, target?, dabs }     a brush stroke on the landscape (each dab's middle; or
  *                                                           `pts`, dabbed along): op 'raise' | 'lower' |
@@ -367,7 +368,12 @@ export function drawPonds(builder, ponds = []) {
 
 /** One painted patch, into `builder`; `order`: its place among the patches (a later one lies over an earlier). */
 export function paintPatch(builder, terrain, e, order = 0) {
-  const p = paintOf(e.material), rings = e.rings ?? (e.ring ? [e.ring] : null);
+  const p = paintOf(e.material);
+  // (`parts`: several pieces, each its outline and holes, from one fill of strips that are not joined.)
+  const sets = e.parts ?? [e.rings ?? (e.ring ? [e.ring] : null)];
+  for (const rings of sets) paintPiece(builder, terrain, e, p, rings, order);
+}
+function paintPiece(builder, terrain, e, p, rings, order) {
   if (!p || !rings?.[0] || rings[0].length < 3) return;
   // Painted on something over the ground (a bridge's deck, a roof): on the plane through what it was drawn on.
   if (e.plane) {
@@ -384,7 +390,7 @@ export function paintGround(builder, terrain, edits = [], box = null, hole = nul
   let order = 0;
   for (const e of edits) {
     if (e.kind !== 'paint') continue;
-    if (ownsRing(e.rings?.[0] ?? e.ring, box, hole)) paintPatch(builder, terrain, e, order);
+    if (ownsRing(e.parts?.[0]?.[0] ?? e.rings?.[0] ?? e.ring, box, hole)) paintPatch(builder, terrain, e, order);
     order++;
   }
 }

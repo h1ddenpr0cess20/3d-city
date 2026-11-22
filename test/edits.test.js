@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editData, editTrees, offsetLine, roadKey } from '../src/city/edits.js';
+import { editData, editTrees, offsetLine, paintGround, roadKey } from '../src/city/edits.js';
 import { Terrain } from '../src/city/terrain.js';
 
 const square = (x, z, s) => [[[x, z], [x + s, z], [x + s, z + s], [x, z + s], [x, z]]];
@@ -91,4 +91,21 @@ test('dev mode edits change, move, take down and put up shop boards', async () =
   assert.equal(out[0].t0, 3);
   assert.equal(out[0].dy, 0.5);
   assert.equal(out[1].dy, -1);
+});
+
+test('a paint edit with parts lays every piece, and one with rings lays one', () => {
+  const flat = { heightAt: () => 0, over: (x, z, lift) => lift };
+  const lay = (e) => {
+    const tris = [];
+    const builder = { tri: (...a) => tris.push(a), collide() {} };
+    paintGround(builder, flat, [e]);
+    return tris;
+  };
+  const box = (x, z, s) => [[x, z], [x + s, z], [x + s, z + s], [x, z + s]];
+  const one = lay({ kind: 'paint', material: 'road:sidewalk', rings: [box(0, 0, 4)] });
+  const two = lay({ kind: 'paint', material: 'road:sidewalk', parts: [[box(0, 0, 4)], [box(20, 0, 4)]] });
+  assert.ok(one.length >= 2);
+  assert.equal(two.length, one.length * 2);
+  // (Each piece is where it was said to be: the second is out at x = 20.)
+  assert.ok(two.some((t) => t[1][0] >= 20));
 });

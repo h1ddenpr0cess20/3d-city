@@ -174,3 +174,25 @@ test('a row of spot dabs of one surface is laid as one stripe, other patches are
   assert.ok(Math.max(...merged.rings[0].map((p) => p[0])) >= 1.6 && merged.rings[0].length >= 4);
   assert.ok(out.includes(lawn));
 });
+
+test('a patch laid a couple of centimetres over lumpy ground stays over it between its corners', async () => {
+  const { probes } = await import('../src/city/ground.js');
+  const { Builder } = await import('../src/city/builder.js');
+  const heights = Array.from({ length: 30 }, () => Array(30).fill(100));
+  const t = new Terrain({ x0: 0, z0: 0, step: 10, cols: 30, rows: 30, heights }, [], { cell: 4 });
+  for (let k = 0; k < 40; k++) t.brush('raise', 100 + (k * 37) % 60, 100 + (k * 53) % 60, 3, 0.3);
+  const ring = [[90, 90], [170, 90], [170, 170], [90, 170]];
+  probes.drapes = [];
+  paintGround(new Builder(), t, [{ kind: 'paint', material: 'road:sidewalk', rings: [ring], lift: 0.02, id: 'a' }]);
+  const tris = probes.drapes;
+  probes.drapes = null;
+  assert.ok(tris.length > 20);
+  let worst = Infinity;
+  for (const { a, b, c } of tris) {
+    for (const [u, v, w] of [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]]) {
+      const x = a[0] * u + b[0] * v + c[0] * w, z = a[2] * u + b[2] * v + c[2] * w, y = a[1] * u + b[1] * v + c[1] * w;
+      worst = Math.min(worst, y - t.heightAt(x, z));
+    }
+  }
+  assert.ok(worst > 0.005, `lowest clearance ${worst}`);
+});

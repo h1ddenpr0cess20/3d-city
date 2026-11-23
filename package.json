@@ -12,6 +12,7 @@
     "fetch": "python3 scripts/fetch.py",
     "audit": "node scripts/audit.mjs",
     "bake": "node scripts/bake-edits.mjs",
+    "fill-gaps": "node scripts/fill-gaps.mjs",
     "audit:roadwork": "node scripts/audit-roadwork.mjs"
   },
   "dependencies": {

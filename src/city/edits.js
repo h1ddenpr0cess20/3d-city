@@ -560,7 +560,7 @@ function paintPiece(builder, terrain, e, p, rings, order) {
     return;
   }
   // (A patch filled with the paint can lies just over the surface it was poured on, under all that was over that: `lift`.)
-  drape(builder, terrain, e.material, rings, { lift: (e.lift ?? LIFT) + STEP * (order % LAYERS), tile: p.tile, color: p.color, most: 3, collide: true });
+  drape(builder, terrain, e.material, rings, { lift: (e.lift ?? LIFT) + STEP * (order % LAYERS), tile: p.tile, color: p.color, most: 3, collide: true, clear: true });
 }
 
 /**

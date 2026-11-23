@@ -22,12 +22,32 @@ const uvAt = (p, tile) => [p[0] / tile, p[2] / tile];
  */
 export const probes = { strips: null, walls: null, paint: null, banks: null, drapes: null, road: null };
 
-/** A polygon (outer ring, holes) draped over the terrain. */
-export function drape(builder, terrain, material, rings, { lift = 0.08, tile = 6, color = [1, 1, 1], most = 10, collide = false, snug = 0.08 } = {}) {
+/**
+ * A polygon (outer ring, holes) draped over the terrain. `clear`: each triangle is also kept over the ground under its
+ * middle and its sides (a flat triangle between corners that follow the ground lies under it where the ground bulges,
+ * and a patch a few centimetres over the ground shows it through in thin lines): its corners are raised as much as the
+ * highest bulge of the triangles they belong to needs (one height to a corner, so no crack opens between triangles).
+ */
+export function drape(builder, terrain, material, rings, { lift = 0.08, tile = 6, color = [1, 1, 1], most = 10, collide = false, snug = 0.08, clear = false } = {}) {
   const mesh = subdivide(triangulate(rings), most);
   // (A lawn's extra lift on a slope stays under a street's, so on a bank the grass does not stand up through the asphalt beside it.)
   const over = terrain.over ? (x, z) => terrain.over(x, z, lift, snug) : (x, z) => terrain.heightAt(x, z) + lift;
-  const at = (i) => [mesh.points[i * 2], over(mesh.points[i * 2], mesh.points[i * 2 + 1]), mesh.points[i * 2 + 1]];
+  const n = mesh.points.length / 2, ys = new Float64Array(n);
+  for (let i = 0; i < n; i++) ys[i] = over(mesh.points[i * 2], mesh.points[i * 2 + 1]);
+  if (clear) {
+    const bump = new Float64Array(n), P = mesh.points, WAYS = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]];
+    for (let k = 0; k < mesh.index.length; k += 3) {
+      const a = mesh.index[k], b = mesh.index[k + 1], c = mesh.index[k + 2];
+      let most = 0;
+      for (const [u, v, w] of WAYS) {
+        const x = P[a * 2] * u + P[b * 2] * v + P[c * 2] * w, z = P[a * 2 + 1] * u + P[b * 2 + 1] * v + P[c * 2 + 1] * w;
+        most = Math.max(most, terrain.heightAt(x, z) + 0.012 - (ys[a] * u + ys[b] * v + ys[c] * w));
+      }
+      if (most > 0) for (const q of [a, b, c]) bump[q] = Math.max(bump[q], Math.min(0.15, most));
+    }
+    for (let i = 0; i < n; i++) ys[i] += bump[i];
+  }
+  const at = (i) => [mesh.points[i * 2], ys[i], mesh.points[i * 2 + 1]];
   for (let k = 0; k < mesh.index.length; k += 3) {
     const a = at(mesh.index[k]), b = at(mesh.index[k + 1]), c = at(mesh.index[k + 2]);
     if (probes.drapes) probes.drapes.push({ material, a, b, c });

@@ -1,28 +1,32 @@
 #!/usr/bin/env node
 /**
- * Fills the gaps in painted work: the thin strips of bare ground left between a painted patch (the paint can's fills,
- * the brush) and what lies beside it (a street, a pavement, another patch, a building), where the grass shows through.
+ * Fills the gaps in painted work, from the city as it is built: the thin strips of bare ground left beside a painted
+ * patch (a fill, the brush) where it meets a street, a pavement, another patch or a building, and the small pockets of
+ * bare ground shut in by them, where the grass shows through.
  *
- *   npm run fill-gaps               work out the gaps and add a patch to public/data/edits.json for each
- *   npm run fill-gaps -- --dry      only say what it would add
+ * It builds the city as the game does (buildCity, buildTile: the same triangles, with every edit in the code and in
+ * public/data/edits.json), looks down on the surfaces as the Fill gaps tool in dev mode does (src/live.js `region`: on
+ * a grid of 5 cm, the surface on top in each cell), and for each strip narrower than the width (or pocket) near painted
+ * work, lays a patch of the surface beside it, running 30 cm under what lies beside it, over the bare ground.
+ *
+ *   npm run fill-gaps               downtown, then each tile of the greater city that has painted work in it
+ *   npm run fill-gaps -- --dry      only say how many it finds
+ *   npm run fill-gaps -- --core     downtown only
+ *   npm run fill-gaps -- --tiles    the tiles only (adds to what is in edits.json)
  *   npm run fill-gaps -- --width 1  the widest a gap may be, in metres (default 0.9: wider is a lawn, left alone)
  *
- * It works from the data the city is built from (the map's streets and buildings, and every edit in the code and in
- * edits.json), on a grid of 5 cm, a block of the city at a time: a cell is covered by a street, a building or a
- * painted patch; a gap is what is left over where it is narrower than the width, or a pocket of 30 square metres or
- * less shut in on every side, touching a painted patch and one other thing. Each is laid again as a patch of the surface of the one beside it, running 30 cm under what is beside
- * it (a street and a pavement lie over it, so it is not seen), at 10 cm over the ground.
+ * The patches are added to public/data/edits.json (those of an earlier run are replaced); `npm run bake` builds them into the code.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { editData } from '../src/city/edits.js';
-import { widthOf } from '../src/city/ground.js';
-import { rangesOf, tunnelled } from '../src/city/bridges.js';
+import { buildCity } from '../src/city/world.js';
+import { buildTile, metroShared, tileBox } from '../src/city/metro.js';
+import { Terrain } from '../src/city/terrain.js';
 
 const args = process.argv.slice(2);
-const dry = args.includes('--dry');
+const dry = args.includes('--dry'), coreOnly = args.includes('--core'), tilesOnly = args.includes('--tiles');
 const wi = args.indexOf('--width');
 const WIDTH = wi >= 0 ? +args[wi + 1] : 0.9;
-const CELL = 0.05, BLOCK = 32, MARGIN = 4, TUCK = 0.3, LIFT = 0.1, POCKET = 30;
+const CELL = 0.05, BLOCK = 32, MARGIN = 4, TUCK = 0.3, POCKET = 30, NEARWORK = 2.5;
 const root = new URL('../', import.meta.url);
 const read = (p) => JSON.parse(readFileSync(new URL(p, root), 'utf8'));
 
@@ -30,71 +34,18 @@ const baked = (await import('../src/city/edits.baked.js')).default;
 const filePath = new URL('public/data/edits.json', root);
 const file = existsSync(filePath) ? JSON.parse(readFileSync(filePath, 'utf8')) : [];
 const seen = new Set(), edits = [];
-for (const e of [...baked, ...file]) { if (e.id && seen.has(e.id)) continue; if (e.id) seen.add(e.id); edits.push(e); }
+for (const e of [...baked, ...file.filter((e) => !String(e.id).startsWith('gap'))]) { if (e.id && seen.has(e.id)) continue; if (e.id) seen.add(e.id); edits.push(e); }
 
-const roadsRaw = read('public/data/roads.json'), buildingsRaw = read('public/data/buildings.json');
-const data = editData({ buildings: buildingsRaw, roads: roadsRaw, lidar: {} }, edits);
-
-const GRASS = /^ground:(lawn|turf)$/;
-// The painted patches, in the order they were laid: [{ id, material, rings: [[ring, …], …pieces], box }].
-const fills = [], protect = [];
+const GRASS = /^ground:(lawn|turf)$/, SOFT = /^(ground:(lawn|turf)|surface:dirt)$/, GROUND = /^(road|ground|surface):/, PAVING = /^(road:(sidewalk|concrete|lot|asphalt)|ground:(plaza|pavers|stone|path)|surface:concrete)$/;
+// The painted work: each patch's outline, for telling which gaps are near it.
+const work = [];
 for (const e of edits) {
-  if (e.kind !== 'paint' || e.plane) continue;
-  const sets = e.parts ?? [e.rings ?? (e.ring ? [e.ring] : null)];
-  for (const rings of sets) {
-    if (!rings?.[0] || rings[0].length < 3) continue;
-    const xs = rings[0].map((p) => p[0]), zs = rings[0].map((p) => p[1]);
-    const item = { id: e.id, material: e.material, rings, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] };
-    (GRASS.test(e.material) ? protect : fills).push(item);
-  }
+  if (e.kind !== 'paint' || e.plane || GRASS.test(e.material)) continue;
+  for (const rings of e.parts ?? [e.rings ?? (e.ring ? [e.ring] : null)]) if (rings?.[0]?.length > 2) work.push(rings[0]);
 }
-// The streets (and paths) as strips, and the buildings' footprints.
-const strips = [];
-for (const r of data.roads) {
-  if (r.subtype !== 'road' || !r.line || r.line.length < 2 || r.subclass === 'crosswalk' || tunnelled(r) || rangesOf(r).length) continue;
-  const half = widthOf(r) / 2;
-  for (let i = 1; i < r.line.length; i++) {
-    const [ax, az] = r.line[i - 1], [bx, bz] = r.line[i], l = Math.hypot(bx - ax, bz - az);
-    if (l < 0.05) continue;
-    const nx = -(bz - az) / l * half, nz = (bx - ax) / l * half;
-    strips.push({ ring: [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]], box: [Math.min(ax, bx) - half, Math.min(az, bz) - half, Math.max(ax, bx) + half, Math.max(az, bz) + half] });
-  }
-}
-const footprints = [];
-for (const b of data.buildings) for (const ring of b.rings ?? []) {
-  const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
-  footprints.push({ ring, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
-  break;
-}
-
-// Which blocks have painted work in them.
-const blocks = new Map();
-for (const f of fills) for (let bz = Math.floor(f.box[1] / BLOCK); bz <= Math.floor(f.box[3] / BLOCK); bz++) for (let bx = Math.floor(f.box[0] / BLOCK); bx <= Math.floor(f.box[2] / BLOCK); bx++) blocks.set(`${bx},${bz}`, [bx, bz]);
+const workBoxes = work.map((r) => { const xs = r.map((p) => p[0]), zs = r.map((p) => p[1]); return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]; });
 const overlaps = (b, x0, z0, x1, z1) => b[2] >= x0 && b[0] <= x1 && b[3] >= z0 && b[1] <= z1;
 
-/** Marks the cells within a polygon (its rings, even-odd) of `grid` with `value`. */
-function scan(grid, n, x0, z0, rings, value) {
-  const rows = new Map();
-  for (const ring of rings) for (let i = 0; i < ring.length; i++) {
-    const a = ring[i], b = ring[(i + 1) % ring.length];
-    if (a[1] === b[1]) continue;
-    const [lo, hi] = a[1] < b[1] ? [a, b] : [b, a];
-    const j0 = Math.max(0, Math.ceil((lo[1] - z0) / CELL - 0.5)), j1 = Math.min(n - 1, Math.floor((hi[1] - z0) / CELL - 0.5));
-    for (let j = j0; j <= j1; j++) {
-      const z = z0 + (j + 0.5) * CELL, t = (z - lo[1]) / (hi[1] - lo[1]);
-      if (t < 0 || t >= 1) continue;
-      const x = lo[0] + (hi[0] - lo[0]) * t;
-      (rows.get(j) ?? rows.set(j, []).get(j)).push(x);
-    }
-  }
-  for (const [j, xs] of rows) {
-    xs.sort((p, q) => p - q);
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const i0 = Math.max(0, Math.ceil((xs[k] - x0) / CELL - 0.5)), i1 = Math.min(n - 1, Math.floor((xs[k + 1] - x0) / CELL - 0.5));
-      for (let i = i0; i <= i1; i++) grid[j * n + i] = value;
-    }
-  }
-}
 /** A grid eroded (`all`) or grown by `r` cells, in a square (two passes, by prefix sums). */
 function morph(src, n, r, all) {
   const pass = (a, byRow) => {
@@ -167,113 +118,210 @@ function simplify(ring, tol) {
   return out.length >= 3 ? out : ring;
 }
 
+
 const made = [];
 const claimed = new Set();
-let done = 0, area = 0;
-const R = Math.max(1, Math.round(WIDTH / 2 / CELL)), BAND = R + 3, NEAR = Math.round(0.2 / CELL), TK = Math.round(TUCK / CELL);
-for (const [bx, bz] of blocks.values()) {
-  const x0 = bx * BLOCK - MARGIN, z0 = bz * BLOCK - MARGIN, n = Math.ceil((BLOCK + 2 * MARGIN) / CELL), x1 = x0 + n * CELL, z1 = z0 + n * CELL;
-  // What covers each cell: 0 nothing, 1 + the patch's index, -1 a street, -2 a building, -3 a lawn painted.
-  const grid = new Int32Array(n * n);
-  for (const f of protect) if (overlaps(f.box, x0, z0, x1, z1)) scan(grid, n, x0, z0, f.rings, -3);
-  for (const s of strips) if (overlaps(s.box, x0, z0, x1, z1)) scan(grid, n, x0, z0, [s.ring], -1);
-  for (const b of footprints) if (overlaps(b.box, x0, z0, x1, z1)) scan(grid, n, x0, z0, [b.ring], -2);
-  fills.forEach((f, k) => { if (overlaps(f.box, x0, z0, x1, z1)) scan(grid, n, x0, z0, f.rings, k + 1); });
-  const open = new Uint8Array(n * n);
-  for (let c = 0; c < n * n; c++) open[c] = grid[c] === 0 ? 1 : 0;
-  const thick = morph(morph(open, n, R, true), n, R, false);
-  const thin = new Uint8Array(n * n);
-  let any = false;
-  for (let c = 0; c < n * n; c++) if (open[c] && !thick[c]) { thin[c] = 1; any = true; }
-  // Pockets: a bare patch no more than POCKET square metres, shut in by streets, buildings and patches all round.
-  const seenOpen = new Uint8Array(n * n), pocketCell = new Uint8Array(n * n);
-  for (let c0 = 0; c0 < n * n; c0++) {
-    if (!open[c0] || seenOpen[c0]) continue;
-    const cells = [c0], stack = [c0];
-    seenOpen[c0] = 1;
-    let edge = false;
-    while (stack.length) {
-      const c = stack.pop(), i = c % n, j = (c - i) / n;
-      if (i < 2 || j < 2 || i >= n - 2 || j >= n - 2) edge = true;
-      if (cells.length * CELL * CELL > POCKET) edge = true;
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const a = i + di, b = j + dj;
-        if (a < 0 || b < 0 || a >= n || b >= n) continue;
-        const q = b * n + a;
-        if (open[q] && !seenOpen[q]) { seenOpen[q] = 1; cells.push(q); stack.push(q); }
+let area = 0;
+const R = Math.max(1, Math.round(WIDTH / 2 / CELL)), BAND = R + 3, TK = Math.round(TUCK / CELL), NB = Math.round(0.3 / CELL);
+
+/**
+ * The gaps within one piece of the city: `parts` (as Builder.finish gives them), `terrain` (its ground), `box` (what it
+ * is responsible for: [x0, z0, x1, z1]).
+ */
+function gapsIn(parts, terrain, box, label) {
+  // Every up-facing triangle of a ground surface, on the ground (not a deck or a roof over it), by 32 m block.
+  const names = [], ids = new Map(), byBlock = new Map(), tris = [];
+  for (const part of parts) {
+    if (!GROUND.test(part.material)) continue;
+    let id = ids.get(part.material);
+    if (id === undefined) { id = names.length; ids.set(part.material, id); names.push(part.material); }
+    const a = part.pos;
+    for (let k = 0; k + 8 < a.length; k += 9) {
+      const ax = a[k], ay = a[k + 1], az = a[k + 2], bx = a[k + 3], by = a[k + 4], bz = a[k + 5], cx = a[k + 6], cy = a[k + 7], cz = a[k + 8];
+      const d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+      if (Math.abs(d) < 1e-9) continue;
+      const nyv = Math.abs(d) / Math.hypot((by - ay) * (cz - az) - (bz - az) * (cy - ay), (bz - az) * (cx - ax) - (bx - ax) * (cz - az), d);
+      if (nyv < 0.7) continue;
+      const mx = (ax + bx + cx) / 3, mz = (az + bz + cz) / 3;
+      if ((ay + by + cy) / 3 > terrain.heightAt(mx, mz) + 1.2) continue;
+      const t = tris.length / 10;
+      tris.push(ax, ay, az, bx, by, bz, cx, cy, cz, id);
+      for (let gz = Math.floor(Math.min(az, bz, cz) / BLOCK); gz <= Math.floor(Math.max(az, bz, cz) / BLOCK); gz++) for (let gx = Math.floor(Math.min(ax, bx, cx) / BLOCK); gx <= Math.floor(Math.max(ax, bx, cx) / BLOCK); gx++) {
+        const key = `${gx},${gz}`;
+        (byBlock.get(key) ?? byBlock.set(key, []).get(key)).push(t);
       }
-    }
-    if (!edge && cells.length * CELL * CELL >= 0.2) { for (const c of cells) { thin[c] = 1; pocketCell[c] = 1; } any = true; }
-  }
-  if (!any) continue;
-  // Each strip (joined across the diagonals): the patches and other things it touches.
-  const seenCell = new Uint8Array(n * n);
-  for (let c0 = 0; c0 < n * n; c0++) {
-    if (!thin[c0] || seenCell[c0]) continue;
-    const comp = [c0], stack = [c0];
-    seenCell[c0] = 1;
-    while (stack.length) {
-      const c = stack.pop(), i = c % n, j = (c - i) / n;
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        const a = i + di, b = j + dj;
-        if (a < 0 || b < 0 || a >= n || b >= n) continue;
-        const q = b * n + a;
-        if (thin[q] && !seenCell[q]) { seenCell[q] = 1; comp.push(q); stack.push(q); }
-      }
-    }
-    if (comp.length < 40) continue;
-    const owners = new Set(), tally = new Map();
-    // (A pocket is looked round for patches a metre off, a strip a few centimetres: a pocket may be shut in by a pavement's strips with the patch beyond.)
-    const pocket = comp.some((c) => pocketCell[c]), reach = pocket ? Math.round(1 / CELL) : NEAR, stepN = Math.max(1, reach >> 2);
-    for (const c of comp) {
-      const i = c % n, j = (c - i) / n;
-      if (pocket && c % 3) continue;
-      for (let dj = -reach; dj <= reach; dj += stepN) for (let di = -reach; di <= reach; di += stepN) {
-        const a = i + di, b = j + dj;
-        if (a < 0 || b < 0 || a >= n || b >= n) continue;
-        const v = grid[b * n + a];
-        if (v !== 0) owners.add(v < 0 ? v : -100 - 0);
-        if (v > 0) tally.set(v - 1, (tally.get(v - 1) ?? 0) + 1);
-      }
-    }
-    // Between a patch and something else (a street, a building, another patch), and not by a lawn painted.
-    if (!tally.size || owners.has(-3)) continue;
-    const kinds = new Set([...tally.keys()]);
-    if (!(owners.size >= 2 || kinds.size >= 2)) continue;
-    // Its material: the one most patches beside it are.
-    const byMat = new Map();
-    for (const [k, v] of tally) byMat.set(fills[k].material, (byMat.get(fills[k].material) ?? 0) + v);
-    const material = [...byMat.entries()].sort((p, q) => q[1] - p[1])[0][0];
-    // The strip and 30 cm of what is beside it.
-    const set = new Uint8Array(n * n);
-    for (const c of comp) set[c] = 1;
-    const wide = morph(set, n, TK, false);
-    for (let c = 0; c < n * n; c++) if (wide[c] && !set[c] && grid[c] !== 0 && grid[c] !== -3) set[c] = 1;
-    // (Its cells near the edge of this block are left to the block beside, which sees them whole.)
-    let kept = 0;
-    for (let c = 0; c < n * n; c++) {
-      if (!set[c]) continue;
-      const i = c % n, j = (c - i) / n;
-      const gi = Math.round((x0 + i * CELL) / CELL), gj = Math.round((z0 + j * CELL) / CELL), key = gi * 1048576 + gj;
-      if (i < BAND || j < BAND || i >= n - BAND || j >= n - BAND || claimed.has(key)) { set[c] = 0; continue; }
-      claimed.add(key); kept++;
-    }
-    if (kept < 40) continue;
-    for (const part of trace(set, n, x0, z0)) {
-      const rings = part.map((r) => r.map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)]));
-      const a = Math.abs(rings[0].reduce((s, p, i) => s + p[0] * rings[0][(i + 1) % rings[0].length][1] - rings[0][(i + 1) % rings[0].length][0] * p[1], 0) / 2);
-      if (a < 0.05) continue;
-      area += a;
-      made.push({ kind: 'paint', material, rings, lift: LIFT, id: `gap${made.length.toString(36)}${Math.abs(Math.round(rings[0][0][0] * 7 + rings[0][0][1] * 13)).toString(36)}` });
     }
   }
-  if (++done % 100 === 0) console.error(`${done}/${blocks.size} blocks, ${made.length} patches`);
+  // Blocks with painted work in them, within the piece.
+  const blocks = new Map();
+  work.forEach((r, i) => {
+    const wb = workBoxes[i];
+    if (!overlaps(wb, box[0], box[1], box[2], box[3])) return;
+    for (let bz = Math.floor(wb[1] / BLOCK); bz <= Math.floor(wb[3] / BLOCK); bz++) for (let bx = Math.floor(wb[0] / BLOCK); bx <= Math.floor(wb[2] / BLOCK); bx++) {
+      const x = bx * BLOCK + BLOCK / 2, z = bz * BLOCK + BLOCK / 2;
+      if (x >= box[0] && x < box[2] && z >= box[1] && z < box[3]) blocks.set(`${bx},${bz}`, [bx, bz]);
+    }
+  });
+  let found = 0;
+  for (const [bx, bz] of blocks.values()) {
+    const x0 = bx * BLOCK - MARGIN, z0 = bz * BLOCK - MARGIN, n = Math.ceil((BLOCK + 2 * MARGIN) / CELL), x1 = x0 + n * CELL, z1 = z0 + n * CELL;
+    // The surface on top in each cell, as the Fill gaps tool sees it.
+    const top = new Float32Array(n * n).fill(-Infinity), what = new Int16Array(n * n).fill(-1);
+    for (let gz = Math.floor(z0 / BLOCK); gz <= Math.floor(z1 / BLOCK); gz++) for (let gx = Math.floor(x0 / BLOCK); gx <= Math.floor(x1 / BLOCK); gx++) {
+      for (const t of byBlock.get(`${gx},${gz}`) ?? []) {
+        const o = t * 10, ax = tris[o], ay = tris[o + 1], az = tris[o + 2], bx2 = tris[o + 3], by = tris[o + 4], bz2 = tris[o + 5], cx = tris[o + 6], cy = tris[o + 7], cz = tris[o + 8], id = tris[o + 9];
+        const lo = Math.min(ax, bx2, cx), hi = Math.max(ax, bx2, cx), lz = Math.min(az, bz2, cz), hz = Math.max(az, bz2, cz);
+        if (hi < x0 || lo > x1 || hz < z0 || lz > z1) continue;
+        const d = (bx2 - ax) * (cz - az) - (bz2 - az) * (cx - ax);
+        const i0 = Math.max(0, Math.floor((lo - x0) / CELL)), i1 = Math.min(n - 1, Math.floor((hi - x0) / CELL));
+        const j0 = Math.max(0, Math.floor((lz - z0) / CELL)), j1 = Math.min(n - 1, Math.floor((hz - z0) / CELL));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const px = x0 + (i + 0.5) * CELL, pz = z0 + (j + 0.5) * CELL;
+          const u = ((bx2 - px) * (cz - pz) - (bz2 - pz) * (cx - px)) / d, v = ((cx - px) * (az - pz) - (cz - pz) * (ax - px)) / d, w = 1 - u - v;
+          if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
+          const y = u * ay + v * by + w * cy, c = j * n + i;
+          if (y > top[c] + 0.002) { top[c] = y; what[c] = id; }
+        }
+      }
+    }
+    const soft = new Uint8Array(n * n), hard = new Uint8Array(n * n);
+    for (let c = 0; c < n * n; c++) { if (what[c] < 0) continue; if (SOFT.test(names[what[c]])) soft[c] = 1; else hard[c] = 1; }
+    // Where painted work is (within 2.5 m of an outline), on a grid of 50 cm.
+    const m = Math.ceil((x1 - x0) / 0.5), near = new Uint8Array(m * m), rr = Math.ceil(NEARWORK / 0.5);
+    work.forEach((r, k) => {
+      if (!overlaps(workBoxes[k], x0 - NEARWORK, z0 - NEARWORK, x1 + NEARWORK, z1 + NEARWORK)) return;
+      for (let i = 0; i < r.length; i++) {
+        const a = r[i], b = r[(i + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), steps = Math.max(1, Math.ceil(l / 0.5));
+        for (let s = 0; s <= steps; s++) {
+          const cx = Math.floor((a[0] + (b[0] - a[0]) * s / steps - x0) / 0.5), cz = Math.floor((a[1] + (b[1] - a[1]) * s / steps - z0) / 0.5);
+          for (let dz = -rr; dz <= rr; dz++) for (let dx = -rr; dx <= rr; dx++) { const p = cx + dx, q = cz + dz; if (p >= 0 && q >= 0 && p < m && q < m) near[q * m + p] = 1; }
+        }
+      }
+    });
+    const thick = morph(morph(soft, n, R, true), n, R, false);
+    const gap = new Uint8Array(n * n), pocketCell = new Uint8Array(n * n);
+    let any = false;
+    for (let c = 0; c < n * n; c++) if (soft[c] && !thick[c]) { gap[c] = 1; any = true; }
+    // Pockets: soft ground, 30 square metres or less, with hard ground (or none: a building) all round it.
+    const seenSoft = new Uint8Array(n * n);
+    for (let c0 = 0; c0 < n * n; c0++) {
+      if (!soft[c0] || seenSoft[c0]) continue;
+      const cells = [c0], stack = [c0];
+      seenSoft[c0] = 1;
+      let open = false;
+      while (stack.length) {
+        const c = stack.pop(), i = c % n, j = (c - i) / n;
+        if (i < 2 || j < 2 || i >= n - 2 || j >= n - 2 || cells.length * CELL * CELL > POCKET) open = true;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const a = i + di, b = j + dj;
+          if (a < 0 || b < 0 || a >= n || b >= n) continue;
+          const q = b * n + a;
+          if (soft[q] && !seenSoft[q]) { seenSoft[q] = 1; cells.push(q); stack.push(q); }
+        }
+      }
+      if (!open && cells.length * CELL * CELL >= 0.2) { for (const c of cells) { gap[c] = 1; pocketCell[c] = 1; } any = true; }
+    }
+    if (!any) continue;
+    const seenGap = new Uint8Array(n * n);
+    for (let c0 = 0; c0 < n * n; c0++) {
+      if (!gap[c0] || seenGap[c0]) continue;
+      const comp = [c0], stack = [c0];
+      seenGap[c0] = 1;
+      while (stack.length) {
+        const c = stack.pop(), i = c % n, j = (c - i) / n;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          const a = i + di, b = j + dj;
+          if (a < 0 || b < 0 || a >= n || b >= n) continue;
+          const q = b * n + a;
+          if (gap[q] && !seenGap[q]) { seenGap[q] = 1; comp.push(q); stack.push(q); }
+        }
+      }
+      if (comp.length < 40) continue;
+      // Near painted work, and touching a surface laid down (not the edge of the map's ground).
+      let nearWork = false;
+      const tally = new Map();
+      for (const c of comp) {
+        const i = c % n, j = (c - i) / n;
+        if (near[Math.floor(j * CELL / 0.5) * m + Math.floor(i * CELL / 0.5)]) nearWork = true;
+        if (c % 5) continue;
+        for (let dj = -NB; dj <= NB; dj += 2) for (let di = -NB; di <= NB; di += 2) {
+          const a = i + di, b = j + dj;
+          if (a < 0 || b < 0 || a >= n || b >= n) continue;
+          const q = b * n + a;
+          if (hard[q] && PAVING.test(names[what[q]])) tally.set(names[what[q]], (tally.get(names[what[q]]) ?? 0) + 1);
+        }
+      }
+      if (!nearWork || !tally.size) continue;
+      const material = [...tally.entries()].sort((p, q) => q[1] - p[1])[0][0];
+      // How high it lies: over the highest bare ground it covers (a lawn's few centimetres), and a little.
+      let lift = 0.1;
+      const step = Math.max(1, Math.floor(comp.length / 300));
+      for (let q = 0; q < comp.length; q += step) {
+        const c = comp[q], i = c % n, j = (c - i) / n;
+        lift = Math.max(lift, Math.min(0.25, top[c] - terrain.heightAt(x0 + (i + 0.5) * CELL, z0 + (j + 0.5) * CELL) + 0.03));
+      }
+      // The strip, and 30 cm into what lies beside it.
+      const set = new Uint8Array(n * n);
+      for (const c of comp) set[c] = 1;
+      const wide = morph(set, n, TK, false);
+      // (30 cm under what is higher than the patch, so it is not seen; a hand's breadth over what is lower, so no hair of ground is left.)
+      const wide2 = morph(set, n, 2, false);
+      for (let c = 0; c < n * n; c++) {
+        if (!wide[c] || set[c] || !hard[c]) continue;
+        const i = c % n, j = (c - i) / n;
+        if (top[c] - terrain.heightAt(x0 + (i + 0.5) * CELL, z0 + (j + 0.5) * CELL) >= lift - 0.005 || wide2[c]) set[c] = 1;
+      }
+      let kept = 0;
+      for (let c = 0; c < n * n; c++) {
+        if (!set[c]) continue;
+        const i = c % n, j = (c - i) / n;
+        const key = Math.round((x0 + i * CELL) / CELL) * 1048576 + Math.round((z0 + j * CELL) / CELL);
+        if (i < BAND || j < BAND || i >= n - BAND || j >= n - BAND || claimed.has(key)) { set[c] = 0; continue; }
+        claimed.add(key); kept++;
+      }
+      if (kept < 40) continue;
+      for (const part of trace(set, n, x0, z0)) {
+        const rings = part.map((r) => r.map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)]));
+        const a = Math.abs(rings[0].reduce((t, p, i) => t + p[0] * rings[0][(i + 1) % rings[0].length][1] - rings[0][(i + 1) % rings[0].length][0] * p[1], 0) / 2);
+        if (a < 0.05) continue;
+        area += a; found++;
+        made.push({ kind: 'paint', material, rings, lift: +lift.toFixed(3), id: `gap${(tilesOnly ? 'T' : '')}${made.length.toString(36)}${Math.abs(Math.round(rings[0][0][0] * 7 + rings[0][0][1] * 13)).toString(36)}` });
+      }
+    }
+  }
+  console.error(`${label}: ${blocks.size} blocks, ${found} gaps`);
 }
-console.log(`${blocks.size} blocks with painted work; ${made.length} gaps found, ${area.toFixed(0)} m² in all`);
+
+// Downtown, as the game builds it.
+const data = {};
+for (const k of ['elevation', 'water', 'landuse', 'land', 'infrastructure', 'roads', 'buildings', 'lidar', 'trees', 'roofs', 'green', 'places']) if (existsSync(new URL(`public/data/${k}.json`, root))) data[k] = read(`public/data/${k}.json`);
+const hasMetro = existsSync(new URL('public/metro/index.json', root));
+console.error('building downtown…');
+const city = buildCity({ ...data, edits }, { alone: !hasMetro, outer: hasMetro ? read('public/metro/elevation.json') : null });
+if (!tilesOnly) gapsIn(city.builder.finish(), city.terrain, [city.bounds.x0, city.bounds.z0, city.bounds.x1, city.bounds.z1], 'downtown');
+
+// The tiles of the greater city that have painted work in them.
+if (hasMetro && !coreOnly) {
+  const index = read('public/metro/index.json');
+  const core = data.elevation;
+  const nx = Math.floor((core.cols - 1) * core.step / 8) + 1, nz = Math.floor((core.rows - 1) * core.step / 8) + 1;
+  const shared = metroShared({ index, elevation: read('public/metro/elevation.json'), waterLevel: read('public/metro/water-level.json'), coreLevel: city.terrain.waterLevel, hole: [core.x0, core.z0, core.x0 + (nx - 1) * 8, core.z0 + (nz - 1) * 8], edits });
+  for (const t of index.tiles) {
+    const box = tileBox(index, t.i, t.j);
+    if (!workBoxes.some((b) => overlaps(b, ...box))) continue;
+    const path = new URL(`public/metro/${t.file ?? `t${t.i}_${t.j}.json`}`, root);
+    if (!existsSync(path)) continue;
+    try {
+      const tile = buildTile(JSON.parse(readFileSync(path, 'utf8')), t.i, t.j, shared);
+      const ground = Object.assign(Object.create(Terrain.prototype), tile.ground);
+      gapsIn(tile.parts, ground, box, `tile ${t.i},${t.j}`);
+    } catch (err) { console.error(`tile ${t.i},${t.j}: ${String(err?.message ?? err).slice(0, 120)}`); }
+  }
+}
+console.log(`${made.length} gaps found, ${area.toFixed(0)} m² in all`);
 const byMat = {};
 for (const e of made) byMat[e.material] = (byMat[e.material] ?? 0) + 1;
 console.log(byMat);
 if (dry) process.exit(0);
-const keep = file.filter((e) => !String(e.id).startsWith('gap'));
-writeFileSync(filePath, JSON.stringify([...keep, ...made]));
+writeFileSync(filePath, JSON.stringify([...file.filter((e) => tilesOnly || !String(e.id).startsWith('gap')), ...made]));
 console.log(`added to public/data/edits.json (${made.length}); \`npm run bake\` builds them into the code`);

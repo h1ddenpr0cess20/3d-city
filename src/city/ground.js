@@ -35,7 +35,8 @@ export function drape(builder, terrain, material, rings, { lift = 0.08, tile = 6
   const n = mesh.points.length / 2, ys = new Float64Array(n);
   for (let i = 0; i < n; i++) ys[i] = over(mesh.points[i * 2], mesh.points[i * 2 + 1]);
   if (clear) {
-    const bump = new Float64Array(n), P = mesh.points, WAYS = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]];
+    // (No higher than 10 cm over the ground in all: over that it would stand up through a street or a pavement beside it.)
+    const cap = Math.max(0, 0.1 - lift), bump = new Float64Array(n), P = mesh.points, WAYS = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]];
     for (let k = 0; k < mesh.index.length; k += 3) {
       const a = mesh.index[k], b = mesh.index[k + 1], c = mesh.index[k + 2];
       let most = 0;
@@ -43,7 +44,7 @@ export function drape(builder, terrain, material, rings, { lift = 0.08, tile = 6
         const x = P[a * 2] * u + P[b * 2] * v + P[c * 2] * w, z = P[a * 2 + 1] * u + P[b * 2 + 1] * v + P[c * 2 + 1] * w;
         most = Math.max(most, terrain.heightAt(x, z) + 0.012 - (ys[a] * u + ys[b] * v + ys[c] * w));
       }
-      if (most > 0) for (const q of [a, b, c]) bump[q] = Math.max(bump[q], Math.min(0.15, most));
+      if (most > 0) for (const q of [a, b, c]) bump[q] = Math.max(bump[q], Math.min(cap, most));
     }
     for (let i = 0; i < n; i++) ys[i] += bump[i];
   }

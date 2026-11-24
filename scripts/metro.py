@@ -9,7 +9,7 @@ comes near them:
     python3 scripts/fetch.py      # downtown first (public/data/)
     python3 scripts/metro.py      # -> public/metro/
 
-Everything is in the downtown map's metres (x east, z south, from the same
+Everything is in the downtown map's meters (x east, z south, from the same
 middle), so the tiles meet it. Downtown itself is a hole in the tiles: its
 own data (public/data/) is the detailed one. Its roads are written again here
 (public/data/roads.json) as whole segments, as the tiles' are, so a road that
@@ -20,13 +20,13 @@ them, and both sides know where it goes.
 - `elevation.json`: the SRTM heights on a 30 m grid over the whole area, lined
   up with downtown's own grid, so the ground meets at the edge exactly.
 - `water-level.json`: the river's surface over the area, smoothed (it falls
-  some ten metres from Ada to Grandville, over the dams and the rapids).
+  some ten meters from Ada to Grandville, over the dams and the rapids).
 - `python3 scripts/metro.py uses` (scripts/uses.py): tags every building, tiles and downtown, with its `use`, where that
   came from (`useFrom`) and how sure (`useConfidence`), from the map's class, the businesses in it, the assessors' parcels
   and the land use round it. Run last; it needs the other steps' files and the parcels (fetched once into .cache/).
 - `t<i>_<j>.json`: a tile's buildings (footprints outside downtown, cut at its
   edge), roads (each segment in the tile its middle is in; `ctx` marks the
-  neighbours' segments near it, for knowing where a road goes and not drawn),
+  neighbors' segments near it, for knowing where a road goes and not drawn),
   water, land use and walls.
 """
 import gzip, json, math, os, re, sys, time, urllib.request
@@ -59,7 +59,7 @@ CACHE = os.path.join(HERE, '..', '.cache')
 TILE = 2000
 # What is fetched for the area, kept by its bounds (a wider area fetches afresh).
 MCACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.cache', f'metro-{WEST}_{SOUTH}_{EAST}_{NORTH}')
-CONTEXT = 250  # how far round a tile the neighbours' roads are given, metres
+CONTEXT = 250  # how far round a tile the neighbors' roads are given, meters
 
 fs = s3fs.S3FileSystem(anon=True, client_kwargs={'region_name': 'us-west-2'})
 
@@ -161,7 +161,7 @@ def main():
     hx, hz = area['halfX'], area['halfZ']
     core_box = box(-hx, -hz, hx, hz)
     step = core['step']
-    # The metro in metres, and the elevation grid over it, its nodes on downtown's.
+    # The metro in meters, and the elevation grid over it, its nodes on downtown's.
     mx0, mx1 = (WEST - LON0) * KX, (EAST - LON0) * KX
     mz0, mz1 = -(NORTH - LAT0) * KZ, -(SOUTH - LAT0) * KZ
     gx0 = core['x0'] - math.ceil((core['x0'] - mx0) / step + 2) * step
@@ -298,7 +298,7 @@ def main():
 
 
 def water_level(tiles, at, gx0, gz0, cols, rows, step):
-    """A grid of the river's surface, metres above sea level: from where there is river, carried out to where there is none."""
+    """A grid of the river's surface, meters above sea level: from where there is river, carried out to where there is none."""
     cell = 120
     nx, nz = int(cols * step / cell) + 1, int(rows * step / cell) + 1
     lows = [[[] for _ in range(nx)] for _ in range(nz)]
@@ -397,7 +397,7 @@ def far():
     print(f'far: {sum(len(v["b"]) // 7 for v in out.values())} buildings, {sum(len(v["r"]) for v in out.values())} roads', file=sys.stderr)
 
 
-# Neighbourhoods, landmarks and suburbs to go to, as (name, lon, lat): the map has few neighbourhoods of its own.
+# Neighborhoods, landmarks and suburbs to go to, as (name, lon, lat): the map has few neighborhoods of its own.
 PLACES = [
     ('Downtown', -85.6705, 42.9632), ('Heritage Hill', -85.6585, 42.9590), ('Medical Mile', -85.6650, 42.9700),
     ('Belknap Lookout', -85.6640, 42.9770), ('Creston', -85.6605, 42.9935), ('Midtown', -85.6450, 42.9680),
@@ -457,7 +457,7 @@ def mapfile():
     places = []
     for name, lon, lat in PLACES:
         x, z = on_street((lon - LON0) * KX, -(lat - LAT0) * KZ)
-        places.append({'name': name, 'x': x, 'z': z, 'kind': 'neighbourhood'})
+        places.append({'name': name, 'x': x, 'z': z, 'kind': 'neighborhood'})
     d = ds.dataset(f'{BUCKET}/theme=divisions/type=division/', filesystem=fs, format='parquet')
     for r in d.to_table(columns=['names', 'subtype', 'geometry'], filter=region()).to_pylist():
         name = (r['names'] or {}).get('primary')
@@ -488,7 +488,7 @@ def green():
     R = 6378137.0
     merc = lambda lon, lat: (math.radians(lon) * R, math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)) * R)
     path = os.path.join(MCACHE, 'aerial.png')
-    PIXEL = 4.0  # mercator metres a pixel: about 3 m on the ground here
+    PIXEL = 4.0  # mercator meters a pixel: about 3 m on the ground here
     x0, y1 = merc(WEST, NORTH)
     x1, y0 = merc(EAST, SOUTH)
     W, H = int((x1 - x0) / PIXEL), int((y1 - y0) / PIXEL)
@@ -524,7 +524,7 @@ def green():
         if not os.path.exists(name):
             continue
         bx0, bz0 = index['x0'] + i * T, index['z0'] + j * T
-        # Each cell's middle in local metres, to lon/lat, to the photo's pixel; the share of leafy pixels round it.
+        # Each cell's middle in local meters, to lon/lat, to the photo's pixel; the share of leafy pixels round it.
         xs = bx0 + (np.arange(n) + 0.5) * step
         zs = bz0 + (np.arange(n) + 0.5) * step
         lon = LON0 + xs / KX
@@ -551,7 +551,7 @@ def green():
 SIGNED = {
     'drink': ('bar', 'pub', 'lounge', 'brewery', 'tavern', 'nightclub', 'winery', 'distillery', 'cocktail', 'beer', 'wine_bar'),
     'food': ('restaurant', 'eatery', 'pizza', 'bakery', 'cafe', 'coffee', 'diner', 'juice', 'ice_cream', 'deli', 'creperie', 'tea', 'dessert', 'donut', 'bagel', 'food_truck'),
-    'venue': ('music_venue', 'theater', 'theatre', 'cinema', 'gallery', 'museum', 'event_venue', 'comedy'),
+    'venue': ('music_venue', 'theater', 'theater', 'cinema', 'gallery', 'museum', 'event_venue', 'comedy'),
     'shop': ('store', 'shop', 'boutique', 'market', 'books', 'records', 'pharmacy', 'grocery', 'florist'),
     'service': ('barber', 'salon', 'tattoo', 'piercing', 'beauty', 'nail'),
 }

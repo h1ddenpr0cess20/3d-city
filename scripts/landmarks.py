@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Finds free photographs of the city's important buildings on Wikimedia Commons, to match how they look
-(their materials, colours, windows, roofs), and keeps what each photo's licence asks for.
+(their materials, colors, windows, roofs), and keeps what each photo's licence asks for.
 
     python3 scripts/landmarks.py                 # search, print candidates
     python3 scripts/landmarks.py --get           # and download the best of each to .cache/landmarks/

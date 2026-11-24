@@ -2,7 +2,7 @@
 """
 Fetches the aerial photograph of the area: USGS NAIP, public domain, 0.6 m, from
 The National Map's image service. It is resampled to the same 1 m grid of local
-metres the lidar rasters use (x east, z south) and kept in .cache/aerial.npy.
+meters the lidar rasters use (x east, z south) and kept in .cache/aerial.npy.
 
     pip install pillow numpy
     python3 scripts/aerial.py
@@ -17,7 +17,7 @@ HERE = os.path.dirname(__file__)
 DATA = os.path.join(HERE, '..', 'public', 'data')
 CACHE = os.path.join(HERE, '..', '.cache')
 R = 6378137.0
-PIXEL = 0.55  # mercator metres a pixel: finer than a metre on the ground
+PIXEL = 0.55  # mercator meters a pixel: finer than a meter on the ground
 
 
 def mercator(lon, lat):
@@ -50,7 +50,7 @@ def main():
             q = urllib.parse.urlencode({'bbox': ','.join(map(str, bbox)), 'bboxSR': 3857, 'imageSR': 3857, 'size': f'{px1 - px0},{py1 - py0}', 'format': 'png', 'interpolation': 'RSP_BilinearInterpolation', 'f': 'image'})
             mosaic.paste(Image.open(io.BytesIO(get(f'{SERVICE}?{q}'))).convert('RGB'), (px0, py0))
             print(f'tile {tx},{ty} done', file=sys.stderr)
-    # To the lidar's grid: one metre a cell, north at the top, as the rasters are.
+    # To the lidar's grid: one meter a cell, north at the top, as the rasters are.
     nx, nz = int(2 * hx) + 1, int(2 * hz) + 1
     grid = mosaic.resize((nx, nz), Image.BOX)
     os.makedirs(CACHE, exist_ok=True)

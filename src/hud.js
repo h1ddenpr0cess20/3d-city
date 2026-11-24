@@ -6,9 +6,9 @@
  * minimap and the big map are cut from that.
  */
 
-/** Metres to a pixel of the drawn map. */
+/** Meters to a pixel of the drawn map. */
 const RES = 10;
-/** The minimap's radius, in CSS pixels, and the metres it shows from the middle to the rim. */
+/** The minimap's radius, in CSS pixels, and the meters it shows from the middle to the rim. */
 const MINI = 84, MINI_REACH = 900;
 
 const COLORS = {
@@ -18,7 +18,7 @@ const COLORS = {
   widths: [2.6, 2, 1.4, 0.9, 3, 1.2],
 };
 
-/** Draws the map into a new canvas: its edge, in metres, is `data.edge`. */
+/** Draws the map into a new canvas: its edge, in meters, is `data.edge`. */
 function paint(data) {
   const [x0, z0, x1, z1] = data.edge;
   const canvas = document.createElement('canvas');
@@ -234,7 +234,7 @@ export function createHud({ data, places, go, flags = () => [], onDrive = () => 
     else if (e.code === 'Escape' && open) close();
   });
 
-  // The big map's fit to its canvas: metres to CSS pixels.
+  // The big map's fit to its canvas: meters to CSS pixels.
   let fit = null;
   function drawBig() {
     const r = big.getBoundingClientRect();
@@ -291,7 +291,7 @@ export function createHud({ data, places, go, flags = () => [], onDrive = () => 
   });
   addEventListener('resize', () => { if (open === 'map') drawBig(); });
 
-  /** The nearest point on a street (not a highway) to (x, z) metres, to put the ball down on. */
+  /** The nearest point on a street (not a highway) to (x, z) meters, to put the ball down on. */
   function nearestStreet(x, z) {
     let best = [x, z], bd = 150 * 150;
     for (const [k, ...f] of data.roads) {
@@ -306,7 +306,7 @@ export function createHud({ data, places, go, flags = () => [], onDrive = () => 
     return best;
   }
 
-  /** The neighborhood (x, z) metres is in: the nearest place within reach, else the nearest town. */
+  /** The neighborhood (x, z) meters is in: the nearest place within reach, else the nearest town. */
   function areaOf(x, z) {
     let near = null, nd = Infinity, town = null, td = Infinity;
     for (const p of places) {
@@ -326,7 +326,7 @@ export function createHud({ data, places, go, flags = () => [], onDrive = () => 
     /** Whether drive mode (keeping to the roads) is on. */
     get drive() { return driving; },
     setDrive,
-    /** Shows the waypoint { x, z, label } (metres) on the minimap, the big map and as the arrow, or clears it (null). */
+    /** Shows the waypoint { x, z, label } (meters) on the minimap, the big map and as the arrow, or clears it (null). */
     setWaypoint(w) { wp = w; wpChip.classList.toggle('on', Boolean(w)); },
     /** Whether the flyover is on. */
     get flying() { return flying; },
@@ -336,7 +336,7 @@ export function createHud({ data, places, go, flags = () => [], onDrive = () => 
     toast(text, ms = 3500) { toastEl.textContent = text; toastEl.classList.add('on'); clearTimeout(toastEl._t); toastEl._t = setTimeout(() => toastEl.classList.remove('on'), ms); },
     bar,
     /**
-     * Each frame: the ball at (x, z) metres, `ahead` the way the camera looks ([dx, dz]), `mps` its speed in metres a
+     * Each frame: the ball at (x, z) meters, `ahead` the way the camera looks ([dx, dz]), `mps` its speed in meters a
      * second, whether it is boosting, whether it waits for the ground under it, and the street it is on.
      */
     update({ x, z, ahead, mps, boosting, wait, streetName }) {
@@ -389,7 +389,7 @@ export function createHud({ data, places, go, flags = () => [], onDrive = () => 
       const R = mini.clientWidth / 2 || MINI, a = turn - Math.PI / 2, rr = R - 11;
       north.style.transform = `translate(${R + Math.cos(a) * rr - 7}px, ${R + Math.sin(a) * rr - 9}px)`;
     },
-    /** The neighbourhood the ball was last in. */
+    /** The neighborhood the ball was last in. */
     get area() { return area.textContent; },
     /** Whether a panel is open (the ball is not rolled from the keys while it is). */
     get open() { return open !== null; },

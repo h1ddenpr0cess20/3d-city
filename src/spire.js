@@ -4,7 +4,7 @@ import { createEye, RADIUS } from 'madness-engine/heroes/alan/model';
  * The spire by Grand Rapids Ophthalmology, in East Grand Rapids: a dark tower of stone 120 m high, buttressed, with
  * two horns at its crown and Alan (the engine's glass eye) between them, glowing, sweeping slowly over the city.
  *
- *     const spire = createSpire(GFX, { at: [x, z], groundAt, toTiles, scale });   // metres, as the map is
+ *     const spire = createSpire(GFX, { at: [x, z], groundAt, toTiles, scale });   // meters, as the map is
  *     scene.add(spire.group);  ...  spire.update(dt);
  */
 export function createSpire(GFX, { at, groundAt, toTiles, scale, watch = [0, 0] }) {

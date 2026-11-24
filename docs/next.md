@@ -1,7 +1,7 @@
 # What is next, and how to pick it up
 
 Notes to come back to: work that is planned but not done, how to find what is broken, and how the pieces fit.
-Coordinates are metres from the middle of downtown (x east, z south), as `src/city` builds them.
+Coordinates are meters from the middle of downtown (x east, z south), as `src/city` builds them.
 
 ## 1. Every building is tagged with what it is (done)
 
@@ -43,7 +43,7 @@ clinic), would tell more. Kent's `GOVERNMENTALUNIT` is a code not yet turned int
 
 ## 1b. What was added alongside (and what is left)
 
-- **Houses** (`src/city/houses.js`): the region's kinds (ranch, two-storey traditional with a garage door, Cape Cod, bungalow,
+- **Houses** (`src/city/houses.js`): the region's kinds (ranch, two-story traditional with a garage door, Cape Cod, bungalow,
   front-gabled cottage, Dutch gambrel, Foursquare), chosen by height, size and id, for every building tagged `house` whose
   footprint is near a rectangle; L-shaped houses still get the generic box under a hip roof (a rectangle decomposition would
   fix that). The Jenison Museum is a Heritage Hill Queen Anne with its tower (`FEATURED` in `buildings.js`).
@@ -81,7 +81,7 @@ the ball cannot make. Kinds of them:
   and Bridge): the two ribbons lie at different heights at the junction.
 
 Also the gaps between a bridge's road and its pavement deck (`fill` in `src/city/ground.js`): slivers of half a
-metre are left where the pavement curves away from the road. Worth a check in `scripts/` of its own: step out from
+meter are left where the pavement curves away from the road. Worth a check in `scripts/` of its own: step out from
 every raised street's edge and report where nothing solid lies between it and a pavement deck at its height.
 
 Run on the tiles too: `node scripts/audit.mjs junctions 7,4` (a tile), `... junctions all` (everything, slow).
@@ -89,7 +89,7 @@ Run on the tiles too: `node scripts/audit.mjs junctions 7,4` (a tile), `... junc
 ## 3. Flags (how to work through them)
 
 In the game, **F** (or the ⚑ Flag button) snips a box round anything wrong; **L** lists the flags. Each keeps the
-picture, the map point under the box and its corners, the street, the neighbourhood, the ball, the camera, the
+picture, the map point under the box and its corners, the street, the neighborhood, the ball, the camera, the
 reasons ticked and a note. Under `npm run dev` they are written to `flags.json` at the root (see `vite.config.js`):
 commit it, or use **Copy for Claude** in the list, and say "work through the flags".
 

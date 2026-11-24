@@ -7,7 +7,7 @@ metro.py's bounds) with where it is, for the game's "Go to an address" (src/addr
 
     { "streets": [[street, city, [numbers...], [x...], [z...]], ...] }
 
-one entry for each street in each town, its numbers in order, with where each is in metres from the middle of the
+one entry for each street in each town, its numbers in order, with where each is in meters from the middle of the
 map (x east, z south), as the rest of the data. A parcel's address is put at the middle of its lot.
 """
 import json, os, sys
@@ -37,7 +37,7 @@ def kent():
     gs = shapely.from_wkb(geom)
     pts = shapely.point_on_surface(gs)
     lon, lat = tr.transform(shapely.get_x(pts), shapely.get_y(pts))
-    x, z = uses.metres(np.asarray(lon), np.asarray(lat))
+    x, z = uses.meters(np.asarray(lon), np.asarray(lat))
     inside = (np.asarray(lon) > uses.WEST) & (np.asarray(lon) < uses.EAST) & (np.asarray(lat) > uses.SOUTH) & (np.asarray(lat) < uses.NORTH)
     for k in np.nonzero(inside)[0]:
         if col['INROW_FLAG'][k] == 'Yes' or col['COMMONELEMENT_FLAG'][k] == 'Yes':
@@ -50,7 +50,7 @@ def ottawa():
     for rings, a in rows:
         if not a.get('PropertyAddress'):
             continue
-        ps = uses.esri_polygons([[list(uses.metres(*c)) for c in r] for r in rings])
+        ps = uses.esri_polygons([[list(uses.meters(*c)) for c in r] for r in rings])
         if not ps:
             continue
         p = max(ps, key=lambda q: q.area).representative_point()

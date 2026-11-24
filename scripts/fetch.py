@@ -3,7 +3,7 @@
 Fetches the map of a stretch of a city from Overture Maps (open data on S3,
 built from OpenStreetMap, Microsoft and Google footprints, and others) and its
 ground from the AWS Terrain Tiles (SRTM, 30 m), and writes them as plain JSON
-in local metres: x east, z south, the middle of the area at (0, 0).
+in local meters: x east, z south, the middle of the area at (0, 0).
 
     pip install pyarrow s3fs shapely
     python3 scripts/fetch.py            # downtown Grand Rapids -> data/
@@ -33,7 +33,7 @@ fs = s3fs.S3FileSystem(anon=True, client_kwargs={'region_name': 'us-west-2'})
 
 
 def to_m(g):
-    """A lon/lat geometry in local metres (x east, z south), rounded to 5 cm."""
+    """A lon/lat geometry in local meters (x east, z south), rounded to 5 cm."""
     return transform(g, lambda c: np.round(np.column_stack([(c[:, 0] - LON0) * KX, -(c[:, 1] - LAT0) * KZ]), 2))
 
 
@@ -149,7 +149,7 @@ def main():
 
 
 def elevation(half_x, half_z):
-    """The SRTM tile over the area, resampled to a grid in local metres: 30 m cells, heights in metres above sea level."""
+    """The SRTM tile over the area, resampled to a grid in local meters: 30 m cells, heights in meters above sea level."""
     lat_i, lon_i = math.floor(SOUTH), math.floor(WEST)
     tag = f"{'N' if lat_i >= 0 else 'S'}{abs(lat_i):02d}{'E' if lon_i >= 0 else 'W'}{abs(lon_i):03d}"
     url = f'https://elevation-tiles-prod.s3.amazonaws.com/skadi/{tag[:3]}/{tag}.hgt.gz'

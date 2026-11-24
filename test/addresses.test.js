@@ -21,7 +21,7 @@ test('an address is read as a number, a street with its kind and direction, and 
   assert.deepEqual(streetParts('wealthy street'), { base: 'WEALTHY', suffix: 'ST', dir: null });
 });
 
-test('an exact number is at its lot; one that is not there is put between its neighbours', () => {
+test('an exact number is at its lot; one that is not there is put between its neighbors', () => {
   const [exact] = search(tiny, '43 monroe ave nw');
   assert.equal(exact.kind, 'exact');
   assert.deepEqual([exact.x, exact.z], [-450, 40]);

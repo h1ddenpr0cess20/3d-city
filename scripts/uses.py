@@ -19,7 +19,7 @@ downtown's `places.json`) and the assessors' parcels, so it needs no Overture do
   industrial, ...), read with its shape: the biggest building on a house's lot is the house, the others are its
   garages and sheds.
 - `landuse`: the land-use polygon it stands in (residential, commercial, industrial, school, church).
-- `shape`: its size, height and form (a 9 m by 12 m two-storey block among houses is a house).
+- `shape`: its size, height and form (a 9 m by 12 m two-story block among houses is a house).
 
 `useConfidence`: `high` for map and named, `mid` for places, parcel and landuse, `low` for shape.
 
@@ -77,7 +77,7 @@ NAMED = [
     (re.compile(r'\b(stadium|arena|amphitheat\w*|ballpark)\b', re.I), 'stadium'),
     (re.compile(r'\b(station|terminal|depot)\b', re.I), 'station'),
     (re.compile(r'\b(parking|ramp|garage)\b', re.I), 'parking'),
-    (re.compile(r'\b(museum|library|courthouse|city hall|fire|police|post office|center|centre|hall)\b', re.I), 'civic'),
+    (re.compile(r'\b(museum|library|courthouse|city hall|fire|police|post office|center|center|hall)\b', re.I), 'civic'),
     (re.compile(r'\b(apartments?|lofts?|flats|residences|towers?|condos?)\b', re.I), 'apartments'),
     (re.compile(r'\b(building|plaza|bank|trust|office)\b', re.I), 'office'),
 ]
@@ -87,7 +87,7 @@ NAMED = [
 NAMED_USE = {'Pyramid Scheme': 'bar'}
 
 
-def metres(lon, lat):
+def meters(lon, lat):
     return (lon - LON0) * KX, -(lat - LAT0) * KZ
 
 
@@ -165,7 +165,7 @@ def fetch_service(url, fields, path, label):
 
 
 def parcels():
-    """The parcels of the area in metres: [(polygon, class, dwellings)], the county's and the city's, the smallest first to find."""
+    """The parcels of the area in meters: [(polygon, class, dwellings)], the county's and the city's, the smallest first to find."""
     from pyproj import Transformer
     import pyogrio
     import zipfile
@@ -186,7 +186,7 @@ def parcels():
     lon1, lat1 = tr.transform(bx[:, 2], bx[:, 3])
     keep = (inrow != 'Yes') & (common != 'Yes') & (lon1 > WEST) & (lon0 < EAST) & (lat1 > SOUTH) & (lat0 < NORTH)
     idx = np.nonzero(keep)[0]
-    gs = shapely.transform(gs[idx], lambda c: np.column_stack(metres(*tr.transform(c[:, 0], c[:, 1]))))
+    gs = shapely.transform(gs[idx], lambda c: np.column_stack(meters(*tr.transform(c[:, 0], c[:, 1]))))
     n = 0
     for k, g in zip(idx, gs):
         for p in (g.geoms if g.geom_type == 'MultiPolygon' else [g]):
@@ -201,7 +201,7 @@ def parcels():
         if a.get('FinalPIN') in seen or not a.get('PropertyClass'):
             continue
         seen.add(a.get('FinalPIN'))
-        for p in esri_polygons([[list(metres(*c)) for c in r] for r in rings]):
+        for p in esri_polygons([[list(meters(*c)) for c in r] for r in rings]):
             out.append((p, a['PropertyClass'].strip(), None, 'ottawa'))
             n += 1
     print(f'Ottawa parcels: {n}', file=sys.stderr)
@@ -211,7 +211,7 @@ def parcels():
     for rings, a in city:
         if not a.get('DwellingUn'):
             continue
-        for p in esri_polygons([[list(metres(*c)) for c in r] for r in rings]):
+        for p in esri_polygons([[list(meters(*c)) for c in r] for r in rings]):
             dw.append((p, int(a['DwellingUn'])))
     print(f'City parcels with dwellings: {len(dw)}', file=sys.stderr)
     return out, dw

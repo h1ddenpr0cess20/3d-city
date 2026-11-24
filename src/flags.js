@@ -1,8 +1,8 @@
 /**
  * Flags, for marking what is wrong with the city while rolling round it, as the engine's asset viewer flags its
  * models. F (or the ⚑ button) is a snipping tool: drag a box round the trouble on the screen (or just click), and the
- * picture in it is kept with where it is on the map (metres from the middle of downtown, x east and z south), the
- * street and neighbourhood, the camera, and what you say is wrong. L lists them: go back to one, delete it, copy them
+ * picture in it is kept with where it is on the map (meters from the middle of downtown, x east and z south), the
+ * street and neighborhood, the camera, and what you say is wrong. L lists them: go back to one, delete it, copy them
  * all for Claude or download them. They are kept in the browser and, under `npm run dev`, in `flags.json` at the root
  * of the repository (vite.config.js), so they can be committed and read back.
  */
@@ -17,9 +17,9 @@ const el = (tag, props = {}, ...children) => {
 };
 
 /**
- * `stage`, `GFX`: the engine's; `toWorld(px, py)`: the map's point (metres, [x, y, z]) under a point of the page, or
+ * `stage`, `GFX`: the engine's; `toWorld(px, py)`: the map's point (meters, [x, y, z]) under a point of the page, or
  * null; `info()`: { street, area, ball: [x, y, z], camera } now; `go(flag)`: takes the ball and the camera back to one;
- * `toScene(x, y, z)`: metres to the scene's units, for the markers.
+ * `toScene(x, y, z)`: meters to the scene's units, for the markers.
  */
 export function createFlags({ stage, GFX, scene, toWorld, info, go, toScene, onChange = () => {} }) {
   let flags = [];
@@ -77,12 +77,12 @@ export function createFlags({ stage, GFX, scene, toWorld, info, go, toScene, onC
     const c = el('canvas', { width: Math.round(w * scale), height: Math.round(h * scale) });
     c.getContext('2d').drawImage(src, (x0 - r.left) * k, (y0 - r.top) * k, w, h, 0, 0, c.width, c.height);
     const round = (p) => (p ? p.map((v) => Math.round(v * 10) / 10) : null);
-    const centre = round(toWorld((x0 + x1) / 2, (y0 + y1) / 2));
+    const center = round(toWorld((x0 + x1) / 2, (y0 + y1) / 2));
     const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([px, py]) => round(toWorld(px, py)));
     const now = info();
     draft = {
       id: `f${Date.now().toString(36)}`, at: new Date().toISOString(),
-      point: centre ?? round(now.ball), corners: corners.every(Boolean) ? corners.map(([x, , z]) => [x, z]) : null,
+      point: center ?? round(now.ball), corners: corners.every(Boolean) ? corners.map(([x, , z]) => [x, z]) : null,
       street: now.street, area: now.area, ball: round(now.ball), camera: now.camera,
       reasons: [], note: '', image: c.toDataURL('image/jpeg', 0.82),
     };
@@ -143,7 +143,7 @@ export function createFlags({ stage, GFX, scene, toWorld, info, go, toScene, onC
       for: 'Claude',
       repo: 'h1ddenpr0cess20/3d-city',
       exportedAt: new Date().toISOString(),
-      instructions: 'These spots were flagged while rolling round the city as needing fixes. Coordinates are metres from the middle of downtown (x east, z south, y up above the base height in src/city/config.js), as the city is built in src/city. `point` is the map point under the middle of the box drawn round the trouble, `corners` the map points under its corners, `ball` where the ball was, `camera` the view (yaw, pitch, zoom). For each: find what is built there (the streets, paths, decks and buildings of src/city/world.js, the greater city tiles of src/city/metro.js outside downtown), work out the cause from the note and the reasons, fix it in the code (not just at that spot, if it is a kind of thing that happens elsewhere too), and check with `npm run audit`.',
+      instructions: 'These spots were flagged while rolling round the city as needing fixes. Coordinates are meters from the middle of downtown (x east, z south, y up above the base height in src/city/config.js), as the city is built in src/city. `point` is the map point under the middle of the box drawn round the trouble, `corners` the map points under its corners, `ball` where the ball was, `camera` the view (yaw, pitch, zoom). For each: find what is built there (the streets, paths, decks and buildings of src/city/world.js, the greater city tiles of src/city/metro.js outside downtown), work out the cause from the note and the reasons, fix it in the code (not just at that spot, if it is a kind of thing that happens elsewhere too), and check with `npm run audit`.',
       count: flags.length,
       flags: flags.map(({ image, ...f }) => (pictures ? { ...f, image } : f)),
     };

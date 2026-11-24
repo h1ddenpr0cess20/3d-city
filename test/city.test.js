@@ -131,7 +131,7 @@ test('a ball put on a bridge rolls along it and does not fall through', async ()
   let tried = 0; const fell = [];
   const b = city.bounds, inMap = ([x, z]) => x > b.x0 + 60 && x < b.x1 - 60 && z > b.z0 + 60 && z < b.z1 - 60;
   for (const [road, p] of decks) {
-    // A neighbouring tile's road (drawn there, not here), or one whose deck runs off downtown's map, is that tile's to test.
+    // A neighboring tile's road (drawn there, not here), or one whose deck runs off downtown's map, is that tile's to test.
     if (WALKS.has(road.class) || road.ctx) continue;
     const high = p.pts.map((_, i) => i).filter((i) => p.y[i] - p.ground[i] > 3 && inMap(p.pts[i]));
     if (!high.length) continue;

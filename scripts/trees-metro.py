@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Plants the metro tiles' trees from the USGS aerial photograph (NAIP, public domain), a tile at a time: the crowns the
-photograph shows, dark green against the lawn's lighter green, in the tile's own metres (x east, z south). Forests
+photograph shows, dark green against the lawn's lighter green, in the tile's own meters (x east, z south). Forests
 come out forested, parks parked, and a street's trees stand where its photograph has them. Written into each tile as
 `trees` in scripts/trees.py's format, [x, z, height, radius, kind, r, g, b]; the game plants them in place of its
 guessed scatter. (No lidar here: a crown's height is taken from its width.)
@@ -21,7 +21,7 @@ LON0, LAT0 = -85.668, 42.964
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110574
 R = 6378137.0
 TEXTURE = 7.0  # how rough (the spread of the brightness over 5 m) ground must be to be crowns
-PAD = 24  # metres of photograph past each edge, so a crown on the edge is seen whole
+PAD = 24  # meters of photograph past each edge, so a crown on the edge is seen whole
 merc = lambda lon, lat: (math.radians(lon) * R, math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)) * R)
 
 
@@ -37,7 +37,7 @@ def fetch(bbox, size):
 
 
 def crowns(img, x0, z0, mpp, skip):
-    """Trees in a photograph whose top-left is (x0, z0) metres, mpp metres a pixel; `skip` is a mask of pixels that are not ground."""
+    """Trees in a photograph whose top-left is (x0, z0) meters, mpp meters a pixel; `skip` is a mask of pixels that are not ground."""
     im = np.asarray(img, dtype=np.float32)
     r, g, b = im[..., 0], im[..., 1], im[..., 2]
     lum = (r + g + b) / 3
@@ -101,13 +101,13 @@ WIDTH = {'motorway': 11, 'trunk': 10, 'primary': 10, 'secondary': 9, 'tertiary':
 WALKS = {'footway', 'path', 'cycleway', 'steps', 'pedestrian', 'bridleway'}
 
 
-SPACING = 5.0  # metres between trunks, at least: the photograph's blobs run together, and a crown a metre apart is a hedge
+SPACING = 5.0  # meters between trunks, at least: the photograph's blobs run together, and a crown a meter apart is a hedge
 
 
 def thinned(trees):
     """
     The trees, no two closer than SPACING (the larger kept), each crown no wider than the room it has: how far its nearest
-    neighbour is (a lone tree keeps its own). A forest then reads as trees side by side, a street's as its own.
+    neighbor is (a lone tree keeps its own). A forest then reads as trees side by side, a street's as its own.
     """
     cell, grid, out = SPACING * 2, {}, []
     for a in sorted(trees, key=lambda a: -a[3]):
@@ -126,7 +126,7 @@ def thinned(trees):
 
 def clean(index):
     """
-    Takes out every tree that stands where a tree cannot: in a building (this tile's or a neighbour's), in the water, or on a road
+    Takes out every tree that stands where a tree cannot: in a building (this tile's or a neighbor's), in the water, or on a road
     or a railway (as src/city/trees.js `blockedBy` would: a road's half width and 0.6 m, a path's 1.9 m, a railway's 2.4 m).
     Run after the trees are found; it can run again.
     """

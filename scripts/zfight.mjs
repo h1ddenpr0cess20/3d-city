@@ -1,9 +1,9 @@
 /**
- * Finds z-fighting: places where two surfaces facing the same way lie within `tol` metres of each other and overlap,
+ * Finds z-fighting: places where two surfaces facing the same way lie within `tol` meters of each other and overlap,
  * so the depth buffer cannot tell which is in front. Samples each triangle on a grid and asks, for each sample, which
  * other triangles' planes pass that close over it.
  *
- *   node scripts/zfight.mjs [buildings|ground|all] [--tile=i_j ...] [--tol=metres (the ground's, 0.05)]
+ *   node scripts/zfight.mjs [buildings|ground|all] [--tile=i_j ...] [--tol=meters (the ground's, 0.05)]
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { buildCity } from '../src/city/world.js';
@@ -17,7 +17,7 @@ const tolArg = args.find((a) => a.startsWith('--tol='));
 const groundTol = tolArg ? +tolArg.slice(6) : 0.05;
 const tiles = args.filter((a) => a.startsWith('--tile=')).map((a) => a.slice(7));
 
-/** Triangles from parts: { pos, n, d, mat, box } each, in metres (builder frame: x, y up, z). */
+/** Triangles from parts: { pos, n, d, mat, box } each, in meters (builder frame: x, y up, z). */
 function triangles(parts, keep = () => true) {
   const out = [];
   for (const p of parts) {

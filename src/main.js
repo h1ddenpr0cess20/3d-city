@@ -82,7 +82,7 @@ const stage = await createStage(host, {
   view: createView(), shadowSize: 2048,
   ui: [document.getElementById('hud'), document.getElementById('overlay')], label: 'grand-rapids',
   // A city seen from high up: the near plane goes out with the camera, or the streets, kerbs and lawns, laid
-  // centimetres apart, flicker through each other; the far plane past the horizon of the map.
+  // centimeters apart, flicker through each other; the far plane past the horizon of the map.
   depth: { ratio: 0.04, most: Infinity, far: 3300, reach: 3 },
 });
 const mood = MOODS[params.get('mood')];
@@ -102,7 +102,7 @@ ocean.group.position.y = (city.terrain.waterLevel ?? -1) / SCALE - 0.02;
 // A river's ripples do not run on their own: the current carries them, and nothing else moves the water.
 ocean.sea.run = 0;
 // The current follows the river: the engine's ocean has one current for the whole map, so it is turned, as the camera
-// moves, to the way the river runs where the camera is (its centreline in the map, in the order it is drawn: down the map).
+// moves, to the way the river runs where the camera is (its centerline in the map, in the order it is drawn: down the map).
 const CURRENT = 0.55;
 const reaches = water.filter((w) => w.class === 'river' && w.line?.length > 1).map((w) => w.line);
 const flowAt = (x, z) => {
@@ -137,7 +137,7 @@ const metro = hasMetro ? await createMetro({
   GFX, scene, World, worlds: world, bounds: city.bounds, painted, coreLevel: t.waterLevel, base: metroBase,
   hole: t.drawn, edits,
 }) : null;
-/** The ground's height at (x, z) metres: downtown's, a built tile's, or the far ground's. */
+/** The ground's height at (x, z) meters: downtown's, a built tile's, or the far ground's. */
 const groundAt = (x, z) => {
   const inCore = x >= city.bounds.x0 && x <= city.bounds.x1 && z >= city.bounds.z0 && z <= city.bounds.z1;
   return (inCore ? null : metro?.heightAt(x, z)) ?? t.heightAt(x, z);
@@ -151,7 +151,7 @@ if (spire) scene.add(spire.group);
 // street near the middle of town).
 const toTiles = (x, z) => [(x - city.bounds.x0) / SCALE, (z - city.bounds.z0) / SCALE];
 function startPoint() {
-  const [cx, cz] = ROSA_PARKS.centre;
+  const [cx, cz] = ROSA_PARKS.center;
   let near = null;
   for (const r of roads) {
     if (r.subtype !== 'road' || !/^Monroe Center/.test(r.name ?? '')) continue;
@@ -186,10 +186,10 @@ placeBall(ball, ...start);
 // Drive mode (V): the player is kept on the roads (drive.js). The roads of downtown, and of each tile as it is built.
 const drive = createDrive();
 drive.add('core', driveRoads(roads), driveLots(infrastructure));
-const metresOf = () => [ball.x * SCALE + city.bounds.x0, ball.z * SCALE + city.bounds.z0];
+const metersOf = () => [ball.x * SCALE + city.bounds.x0, ball.z * SCALE + city.bounds.z0];
 /** Puts the player on the nearest road, if there is one near. */
 function snapToRoad() {
-  const [wx, wz] = metresOf();
+  const [wx, wz] = metersOf();
   // Already on a road or a lot: leave them where they are (this is called as each tile is built, mid-drive).
   if (drive.inside(wx, wz, 0)) return;
   const at = drive.nearest(wx, wz, 400);
@@ -200,7 +200,7 @@ function snapToRoad() {
 }
 /** After a step of the physics: back onto the road if it has gone off it, and no flying. */
 function holdToRoad() {
-  const [wx, wz] = metresOf();
+  const [wx, wz] = metersOf();
   const fix = drive.keep(wx, wz, ball.r * SCALE * 0.7);
   if (fix) {
     const [tx, tz] = toTiles(fix.x, fix.z);
@@ -224,10 +224,10 @@ for (const event of ['pointerdown', 'keydown']) addEventListener(event, () => au
 // The map, the places to go to, the speed: the greater city's map where it has been fetched.
 const mapData = hasMetro ? await fetch(`${metroBase}map.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
 const destinations = [
-  { name: 'Downtown', x: spot.x, z: spot.z, kind: 'neighbourhood' },
+  { name: 'Downtown', x: spot.x, z: spot.z, kind: 'neighborhood' },
   { name: 'Amway Stadium', x: STADIUM[0] + 75, z: STADIUM[1] - 60, kind: 'landmark' },
   // Heartside's bars, clubs and restaurants, on Commerce and Ionia; the Downtown Market on Ionia.
-  { name: 'Heartside (Pyramid Scheme)', x: -93, z: 318, kind: 'neighbourhood' },
+  { name: 'Heartside (Pyramid Scheme)', x: -93, z: 318, kind: 'neighborhood' },
   { name: 'Downtown Market', x: -168, z: 1030, kind: 'landmark' },
   { name: 'Acrisure Amphitheater', x: AMPHITHEATER[0] + 60, z: AMPHITHEATER[1] - 70, kind: 'landmark' },
   ...landmarks(),
@@ -235,7 +235,7 @@ const destinations = [
 ];
 /** The landmarks to go to or set a waypoint at: downtown's buildings by name (the middle of their footprints), a few points of their own, Jenison's museum. */
 function landmarks() {
-  const centre = (name) => {
+  const center = (name) => {
     const b = buildings.find((q) => q.name === name && q.rings?.[0]);
     if (!b) return null;
     const r = b.rings[0];
@@ -244,14 +244,14 @@ function landmarks() {
   const blue = city.bridges.find((b) => b.blue);
   const bluePoint = blue ? (({ left, right, blue: run }) => { const i = (run[0] + run[1]) >> 1; return [(left[i][0] + right[i][0]) / 2, (left[i][2] + right[i][2]) / 2]; })(blue) : null;
   return [
-    ['Rosa Parks Circle', ROSA_PARKS.centre], ['La Grande Vitesse (Calder)', VITESSE], ['Blue Bridge', bluePoint],
-    ['Van Andel Arena', centre('Van Andel Arena')], ['DeVos Place', centre('DeVos Place Convention Center')],
-    ['Grand Rapids Art Museum', centre('Grand Rapids Art Museum')], ['Grand Rapids Public Museum', centre('Grand Rapids Public Museum')],
-    ['Gerald R. Ford Presidential Museum', centre('Gerald R. Ford Presidential Museum')], ["The Fords' grave", FORD_GRAVE],
-    ['Amway Grand Plaza Hotel', centre('Amway Grand Hotel')], ['JW Marriott', centre('JW Marriott Grand Rapids')],
-    ['Kent County Courthouse', centre('Kent County Courthouse')], ['City Hall', centre('Grand Rapids City Hall')],
-    ['Cathedral of Saint Andrew', centre('Cathedral of Saint Andrew')], ['Fountain Street Church', centre('Fountain Street Church')],
-    ['Grand Rapids Public Library', centre('Grand Rapids Public Library')],
+    ['Rosa Parks Circle', ROSA_PARKS.center], ['La Grande Vitesse (Calder)', VITESSE], ['Blue Bridge', bluePoint],
+    ['Van Andel Arena', center('Van Andel Arena')], ['DeVos Place', center('DeVos Place Convention Center')],
+    ['Grand Rapids Art Museum', center('Grand Rapids Art Museum')], ['Grand Rapids Public Museum', center('Grand Rapids Public Museum')],
+    ['Gerald R. Ford Presidential Museum', center('Gerald R. Ford Presidential Museum')], ["The Fords' grave", FORD_GRAVE],
+    ['Amway Grand Plaza Hotel', center('Amway Grand Hotel')], ['JW Marriott', center('JW Marriott Grand Rapids')],
+    ['Kent County Courthouse', center('Kent County Courthouse')], ['City Hall', center('Grand Rapids City Hall')],
+    ['Cathedral of Saint Andrew', center('Cathedral of Saint Andrew')], ['Fountain Street Church', center('Fountain Street Church')],
+    ['Grand Rapids Public Library', center('Grand Rapids Public Library')],
     ['Jenison Museum', [-9394, 6719]],
   ].filter(([, at]) => at).map(([name, [x, z]]) => ({ name, x, z, kind: 'landmark' }));
 }
@@ -290,7 +290,7 @@ function setPlayer(id) {
     // It sets off the way the camera looks, and keeps to the roads (V turns that off).
     hud.setDrive?.(true);
     let heading = stage.view.yaw + Math.PI;
-    const way = drive.along(...metresOf());
+    const way = drive.along(...metersOf());
     if (way) { const a = Math.atan2(way[0], way[1]); heading = Math.cos(a - heading) >= 0 ? a : a + Math.PI; }
     avatar.car.reset({ heading });
   }
@@ -331,10 +331,10 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { if (['KeyX', 'PageUp'].includes(e.code)) climbKeys.delete(1); else if (['KeyZ', 'PageDown'].includes(e.code)) climbKeys.delete(-1); });
 addEventListener('blur', () => climbKeys.clear());
 const FLY = { speed: 60, boost: 200, climb: 45, floor: 6, ceiling: 1800 };
-/** Dev mode's camera: flying, free of the player (hidden), down to half a metre over the ground. */
+/** Dev mode's camera: flying, free of the player (hidden), down to half a meter over the ground. */
 let devCam = false, devWasFlying = false;
 function takeOff() {
-  const [wx, wz] = metresOf();
+  const [wx, wz] = metersOf();
   // (In dev mode from where the camera is looking, not high over it.)
   flight = { x: ball.x, y: Math.max(ball.y, groundAt(wx, wz) / SCALE) + (devCam ? 2 : 60) / SCALE, z: ball.z, vx: 0, vz: 0 };
   pinned = null;
@@ -386,7 +386,7 @@ function settleAtAddress() {
 }
 
 // Flags: F to snip what is wrong, L to list them (flags.js).
-/** The map's point under a point of the page, in metres: the camera's ray marched down to the ground. */
+/** The map's point under a point of the page, in meters: the camera's ray marched down to the ground. */
 function toWorld(px, py) {
   const r = stage.renderer.domElement.getBoundingClientRect();
   const ndc = new GFX.Vector3(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1, 0.5).unproject(stage.camera);
@@ -495,7 +495,7 @@ const nightButton = Object.assign(document.createElement('button'), { textConten
 document.querySelector('#hud .bar')?.append(nightButton);
 addEventListener('keydown', (e) => { if (e.code === 'KeyO' && !(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement)) toggleNight(); });
 let lampTick = 0;
-/** The lamps nearest (x, z) metres lit, at night. */
+/** The lamps nearest (x, z) meters lit, at night. */
 function lightLamps(x, z) {
   const on = nightNow > 0.05;
   if (!on) { for (const l of lampLights) l.visible = false; return; }
@@ -560,7 +560,7 @@ stage.run((dt) => {
   if (Math.abs(nightAim - nightNow) > 1e-3) { nightNow += Math.sign(nightAim - nightNow) * Math.min(Math.abs(nightAim - nightNow), dt / 5); setNight(nightNow); }
   nightTick(clock);
   lightLamps(stage.target.x * SCALE + city.bounds.x0, stage.target.z * SCALE + city.bounds.z0);
-  // (Where the camera itself is, in metres: a building it is inside is drawn as from afar.)
+  // (Where the camera itself is, in meters: a building it is inside is drawn as from afar.)
   const cam = stage.camera.position, eye = [cam.x * SCALE + city.bounds.x0, cam.y * SCALE, cam.z * SCALE + city.bounds.z0];
   chooseLods(group, stage.target.x, stage.target.z, eye);
   if (metro) {
@@ -627,7 +627,7 @@ stage.run((dt) => {
         steer *= Math.min(1, 1.1 / ((v / D.wheelbase) * Math.tan(lock)));
       }
       if (hud.drive && !k.x && Math.abs(car.speed) > 1) {
-        const h = car.heading, [wx, wz] = metresOf(), way = drive.along(wx, wz, 40, [Math.sin(h), Math.cos(h)]);
+        const h = car.heading, [wx, wz] = metersOf(), way = drive.along(wx, wz, 40, [Math.sin(h), Math.cos(h)]);
         if (way) {
           const sgn = Math.sign(car.speed);
           const a = Math.atan2(way[0], way[1]);
@@ -708,7 +708,7 @@ stage.run((dt) => {
 });
 
 /** For the console, and for a test to drive. */
-/** Puts the ball at (x, z) metres from the middle of the map. */
+/** Puts the ball at (x, z) meters from the middle of the map. */
 function teleport(x, z) {
   const [tx, tz] = toTiles(x, z);
   pinned = null;
@@ -734,7 +734,7 @@ function teleport(x, z) {
 }
 
 /**
- * Points the camera at (x, z) metres (y metres up, the ground's height if left out), from `yaw`, `pitch` and `zoom`,
+ * Points the camera at (x, z) meters (y meters up, the ground's height if left out), from `yaw`, `pitch` and `zoom`,
  * and holds it there until `city.look()` lets it follow the ball again.
  */
 function look({ x, z, y = null, yaw = stage.view.yaw, pitch = stage.view.pitch, zoom = stage.view.zoom } = {}) {

@@ -14,7 +14,7 @@ const SUFFIX = {
   AVENUE: 'AVE', AV: 'AVE', STREET: 'ST', STR: 'ST', ROAD: 'RD', DRIVE: 'DR', DRV: 'DR', BOULEVARD: 'BLVD', BOULVARD: 'BLVD',
   COURT: 'CT', LANE: 'LN', PLACE: 'PL', CIRCLE: 'CIR', TERRACE: 'TER', HIGHWAY: 'HWY', PARKWAY: 'PKWY', TRAIL: 'TRL',
   SQUARE: 'SQ', PLAZA: 'PLZ', WAY: 'WAY', EXPRESSWAY: 'EXPY', FREEWAY: 'FWY', CROSSING: 'XING', HEIGHTS: 'HTS',
-  CENTER: 'CTR', CENTRE: 'CTR', MOUNT: 'MT', MOUNTAIN: 'MTN', POINT: 'PT', RIDGE: 'RDG', VALLEY: 'VLY', VIEW: 'VW',
+  CENTER: 'CTR', CENTER: 'CTR', MOUNT: 'MT', MOUNTAIN: 'MTN', POINT: 'PT', RIDGE: 'RDG', VALLEY: 'VLY', VIEW: 'VW',
 };
 const DIRECTION = {
   NORTH: 'N', SOUTH: 'S', EAST: 'E', WEST: 'W', NORTHEAST: 'NE', NORTHWEST: 'NW', SOUTHEAST: 'SE', SOUTHWEST: 'SW',
@@ -111,7 +111,7 @@ function score(s, q, city) {
 }
 
 /**
- * The places an address query could be, best first (at most `limit`): [{ label, x, z, kind }], in metres from the
+ * The places an address query could be, best first (at most `limit`): [{ label, x, z, kind }], in meters from the
  * map's middle. Part of a street name (no number, nothing more) gives the streets it begins.
  */
 export function search(index, query, limit = 6) {

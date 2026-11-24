@@ -1,6 +1,6 @@
 /**
  * Edits made by hand in dev mode (src/devmode.js), kept in public/data/edits.json and built into the city each time it
- * is built (world.js). Positions are metres from the middle of downtown (x east, z south), as everywhere else. In the
+ * is built (world.js). Positions are meters from the middle of downtown (x east, z south), as everywhere else. In the
  * order they were made, a later one over an earlier:
  *
  *   { kind: 'paint', material, ring: [[x, z], …] }          a patch of ground laid with one of the city's surfaces
@@ -10,15 +10,15 @@
  *   (`lift`: just over a street it was painted on; `plane`: [a, b, c], y = ax + bz + c, the deck or roof it was on)
  *   { kind: 'terrain', op, r, strength, target?, dabs }     a brush stroke on the landscape (each dab's middle; or
  *                                                           `pts`, dabbed along): op 'raise' | 'lower' |
- *                                                           'smooth' | 'flatten' | 'level' (to `target` metres)
+ *                                                           'smooth' | 'flatten' | 'level' (to `target` meters)
  *   { kind: 'raise' | 'lower', x, z, r, amount }            (one click: a smooth rise or dip)
  *   { kind: 'flatten', x, z, r }                            (one click: levelled to its mean)
  *   { kind: 'water', ring, level }                          a pond, dug out under its surface at `level`
  *   { kind: 'road', class, line, width?, walks?, median?, medianSurface?, bridge?, rise? }
  *                                                           a street or path; `walks`: with a pavement each side;
- *                                                           `bridge`: a span raised to clear what it crosses; `rise` (metres): held that
+ *                                                           `bridge`: a span raised to clear what it crosses; `rise` (meters): held that
  *                                                           high over the ground, coming down at road grade;
- *                                                           `median` (metres): a boulevard, a carriageway each side
+ *                                                           `median` (meters): a boulevard, a carriageway each side
  *   { kind: 'unroad', key }                                 a road of the map taken away (`roadKey`)
  *   { kind: 'tree', x, z, h, r, conifer? }                  a tree planted
  *   { kind: 'cut', x, z, r } or { kind: 'cut', pts, r }     every tree within r (of each point of a stroke) taken away
@@ -49,7 +49,7 @@ import { boardUsed } from './storefronts.js';
 /**
  * Every surface the city is drawn in, that may be painted on the ground: [group, [material, label], …]. The ground's
  * own (as world.js and ground.js lay them), the painted surfaces of the roofs and walls, and every material the
- * buildings are built in (rt/look.js), in each colour the designs give them.
+ * buildings are built in (rt/look.js), in each color the designs give them.
  */
 const GROUND_PAINTS = [
   ['road:sidewalk', 'Sidewalk (stone)'], ['road:concrete', 'Concrete'], ['surface:concrete', 'Concrete, dark'], ['road:asphalt', 'Asphalt (street)'],
@@ -59,7 +59,7 @@ const GROUND_PAINTS = [
 ];
 const PAINTED = [
   ['ground:gravel-roof', 'Roof gravel'], ['ground:shingles-charcoal', 'Shingles, charcoal'], ['ground:shingles-brown', 'Shingles, brown'],
-  ['ground:membrane-white', 'Roof membrane, white'], ['ground:membrane-grey', 'Roof membrane, grey'],
+  ['ground:membrane-white', 'Roof membrane, white'], ['ground:membrane-gray', 'Roof membrane, gray'],
   ...['curtain', 'precast', 'terracotta', 'sandstone', 'glass-bronze', 'glass-blue', 'glass-teal', 'glass-dark', 'limestone', 'historic', 'historic-arched', 'concrete']
     .map((k) => [`ground:facade-${k}`, `Facade, ${k.replace('-', ' ')}`]),
 ];
@@ -91,7 +91,7 @@ export const ROOF_MATERIALS = [...MATERIALS.shingles, ...['Slate', 'Roof_Membran
 export const GLASS_MATERIALS = ['Glass_Blue', 'Glass_Dark', 'Glass_Teal', 'Glass_Bronze', 'Glass_Silver', 'Window', 'StoreGlass', 'StainedGlass'].map((m) => `M_${m}`);
 export const materialName = (m) => PAINTS.flatMap(([, l]) => l).find(([k]) => k === m)?.[1] ?? name(m);
 
-/** How a painted surface repeats (metres a repeat) and its tint. */
+/** How a painted surface repeats (meters a repeat) and its tint. */
 const GROUND_TILE = { 'road:paint-white': 1, 'road:paint-yellow': 1, 'road:asphalt': 2, 'road:lot': 2, 'road:concrete': 3, 'road:sidewalk': 3, 'ground:turf': 1.5,
   'ground:lawn': 1.5, 'ground:riverbed': 1.5, 'ground:pavers': 1.6, 'ground:plaza': 3, 'ground:path': 2, 'ground:stone': 2, 'ground:ballast': 2, 'surface:dirt': 2, 'surface:concrete': 3, water: 8 };
 function paintOf(material) {
@@ -157,7 +157,7 @@ export const ownsRing = (ring, box, hole = null) => owns(...mid(ring), box, hole
 /** A road of the map, known again: by its two ends (ground.js). */
 export { roadKey };
 
-/** A line moved `d` metres to its left (as it runs), its corners mitred. */
+/** A line moved `d` meters to its left (as it runs), its corners mitred. */
 export function offsetLine(line, d) {
   const out = [];
   for (let i = 0; i < line.length; i++) {
@@ -178,7 +178,7 @@ const thin = (line) => line.filter((p, i) => !i || i === line.length - 1 || Math
 
 const roadOf = (e, line = e.line, cls = e.class, width = e.width) => ({
   line: thin(line), subtype: 'road', class: cls, subclass: cls === 'footway' && e.walks ? 'sidewalk' : null, surface: null,
-  // (A bridge or an overpass: a span the whole way, raised to clear what it crosses, or `rise` metres over the ground.)
+  // (A bridge or an overpass: a span the whole way, raised to clear what it crosses, or `rise` meters over the ground.)
   flags: e.bridge || e.rise ? [{ values: ['is_bridge'], between: [0, 1] }] : null, level: e.bridge || e.rise ? [{ value: 1, between: [0, 1] }] : null,
   ...(e.rise > 0 ? { rise: +e.rise } : {}),
   width: width ? [{ value: +width, between: null }] : null, name: e.name ?? null, edited: true,
@@ -187,7 +187,7 @@ const roadOf = (e, line = e.line, cls = e.class, width = e.width) => ({
 /**
  * Roads laid by hand, joined to the streets they meet, as the map's own are: it draws a junction (the corners filled,
  * the lane paint stopped short) only where streets end at one point, and cuts a street at each street that meets it.
- * So an end of a new road within 3.5 m of another's end goes to it, and one on the side of a street (within a metre
+ * So an end of a new road within 3.5 m of another's end goes to it, and one on the side of a street (within a meter
  * and a half) cuts that street in two there and ends on the cut. Returns the roads, the new ones among them.
  */
 function joinRoads(roads, laid) {
@@ -482,7 +482,7 @@ export function paintPatch(builder, terrain, e, order = 0) {
   for (const rings of sets) paintPiece(builder, terrain, e, p, rings, order);
 }
 /**
- * A fill's outline as the paint can first poured it is stepped (a cell, a quarter metre, at a time), so along a street
+ * A fill's outline as the paint can first poured it is stepped (a cell, a quarter meter, at a time), so along a street
  * that runs on a slant it makes a sawtooth, the ground showing in each tooth between it and the kerb. Each such
  * ring is straightened (its steps within 35 cm of a line become the line) and moved out 35 cm (a hole's in), under
  * what lies higher beside it, where it is hidden. Outlines drawn another way are left as they are.
@@ -564,7 +564,7 @@ function paintPiece(builder, terrain, e, p, rings, order) {
 }
 
 /**
- * Spot strokes of the brush, one after another along a line (each a patch of a square metre or less), are one
+ * Spot strokes of the brush, one after another along a line (each a patch of a square meter or less), are one
  * ragged stripe of patches, their edges stepping in and out. Where three or more of the same surface touch, and
  * their outline is no more than half again their area (a stripe, not a ring or a scatter), they are laid as one
  * patch of the stripe's outline (the convex hull), at the height of the highest.

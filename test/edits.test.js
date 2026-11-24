@@ -112,7 +112,7 @@ test('a paint edit with parts lays every piece, and one with rings lays one', ()
 });
 
 test('a stepped fill outline is straightened and moved out, a smooth one is left', () => {
-  // A staircase along a slant (quarter-metre rises every metre), as the paint can's cells once made, over 20 m.
+  // A staircase along a slant (quarter-meter rises every meter), as the paint can's cells once made, over 20 m.
   const ring = [[0, 5]];
   for (let x = 0; x < 20; x++) { ring.push([x, 0 + x * 0.25]); ring.push([x + 1, x * 0.25]); }
   ring.push([20, 5]);
@@ -153,7 +153,7 @@ test('a road laid with a height is a bridge held that high (as steeply as a road
   assert.ok(road.flags[0].values.includes('is_bridge'));
   const deck = profiles(high.roads, terrain).get(road);
   const mid = deck.pts.findIndex(([x]) => x >= 100);
-  assert.ok(deck.y[mid] - ground(100, 150) >= 3.9, 'held four metres up in the middle');
+  assert.ok(deck.y[mid] - ground(100, 150) >= 3.9, 'held four meters up in the middle');
   assert.ok(deck.y[0] - ground(20, 150) < 1, 'down on the ground at its end');
   // With no height, over a street: raised to clear it (about 5.6 m).
   const auto = editData({ buildings: [], roads: [street], lidar: {} }, [{ kind: 'road', class: 'tertiary', line: [[20, 150], [180, 150]], bridge: true, walks: false }]);
@@ -175,7 +175,7 @@ test('a row of spot dabs of one surface is laid as one stripe, other patches are
   assert.ok(out.includes(lawn));
 });
 
-test('a patch laid a couple of centimetres over lumpy ground stays over it between its corners', async () => {
+test('a patch laid a couple of centimeters over lumpy ground stays over it between its corners', async () => {
   const { probes } = await import('../src/city/ground.js');
   const { Builder } = await import('../src/city/builder.js');
   const heights = Array.from({ length: 30 }, () => Array(30).fill(100));

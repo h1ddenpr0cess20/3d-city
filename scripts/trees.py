@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Finds the city's trees and reads its roofs' colours, from the lidar and the aerial photograph.
+Finds the city's trees and reads its roofs' colors, from the lidar and the aerial photograph.
 
     python3 scripts/lidar.py && python3 scripts/aerial.py    # the rasters first (.cache/)
     python3 scripts/trees.py                                  # -> public/data/trees.json, roofs.json
@@ -8,10 +8,10 @@ Finds the city's trees and reads its roofs' colours, from the lidar and the aeri
 A tree is a crown the lidar sees standing above the ground (its canopy height), that the aerial photo
 says is green (the photo's excess-green index separates a crown from a rooftop's plant room), outside every
 building's footprint and the river. The tops are the local maxima of the smoothed canopy; each crown's
-radius is how far the canopy runs from its top before it falls away; its colour is the photo's.
+radius is how far the canopy runs from its top before it falls away; its color is the photo's.
 
-trees.json: [[x, z, height, radius, kind, r, g, b], ...] in metres (x east, z south), kind 0 broadleaf, 1 conifer.
-roofs.json: { building id: [r, g, b, green] } the photo's mean colour over the footprint, and how green it is.
+trees.json: [[x, z, height, radius, kind, r, g, b], ...] in meters (x east, z south), kind 0 broadleaf, 1 conifer.
+roofs.json: { building id: [r, g, b, green] } the photo's mean color over the footprint, and how green it is.
 """
 import json, math, os, sys
 import numpy as np
@@ -72,7 +72,7 @@ def main():
         if 'rings' in w:
             draw.polygon([(x + hx, z + hz) for x, z in w['rings'][0]], fill=255)
     blocked = np.asarray(mask) > 0
-    # A metre of margin round each building: its edge catches the laser and the photo's shadow.
+    # A meter of margin round each building: its edge catches the laser and the photo's shadow.
     blocked = max_filter(blocked.astype(np.float32), 3) > 0
 
     green = exg > 0.045
@@ -128,7 +128,7 @@ def main():
         json.dump({'step': step, 'x0': -hx, 'z0': -hz, 'cols': gx, 'rows': gz, 'green': [[int(round(v * 100)) for v in row] for row in share]}, f, separators=(',', ':'))
     print(f'green grid {gx}x{gz}: {100 * float((share > 0.5).mean()):.0f}% of cells mostly green', file=sys.stderr)
 
-    # Roof colours: the photo's mean over each footprint.
+    # Roof colors: the photo's mean over each footprint.
     roofs = {}
     for bl in buildings:
         poly = Polygon(bl['rings'][0], bl['rings'][1:])
@@ -146,14 +146,14 @@ def main():
         if inside.sum() < 6:
             continue
         px = aerial[j0:j1, i0:i1][inside]
-        # The brighter two thirds: a roof in shadow (of a taller one) is not that roof's colour.
+        # The brighter two thirds: a roof in shadow (of a taller one) is not that roof's color.
         lum = px.mean(axis=1)
         keep = px[lum >= np.percentile(lum, 30)]
         m = keep.mean(axis=0)
         roofs[bl['id']] = [int(m[0]), int(m[1]), int(m[2]), round(float(((2 * m[1] - m[0] - m[2]) / (m.sum() + 1))), 3)]
     with open(os.path.join(DATA, 'roofs.json'), 'w') as f:
         json.dump(roofs, f, separators=(',', ':'))
-    print(f'{len(roofs)} roofs coloured', file=sys.stderr)
+    print(f'{len(roofs)} roofs colored', file=sys.stderr)
 
     # A picture to check against: the photo with every tree ringed.
     img = Image.fromarray(aerial.astype(np.uint8)).crop((900, 800, 1900, 1500))

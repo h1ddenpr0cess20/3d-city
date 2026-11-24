@@ -12,13 +12,13 @@ every roof.
 For each footprint it takes the roof as the 90th percentile of the surface
 points inside it and the ground as the median of the ground points in a ring
 round it, so a building's height is what the instrument measured: `height`
-(metres), `relief` (the spread across the roof, which tells a pitched roof from
+(meters), `relief` (the spread across the roof, which tells a pitched roof from
 a flat one) and `cover` (the share of its footprint that was hit). The survey
 is Kent County's 2016 collection; change PROJECT for another (any county with
 3DEP lidar works).
 
 The ground points also make a bare-earth model of the whole area, `dtm.json`,
-a fifth of the metres a cell of the SRTM's: the river's banks, the hills.
+a fifth of the meters a cell of the SRTM's: the river's banks, the hills.
 """
 import collections, concurrent.futures as cf, io, json, math, os, sys, time, urllib.request
 import numpy as np
@@ -30,8 +30,8 @@ from pyproj import Transformer
 
 PROJECT = 'USGS_LPC_MI_31Co_Kent_2016_LAS_2019'
 BASE = f'https://usgs-lidar-public.s3.amazonaws.com/{PROJECT}'
-DEPTH = 9            # the tree's levels to read: about a point a square metre
-CELL = 1.0           # the raster's cell, metres
+DEPTH = 9            # the tree's levels to read: about a point a square meter
+CELL = 1.0           # the raster's cell, meters
 HERE = os.path.dirname(__file__)
 DATA = os.path.join(HERE, '..', 'public', 'data')
 CACHE = os.path.join(HERE, '..', '.cache', 'lidar', PROJECT)
@@ -58,7 +58,7 @@ def median3(a):
 
 def stepped(poly, roof, inside, xs, zs, bin=3.6):
     """
-    The levels of a roof as stacked pieces of the footprint: [[from, to, [[ring, ...], ...]], ...] in metres above
+    The levels of a roof as stacked pieces of the footprint: [[from, to, [[ring, ...], ...]], ...] in meters above
     the ground, each piece the part of the footprint at least that high, from the level below it up to its own.
     """
     h = roof.astype(np.float64)
@@ -92,7 +92,7 @@ def stepped(poly, roof, inside, xs, zs, bin=3.6):
         if jj.size < 10:
             continue
         squares = shapely.box(xs[ii] - 0.5, zs[jj] - 0.5, xs[ii] + 0.5, zs[jj] + 0.5)
-        # Closed to fill what the laser missed, then opened to lose what is narrower than a few metres.
+        # Closed to fill what the laser missed, then opened to lose what is narrower than a few meters.
         region = unary_union(squares).buffer(1.2, join_style=2).buffer(-1.2, join_style=2).buffer(-2.2, join_style=2).buffer(2.2, join_style=2).intersection(poly).simplify(0.6)
         polys = [region] if isinstance(region, Polygon) else [g for g in getattr(region, 'geoms', []) if isinstance(g, Polygon)]
         pieces = []
@@ -165,7 +165,7 @@ def main():
         paths = list(pool.map(fetch, nodes))
     print(f'downloaded in {time.time() - t:.0f}s', file=sys.stderr)
 
-    # Rasters in local metres, x east and z south, the middle of the area at the middle.
+    # Rasters in local meters, x east and z south, the middle of the area at the middle.
     nx, nz = int(2 * hx / CELL) + 1, int(2 * hz / CELL) + 1
     top = np.full((nz, nx), -np.inf, np.float32)
     ground_sum = np.zeros((nz, nx), np.float64)
@@ -193,10 +193,10 @@ def main():
     print(f'read in {time.time() - t:.0f}s; classes {dict(classes)}', file=sys.stderr)
     ground = np.where(ground_n > 0, ground_sum / np.maximum(ground_n, 1), np.nan).astype(np.float32)
     top[np.isinf(top)] = np.nan
-    # Kept for the scripts that look at the same rasters (trees, aerial colours).
+    # Kept for the scripts that look at the same rasters (trees, aerial colors).
     np.savez_compressed(os.path.join(HERE, '..', '.cache', 'rasters.npz'), top=top, ground=ground)
 
-    # The bare earth, at 4 m: the ground points' mean in each cell, gaps filled from their neighbours.
+    # The bare earth, at 4 m: the ground points' mean in each cell, gaps filled from their neighbors.
     step = 4
     gx, gz = (nx + step - 1) // step, (nz + step - 1) // step
     dtm = np.full((gz, gx), np.nan, np.float32)

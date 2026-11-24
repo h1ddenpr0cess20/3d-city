@@ -10,7 +10,7 @@
  *
  * Each `make(GFX)` gives an avatar `{ group, update(dt, state) }`; `state` is { x, y, z (the ball's middle, in tiles),
  * vx, vz, vy (tiles a second), grounded, q (its roll), boosting, flying }. A person stands on the ground under the ball
- * (the ball is `radius` over it), at `1 / SCALE` of a tile to the metre.
+ * (the ball is `radius` over it), at `1 / SCALE` of a tile to the meter.
  *
  * `speeds` are the top speeds a second, in tiles, walking and boosting (`push`, the force); `view` is how far the
  * camera is brought in or out for it (the marble's is 1).
@@ -34,7 +34,7 @@ function person(make, { tint } = {}) {
     const who = make(GFX);
     const group = new GFX.Group();
     const body = who.group;
-    // One engine unit is a metre for people, a tile (4 m) here.
+    // One engine unit is a meter for people, a tile (4 m) here.
     body.scale.setScalar(1 / SCALE);
     group.add(body);
     body.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
@@ -103,10 +103,10 @@ export const PLAYERS = {
     },
   },
   granite: {
-    label: 'Granite rock', blurb: 'The rock: grey granite, heavy, squashing when it lands.',
+    label: 'Granite rock', blurb: 'The rock: gray granite, heavy, squashing when it lands.',
     radius: RADIUS, speeds: { walk: 11, boost: 22, push: 40 }, drive: { walk: 6.5, boost: 13, push: 34 }, view: 1,
     make(GFX) {
-      const rock = createGraniteRock(GFX, { radius: RADIUS * 1.12, colour: 'grey' });
+      const rock = createGraniteRock(GFX, { radius: RADIUS * 1.12, color: 'gray' });
       let was = true;
       return {
         group: rock.group,
@@ -157,14 +157,14 @@ export const PLAYERS = {
 /**
  * A vehicle (`vehicles`): it drives itself (its own model: throttle, brake, steering, the bicycle model), so what the ball
  * is given is its speed and heading, and what comes back is where the ball got to: walls, kerbs and the ground are the
- * ball's. `centre` is how far ahead of the back axle (which the vehicle turns about) the ball sits, in metres.
+ * ball's. `center` is how far ahead of the back axle (which the vehicle turns about) the ball sits, in meters.
  */
 function vehicle(label, blurb, make, { length, width, view, top }) {
   const radius = width / 2 / SCALE;
   return {
     label, blurb, vehicle: true, radius, view,
     speeds: { walk: top, boost: top, push: 0 }, drive: { walk: top, boost: top, push: 0 },
-    centre: length * 0.4,
+    center: length * 0.4,
     make(GFX) {
       const car = make(GFX, { scale: 1 / SCALE });
       const group = new GFX.Group();
@@ -175,13 +175,13 @@ function vehicle(label, blurb, make, { length, width, view, top }) {
         group, car,
         update(dt, st) {
           // The vehicle's group is the vehicle's own (it moves it as it drives): put it where the ball says.
-          const h = car.heading, c = this.centreTiles, y = st.y - (st.radius ?? radius);
+          const h = car.heading, c = this.centerTiles, y = st.y - (st.radius ?? radius);
           // Its height follows the ground softly (a bump is not a jump), but is not left behind by a real drop or a teleport.
           ride = ride === null || Math.abs(y - ride) > 1.5 ? y : ride + (y - ride) * Math.min(1, dt * 14);
           car.group.position.set(st.x - Math.sin(h) * c, ride, st.z - Math.cos(h) * c);
           car.group.rotation.y = h;
         },
-        centreTiles: length * 0.4 / SCALE,
+        centerTiles: length * 0.4 / SCALE,
       };
     },
   };

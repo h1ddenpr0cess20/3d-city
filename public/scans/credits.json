@@ -160,8 +160,8 @@
   "license": "CC0",
   "source": "https://polyhaven.com/a/gravel"
  },
- "grey_plaster": {
-  "name": "Grey Plaster",
+ "gray_plaster": {
+  "name": "Gray Plaster",
   "authors": [
    "Rob Tuytel"
   ],
@@ -170,7 +170,7 @@
    1.0
   ],
   "license": "CC0",
-  "source": "https://polyhaven.com/a/grey_plaster"
+  "source": "https://polyhaven.com/a/gray_plaster"
  },
  "brick_pavement_02": {
   "name": "Brick Pavement 02",

@@ -9,7 +9,7 @@
  *   middle), a Lasso (drag round it) or a Path (click along it, as wide as set; Enter finishes it).
  * - Road: click along it (Enter finishes); the kind chosen, with pavements each side if asked. Delete road: click one.
  * - Select: click a building to restyle it, change its height, move it (Move, then click where; arrow keys nudge a
- *   metre, [ and ] turn it 15°) or remove it (Delete).
+ *   meter, [ and ] turn it 15°) or remove it (Delete).
  * - Trees: click to plant one; Cut trees is a brush that takes away every tree under it; Move tree: click a tree, then
  *   where it is to go.
  *
@@ -82,14 +82,14 @@ const HINTS = {
   gaps: 'Click beside a green sliver (bare grass between a patch, a pavement and a kerb): every thin strip of grass joined to it, no wider than the gap width and as far as the reach, is filled with the surface chosen. Alt+click takes up a surface.',
   fill: 'Click a surface: all of it that joins up (as far as the reach) is painted with the surface chosen. Alt+click takes up a surface.',
   dropper: 'Click any surface to take it up as the one to paint with.',
-  sign: 'Click a board to pick it: ← → slide it along its wall (Shift: a metre), ↑ ↓ raise or lower it, Delete takes it down; type its words and press Enter. Click a wall with none to put one up, with the words typed.',
+  sign: 'Click a board to pick it: ← → slide it along its wall (Shift: a meter), ↑ ↓ raise or lower it, Delete takes it down; type its words and press Enter. Click a wall with none to put one up, with the words typed.',
   unroad: 'Click a road or path to take it away.', cut: 'Drag over the trees to take them away.', treemove: 'Click a tree, then where it is to go.',
 };
 
 /**
  * `edits`: the list the city was built with (changed in place); `live`: src/live.js, the edits made to the city as
- * it stands; `toWorld(px, py)`: what is under a point of the page ([x, y, z] metres) or null; `groundAt(x, z)`;
- * `toScene(x, y, z)`: metres to the scene's units; `view()`: where the camera is now, for Rebuild; `shells()`,
+ * it stands; `toWorld(px, py)`: what is under a point of the page ([x, y, z] meters) or null; `groundAt(x, z)`;
+ * `toScene(x, y, z)`: meters to the scene's units; `view()`: where the camera is now, for Rebuild; `shells()`,
  * `roads()`, `trees()`: the buildings ([cell, ring, top, id]), roads ([key, line, width]) and trees ({ x, z }) built;
  * `metro`: the tiles round downtown (told of the edits, for those built from now on), or null.
  */
@@ -419,7 +419,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
     const kind = id && TOOLS.find((t) => t[0] === id)[3];
     hintText.textContent = !id ? 'Choose a tool. With none, the mouse moves the game as usual.' : kind === 'shape'
       ? `${SHAPE_HINTS[shape]}${id === 'water' ? ' It is dug out and filled.' : ''}` : HINTS[id];
-    // The paint brush and the landscape brushes keep a size of their own (a metre to touch up a patch, sixteen to raise a hill).
+    // The paint brush and the landscape brushes keep a size of their own (a meter to touch up a patch, sixteen to raise a hill).
     const cat = kind === 'stroke' ? 'spot' : kind === 'brush' || id === 'cut' ? 'land' : sizeCat;
     if (cat !== sizeCat) { sizes[sizeCat] = size.value; size.set(sizes[cat]); sizeCat = cat; }
     points = []; treeFrom = null; moving = false; drag = null; spot = null;
@@ -575,7 +575,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
       if (points.length < 2) { toast('A road needs two points or more'); return; }
       const e = { kind: 'road', class: roadKind.value, line: points.map(xz).map(([x, z]) => [r2(x), r2(z)]), walks: walks.checked };
       if (roadWidth.value > 0) e.width = roadWidth.value;
-      // A bridge or an overpass: raised to clear what it crosses (height 0), or held that many metres over the ground.
+      // A bridge or an overpass: raised to clear what it crosses (height 0), or held that many meters over the ground.
       if (bridge.checked || rise.value > 0) { e.bridge = true; if (rise.value > 0) e.rise = rise.value; }
       if (median.value > 0) { e.median = median.value; e.medianSurface = medianSurface.value; }
       push(e, (x) => live.road(x));
@@ -969,7 +969,7 @@ export function createDevMode({ onToggle = () => {}, swatch = () => null, GFX, s
       else if (ev.code === 'ArrowDown') { signEdit({ dy: -0.25 }); stop(); }
     }
     else if (sel && tool === 'select') {
-      // A metre a press (five with Shift), the way the camera looks.
+      // A meter a press (five with Shift), the way the camera looks.
       const { fwd, right } = axes(), step = ev.shiftKey ? 5 : 1;
       if (ev.code === 'Delete' || ev.code === 'Backspace') { removePicked(); stop(); }
       else if (ev.code === 'BracketLeft') { turn(-Math.PI / 12); stop(); }

@@ -33,7 +33,7 @@ if (JUNCTIONS || ACROSS) args = args.slice(1);
 if (!args.length) args = ['core', '7,4', '6,7', '8,6', '4,5', '3,3', '9,8', '5,9'];
 if (args[0] === 'all') args = ['core', ...shared.index.tiles.map((t) => `${t.i},${t.j}`)];
 
-// Built pieces, kept while a neighbour may want them.
+// Built pieces, kept while a neighbor may want them.
 const built = new Map();
 function piece(key) {
   if (built.has(key)) return built.get(key);
@@ -57,14 +57,14 @@ function piece(key) {
   built.set(key, out);
   return out;
 }
-const neighbours = (key) => {
+const neighbors = (key) => {
   if (key === 'core' || !shared) return key === 'core' && shared ? shared.index.tiles.filter((t) => { const [x0, z0, x1, z1] = tileBox(shared.index, t.i, t.j); return x1 > hole[0] - 10 && x0 < hole[2] + 10 && z1 > hole[1] - 10 && z0 < hole[3] + 10; }).map((t) => `${t.i},${t.j}`) : [];
   const [i, j] = key.split(',').map(Number), out = ['core'];
   for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (di || dj) out.push(`${i + di},${j + dj}`);
   return out;
 };
 
-/** What is in the ball's way at (x, z) metres, ball bottom at y: the highest solid within 2.5 m over it, and how far up that is. */
+/** What is in the ball's way at (x, z) meters, ball bottom at y: the highest solid within 2.5 m over it, and how far up that is. */
 function blocker(p, x, z, y) {
   const near = p.trunks.reduce((m, [tx, tz, tr]) => Math.min(m, Math.hypot(tx - x, tz - z) - tr), Infinity);
   let step = 0;
@@ -184,30 +184,30 @@ for (const key of args) {
   if (ACROSS) {
     const worlds = new Worlds();
     worlds.add(p.world);
-    for (const n of neighbours(key)) { const q = piece(n); if (q) worlds.add(q.world); }
+    for (const n of neighbors(key)) { const q = piece(n); if (q) worlds.add(q.world); }
     const { out, tried } = across(p, worlds);
     problems.push(...out);
     const by = {};
     for (const o of out) { const k = `${o.road.split('/')[0]} ${o.why.split(' ')[0]}`; by[k] = (by[k] ?? 0) + 1; }
     console.log(`${key}: ${tried} tries onto a street, ${out.length} walled off`, JSON.stringify(by));
-    for (const k of [...built.keys()]) if (k !== 'core' && !args.slice(args.indexOf(key) + 1).some((a) => a === k || neighbours(a).includes(k))) built.delete(k);
+    for (const k of [...built.keys()]) if (k !== 'core' && !args.slice(args.indexOf(key) + 1).some((a) => a === k || neighbors(a).includes(k))) built.delete(k);
     continue;
   }
   if (JUNCTIONS) {
     const worlds = new Worlds();
     worlds.add(p.world);
-    for (const n of neighbours(key)) { const q = piece(n); if (q) worlds.add(q.world); }
+    for (const n of neighbors(key)) { const q = piece(n); if (q) worlds.add(q.world); }
     const { out, tried } = junctions(p, worlds);
     problems.push(...out);
     const by = {};
     for (const j of out) for (const b of j.blocked) { const k = b.why.split(' ')[0]; by[k] = (by[k] ?? 0) + 1; }
     console.log(`${key}: ${tried} turns tried, ${out.length} junctions with a blocked turn`, JSON.stringify(by));
-    for (const k of [...built.keys()]) if (k !== 'core' && !args.slice(args.indexOf(key) + 1).some((a) => a === k || neighbours(a).includes(k))) built.delete(k);
+    for (const k of [...built.keys()]) if (k !== 'core' && !args.slice(args.indexOf(key) + 1).some((a) => a === k || neighbors(a).includes(k))) built.delete(k);
     continue;
   }
   const worlds = new Worlds();
   worlds.add(p.world);
-  for (const n of neighbours(key)) { const q = piece(n); if (q) worlds.add(q.world); }
+  for (const n of neighbors(key)) { const q = piece(n); if (q) worlds.add(q.world); }
   let tried = 0;
   const here = [];
   for (const r of p.roads) {
@@ -248,7 +248,7 @@ for (const key of args) {
   for (const o of here) { const k = `${o.walk ? 'path' : 'road'} ${o.problem}${o.why ? ' (' + o.why.split(' ')[0] + ')' : ''}`; by[k] = (by[k] ?? 0) + 1; }
   console.log(`${key}: ${tried} rolled, ${here.length} problems`, JSON.stringify(by));
   // Let go of what no later piece needs.
-  for (const k of [...built.keys()]) if (k !== 'core' && !args.slice(args.indexOf(key) + 1).some((a) => a === k || neighbours(a).includes(k))) built.delete(k);
+  for (const k of [...built.keys()]) if (k !== 'core' && !args.slice(args.indexOf(key) + 1).some((a) => a === k || neighbors(a).includes(k))) built.delete(k);
 }
 const out = process.env.AUDIT_OUT ?? new URL(JUNCTIONS ? '../.cache/junctions.json' : ACROSS ? '../.cache/across.json' : '../.cache/audit.json', import.meta.url);
 mkdirSync(new URL('../.cache/', import.meta.url), { recursive: true });

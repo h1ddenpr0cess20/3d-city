@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * River bridges that bend: for each road with a bridge over water, how far its deck rides off the straight line
- * between its ends (up or down, in metres), the steepest it goes, and how sharply and how far its line turns
+ * between its ends (up or down, in meters), the steepest it goes, and how sharply and how far its line turns
  * across the span. Downtown's and the sampled tiles' (`all` for every tile).
  *
  *     node scripts/audit-bridges.mjs

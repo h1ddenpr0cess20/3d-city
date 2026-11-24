@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Ramps that are walled off: a ball is rolled along each freeway ramp (the map's `link` roads) from one end to the
- * other, steered at the next point of its centreline. Where it stops short of the point for a couple of seconds it
+ * other, steered at the next point of its centerline. Where it stops short of the point for a couple of seconds it
  * is blocked: prints where, how far along the ramp, and how high the deck is there.
  *
  *     node scripts/audit-ramps.mjs [all]
@@ -46,7 +46,7 @@ export function blocked(city, roads, walls = []) {
         if (d > last - 0.5) stuck++; else stuck = 0;
         last = d;
         if (stuck >= 3) {
-          // The walls (collidable, drawn or not) within two metres of it, by what they are.
+          // The walls (collidable, drawn or not) within two meters of it, by what they are.
           const near = walls.filter((w) => w.collide && w.a && w.b && distSeg(bx, bz, w.a[0], w.a[2], w.b[0], w.b[2]) < 2.2).map((w) => `${w.kind}${w.road === road ? '(own)' : `(${w.road?.name ?? w.road?.class})`}`);
           // Any steep triangle of the ground's solids close to the ball (a bank, a wall, a post, a building's foot).
           const sol = city.builder.solid; let steep = 0, ex = null;

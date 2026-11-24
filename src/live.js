@@ -7,7 +7,7 @@
  * one put up, moved or built otherwise is built again on its own, beside the city. What is built afterwards (a
  * cell's detail, a tile) is built from the edited ground and the edits, as the city would be.
  *
- * Everything here is in metres (x east, z south), as the city is built: the meshes' corners are (scene.js), and
+ * Everything here is in meters (x east, z south), as the city is built: the meshes' corners are (scene.js), and
  * the ball's world (in tiles) is scaled from them.
  */
 import { Builder } from './city/builder.js';
@@ -26,7 +26,7 @@ const GROUNDISH = /^(road|ground|surface):|^water$/;
 
 /**
  * `city`: downtown as buildCity built it; `group`: its meshes; `world`: its piece of the ball's world; `worlds`;
- * `metro`: the tiles round it, or null; `SCALE`: metres to a tile.
+ * `metro`: the tiles round it, or null; `SCALE`: meters to a tile.
  */
 export function createLive({ GFX, scene, city, group, world, worlds, World, metro, painted, SCALE, shells = () => [], boards = () => [], roads: builtRoads = () => [] }) {
   const { bounds } = city;
@@ -234,7 +234,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     }
     return { count, undo: () => { for (const u of undo.reverse()) u(); } };
   }
-  /** Sinks the trunk at (x, z) metres out of the ball's way (every piece's that has it); how to put it back. */
+  /** Sinks the trunk at (x, z) meters out of the ball's way (every piece's that has it); how to put it back. */
   function sinkTrunk(x, z) {
     const undo = [], k = 1 / SCALE, tx = (x - bounds.x0) * k, tz = (z - bounds.z0) * k;
     for (const p of pieces()) {
@@ -353,7 +353,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     // Each face judged from just behind it (in what it is the face of): the two faces of a wall two buildings share
     // are each its own building's, and a window set back into one is that one's.
     // (A face looking up, a roof's or a coping's, right on the line between two: this one's, a little the benefit of
-    // the doubt: its coping along a wall it shares was left standing on its neighbour's.)
+    // the doubt: its coping along a wall it shares was left standing on its neighbor's.)
     const behind = (x, z, nx, nz, ny = 0) => its(x - nx * 0.2, z - nz * 0.2, Math.abs(ny) > 0.7 ? 0.15 : 0);
     const groundAt = (x, z) => pieceAt(x, z).grid.heightAt(x, z);
     // What it is built of (out past its footprint as a porch stands), its signs; the lamps on it only within its
@@ -375,7 +375,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   const REACH = 3.5;
   /**
    * (x, z) -> whether a part of a building there is this one's (`ring`, `id`): in it or out past it no further than
-   * REACH, and further into it (or nearer it) than into any other building (so not a neighbour's wall, nor its porch).
+   * REACH, and further into it (or nearer it) than into any other building (so not a neighbor's wall, nor its porch).
    */
   function ownedBy(ring, id, box) {
     const others = [];
@@ -485,7 +485,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       }
       return false;
     };
-    // A bridge is raised to clear the streets it crosses, which it must know of (as a tile knows its neighbour's road: `ctx`).
+    // A bridge is raised to clear the streets it crosses, which it must know of (as a tile knows its neighbor's road: `ctx`).
     const known = e.bridge ? near.map(([line, w]) => ({ line, subtype: 'road', class: w < 6 ? 'service' : 'tertiary', subclass: null, surface: null, flags: null, level: null, width: [{ value: w * 2 - 3, between: null }], name: null, ctx: true })) : [];
     lay(b, terrain, [...roads, ...known], { avoid });
     drawMedians(b, terrain, medians);
@@ -519,7 +519,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   /**
    * The height of the highest surface drawn on the ground at a point, within `box`: (x, z, walk) => y, or null where
    * there is none (`walk`: not counting a street or its paint). From the up-facing triangles of the ground surfaces
-   * (roads, paving, lawns, patches), none more than a metre or so over the ground (not a roof or a deck).
+   * (roads, paving, lawns, patches), none more than a meter or so over the ground (not a roof or a deck).
    */
   function surfaceTops(box) {
     const CELL = 4, cols = Math.ceil((box[2] - box[0]) / CELL) + 1, tris = new Map();
@@ -596,7 +596,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   function paint(e, order) {
     const [x, z] = (e.parts?.[0]?.[0] ?? e.rings?.[0] ?? e.ring)[0], b = new Builder();
     paintPatch(b, pieceAt(x, z).grid, e, order);
-    // (Not solid of its own: it lies centimetres over what the ball rolls on there already. Rebuilt, it is.)
+    // (Not solid of its own: it lies centimeters over what the ball rolls on there already. Rebuilt, it is.)
     return show(b.finish(), [x, z]);
   }
   const boxOf = (pts, pad) => {
@@ -628,13 +628,13 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   const shown = (o) => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; };
   /**
    * The surface under a point of the page: what is drawn there first, as the camera sees it. { material, point
-   * ([x, y, z] metres), mesh, face } or null.
+   * ([x, y, z] meters), mesh, face } or null.
    */
   function surfaceAt(px, py, camera, rect) {
     raycaster.setFromCamera(new GFX.Vector2(((px - rect.left) / rect.width) * 2 - 1, -((py - rect.top) / rect.height) * 2 + 1), camera);
     const roots = [...pieces().map((p) => p.group), ...extra].filter(Boolean);
     // Quickly, first: where the ray meets the ball's world (a grid, fast), and then only the triangles drawn within a
-    // few metres of there (each mesh's every triangle along the whole ray was a pause on every click).
+    // few meters of there (each mesh's every triangle along the whole ray was a pause on every click).
     const { origin: o, direction: d } = raycaster.ray;
     const t = rayHit(worlds, [o.x, o.y, o.z], [d.x, d.y, d.z]);
     if (t !== null) {
@@ -653,7 +653,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   }
 
   /**
-   * The first triangle drawn along the ray from O along D (metres), between `t0` and `t1` along it: { material,
+   * The first triangle drawn along the ray from O along D (meters), between `t0` and `t1` along it: { material,
    * point, mesh, face } or null. Only the meshes and triangles near that stretch of the ray are tried.
    */
   function nearest(roots, O, D, t0, t1) {
@@ -694,12 +694,12 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   /**
    * The patch of one surface round a point (as `surfaceAt` gives it), as it is seen from above: the ground about it
    * mapped in small cells to the surface on top in each (the ground, a lawn, a pavement, a street; not a roof), and
-   * the cells of the one clicked that join it, no further than `reach` metres. As rings (its outline, then its holes),
+   * the cells of the one clicked that join it, no further than `reach` meters. As rings (its outline, then its holes),
    * and how high over the ground it lies.
    */
   function region(at, reach, { gaps = false, width = 1.6, strips = true, grass = true, tuck = true } = {}) {
     const { material, point } = at;
-    // (Finer for gaps: a green line along a kerb is a few centimetres wide, and falls between the cells' middles of a coarser grid.)
+    // (Finer for gaps: a green line along a kerb is a few centimeters wide, and falls between the cells' middles of a coarser grid.)
     const cell = gaps ? Math.max(0.05, (2 * reach) / 1800) : Math.max(0.125, (2 * reach) / 1400), n = Math.ceil((2 * reach) / cell);
     const x0 = point[0] - reach, z0 = point[2] - reach;
     const top = new Float32Array(n * n).fill(-Infinity), what = new Int32Array(n * n).fill(-1);
@@ -723,7 +723,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
         const ny = Math.abs(d) / Math.hypot((by - ay) * (cz - az) - (bz - az) * (cy - ay), (bz - az) * (cx - ax) - (bx - ax) * (cz - az), d);
         const my = (ay + by + cy) / 3;
         if (ny < 0.7) continue;
-        // (On a deck or a ramp, what lies within a few decimetres of the height clicked; otherwise, on the ground.)
+        // (On a deck or a ramp, what lies within a few decimeters of the height clicked; otherwise, on the ground.)
         if (raised ? my > point[1] + 0.3 || my < point[1] - 3 : my > groundAt((ax + bx + cx) / 3, (az + bz + cz) / 3) + 1.2) continue;
         const i0 = Math.max(0, Math.floor((lo - x0) / cell)), i1 = Math.min(n - 1, Math.floor((hi - x0) / cell));
         const j0 = Math.max(0, Math.floor((lz - z0) / cell)), j1 = Math.min(n - 1, Math.floor((hz - z0) / cell));
@@ -760,8 +760,8 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     };
     if (gaps && raised) return null;
     // The cell clicked, or failing that the nearest cell with the surface on top (the point is a triangle's middle, and
-    // a lane line, a kerb or an earlier patch can lie over just that cell): searched out a few metres in rings. (For
-    // gaps, the nearest cell of a thin strip, within a metre and a half.)
+    // a lane line, a kerb or an earlier patch can lie over just that cell): searched out a few meters in rings. (For
+    // gaps, the nearest cell of a thin strip, within a meter and a half.)
     const ci = Math.floor((point[0] - x0) / cell), cj = Math.floor((point[2] - z0) / cell);
     let c0 = -1;
     const span = Math.min(n, Math.ceil((gaps ? 1.5 : 4) / cell)), isSeed = gaps ? thinCells() : null;
@@ -781,7 +781,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     const inR = new Uint8Array(n * n), queue = [c0];
     inR[c0] = 1;
     const steps = gaps ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] : [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    // (Strips are broken by a kerb's end or a post: a strip carries on across a break of up to half a metre.)
+    // (Strips are broken by a kerb's end or a post: a strip carries on across a break of up to half a meter.)
     const link = gaps ? morph(isSeed, n, Math.max(1, Math.round(0.5 / cell)), false) : null;
     while (queue.length) {
       const c = queue.pop(), i = c % n, j = (c - i) / n;
@@ -794,7 +794,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     }
     if (gaps) for (let c = 0; c < n * n; c++) if (inR[c] && !isSeed[c]) inR[c] = 0;
     // Pouring on grass takes the thin strips of bare grass beside it too (the green left between it and a kerb, or beyond a
-    // narrow pavement): each strip joined to the fill, or to another, across a break of half a metre (a pavement's edge,
+    // narrow pavement): each strip joined to the fill, or to another, across a break of half a meter (a pavement's edge,
     // a kerb's end, a post), as far as the reach.
     if (strips && !gaps && want !== undefined && SOFT.test(material) && !raised) {
       const slivers = thinCells(), bridge = morph(slivers, n, Math.max(1, Math.round(0.5 / cell)), false), seen = new Uint8Array(n * n);
@@ -822,7 +822,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
       }
     }
     let lift = top[c0] - groundAt(x0 + ((c0 % n) + 0.5) * cell, z0 + (Math.floor(c0 / n) + 0.5) * cell);
-    // Over grass of both kinds it lies over the higher (the lawn's few centimetres), where it would be under it.
+    // Over grass of both kinds it lies over the higher (the lawn's few centimeters), where it would be under it.
     if (!gaps && grass && GRASS.test(material)) {
       const cs = [];
       for (let c = 0; c < n * n; c++) if (inR[c] && what[c] >= 0 && GRASS.test(names[what[c]])) cs.push(c);
@@ -831,7 +831,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     }
     const patchLift = Math.max(gaps ? 0.1 : 0.02, Math.min(0.6, lift + 0.02));
     // Tucked under what lies higher beside it (a pavement, a street, a kerb, a wall): out 40 cm into it, where it is hidden.
-    // The outline is cell by cell and then smoothed, so it wanders a few centimetres: with it only to the neighbour's
+    // The outline is cell by cell and then smoothed, so it wanders a few centimeters: with it only to the neighbor's
     // edge, a sliver of what lies under shows wherever it wanders inward. (Not out over what is lower: that would show.)
     if (!raised && tuck) {
       let edge = [];
@@ -903,7 +903,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     return pass(pass(src, true), false);
   }
   /**
-   * The outline of the cells set in `inR` (n by n, a cell `cell` metres, the corner at x0, z0): its rings, the largest
+   * The outline of the cells set in `inR` (n by n, a cell `cell` meters, the corner at x0, z0): its rings, the largest
    * first (the outer one, then its holes), each as [x, z] points, its steps straightened.
    */
   function trace(inR, n, x0, z0, cell) {
@@ -937,7 +937,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     }
     if (!loops.length) return [];
     // Each loop runs the one way if it is the outline of a piece, the other if it is a hole in one: the pieces, each with
-    // its holes. (Not the specks under a post or a trunk: a hole under a quarter of a square metre is filled; and no more
+    // its holes. (Not the specks under a post or a trunk: a hole under a quarter of a square meter is filled; and no more
     // than the 150 largest, nor more than 400 pieces. They made a patch of thousands of corners, slow to lay.)
     const signed = (r) => r.reduce((s3, p, i) => s3 + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2;
     const area = (r) => Math.abs(signed(r));
@@ -956,7 +956,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   }
 
   /**
-   * The ground a brush stroke covers: the points [x, z] it was dragged through, `r` metres each side of them (round
+   * The ground a brush stroke covers: the points [x, z] it was dragged through, `r` meters each side of them (round
    * at its ends). As rings, as `region` gives them, or null.
    */
   function strokeRings(pts, r) {
@@ -983,7 +983,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
   }
   const fmtRings = (rs) => rs.map((l) => l.map(([x, z]) => [+x.toFixed(2), +z.toFixed(2)]));
   /**
-   * A loop with its steps rubbed out: each corner the mean of those within `w` metres along it each way (the cells' stair
+   * A loop with its steps rubbed out: each corner the mean of those within `w` meters along it each way (the cells' stair
    * steps, which a fill's or a stroke's edge would show, become a line; a real corner is rounded no more than `w`).
    */
   function smooth(loop, w) {
@@ -1026,7 +1026,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     const one = half(loop.slice(0, fi + 1)), two = half([...loop.slice(fi), loop[0]]);
     return [...one.slice(0, -1), ...two.slice(0, -1)];
   }
-  /** A loop without the corners it runs straight through (a draped patch's edges are cut every few metres). */
+  /** A loop without the corners it runs straight through (a draped patch's edges are cut every few meters). */
   const simplify = (loop) => loop.filter((p, i) => {
     const a = loop[(i + loop.length - 1) % loop.length], b = loop[(i + 1) % loop.length];
     return Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) > 1e-3 * Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -1149,7 +1149,7 @@ export function createLive({ GFX, scene, city, group, world, worlds, World, metr
     return { ...at, dy: +Math.max(-3, point[1] - (foot + BOARD_AT)).toFixed(2) };
   }
   /**
-   * The board's corners as it is drawn ([x, y, z] metres, round its face), worked out as signs() does: from its
+   * The board's corners as it is drawn ([x, y, z] meters, round its face), worked out as signs() does: from its
    * building's foot, so a frame drawn round it is round it.
    */
   function boardCorners(of, key) {

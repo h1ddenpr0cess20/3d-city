@@ -47,7 +47,7 @@ function index(strips) {
       }
     }
   }
-  /** Surfaces covering (x, z) with at least `margin` metres to spare: [{ road, y }]. */
+  /** Surfaces covering (x, z) with at least `margin` meters to spare: [{ road, y }]. */
   const at = (x, z, margin = 0) => {
     const out = [];
     for (const q of grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []) {
@@ -72,7 +72,7 @@ function within(q, x, z, margin) {
     const sg = Math.sign(side);
     if (sign === 0) sign = sg; else if (sg !== sign) return null;
   }
-  // Height: nearest cross-section's mean, by distance along (good enough for a few metres).
+  // Height: nearest cross-section's mean, by distance along (good enough for a few meters).
   const m0 = [(q.a[0] + q.d[0]) / 2, (q.a[1] + q.d[1]) / 2, (q.a[2] + q.d[2]) / 2], m1 = [(q.b[0] + q.c[0]) / 2, (q.b[1] + q.c[1]) / 2, (q.b[2] + q.c[2]) / 2];
   const dx = m1[0] - m0[0], dz = m1[2] - m0[2], l2 = dx * dx + dz * dz || 1;
   const t = Math.max(0, Math.min(1, ((x - m0[0]) * dx + (z - m0[2]) * dz) / l2));
@@ -88,7 +88,7 @@ function check(key, box, roads, strips, walls, paint, banks, bridges, ground, dr
   const driven = (r) => r && r.subtype === 'road' && !WALKS.has(r.class);
 
   // ---- Walls -----------------------------------------------------------------------------------------------
-  // Each wall's segment is walked every metre; wherever another road's surface lies strictly inside the road it
+  // Each wall's segment is walked every meter; wherever another road's surface lies strictly inside the road it
   // crosses, at a height the wall spans, the wall is in that road's way (or, if it is drawn, through it).
   const seen = new Set();
   for (const w of walls) {
@@ -401,7 +401,7 @@ for (const key of args) {
     box = tileBox;
     roads = data.roads;
   }
-  // The probes saw the ctx roads' strips too (neighbours' roads laid as ghosts, with no builder): those are not drawn here.
+  // The probes saw the ctx roads' strips too (neighbors' roads laid as ghosts, with no builder): those are not drawn here.
   const ground = got.city.terrain ? (x, z) => got.city.terrain.heightAt(x, z) : tileGround(got.city.ground);
   const findings = check(key, box, roads, got.strips, got.walls, got.paint, got.banks, got.city.bridges, ground, got.drapes);
   const by = {};

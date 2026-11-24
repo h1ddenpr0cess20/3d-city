@@ -13,7 +13,7 @@
  *   npm run fill-gaps -- --dry      only say how many it finds
  *   npm run fill-gaps -- --core     downtown only
  *   npm run fill-gaps -- --tiles    the tiles only (adds to what is in edits.json)
- *   npm run fill-gaps -- --width 1  the widest a gap may be, in metres (default 0.9: wider is a lawn, left alone)
+ *   npm run fill-gaps -- --width 1  the widest a gap may be, in meters (default 0.9: wider is a lawn, left alone)
  *
  * The patches are added to public/data/edits.json (those of an earlier run are replaced); `npm run bake` builds them into the code.
  */
@@ -96,7 +96,7 @@ function trace(set, n, x0, z0) {
   for (const h of holes) { const best = parts.filter((p) => inRing(p[0], h[0])).sort((p, q) => signed(p[0]) - signed(q[0]))[0]; best?.push(h); }
   return parts;
 }
-/** A closed ring with the points within `tol` of a line through its neighbours taken out. */
+/** A closed ring with the points within `tol` of a line through its neighbors taken out. */
 function simplify(ring, tol) {
   const keep = new Uint8Array(ring.length);
   const dist = (p, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); return l < 1e-9 ? Math.hypot(p[0] - a[0], p[1] - a[1]) : Math.abs((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) / l; };
@@ -202,7 +202,7 @@ function gapsIn(parts, terrain, box, label) {
     const gap = new Uint8Array(n * n), pocketCell = new Uint8Array(n * n);
     let any = false;
     for (let c = 0; c < n * n; c++) if (soft[c] && !thick[c]) { gap[c] = 1; any = true; }
-    // Pockets: soft ground, 30 square metres or less, with hard ground (or none: a building) all round it.
+    // Pockets: soft ground, 30 square meters or less, with hard ground (or none: a building) all round it.
     const seenSoft = new Uint8Array(n * n);
     for (let c0 = 0; c0 < n * n; c0++) {
       if (!soft[c0] || seenSoft[c0]) continue;
@@ -253,7 +253,7 @@ function gapsIn(parts, terrain, box, label) {
       }
       if (!nearWork || !tally.size) continue;
       const material = [...tally.entries()].sort((p, q) => q[1] - p[1])[0][0];
-      // How high it lies: over the highest bare ground it covers (a lawn's few centimetres), and a little.
+      // How high it lies: over the highest bare ground it covers (a lawn's few centimeters), and a little.
       let lift = 0.1;
       const step = Math.max(1, Math.floor(comp.length / 300));
       for (let q = 0; q < comp.length; q += step) {

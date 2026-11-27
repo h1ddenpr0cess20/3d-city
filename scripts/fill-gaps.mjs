@@ -15,7 +15,9 @@
  *   npm run fill-gaps -- --tiles    the tiles only (adds to what is in edits.json)
  *   npm run fill-gaps -- --width 1  the widest a gap may be, in meters (default 0.9: wider is a lawn, left alone)
  *
- * The patches are added to public/data/edits.json (those of an earlier run are replaced); `npm run bake` builds them into the code.
+ * The patches are added to public/data/edits.json; `npm run bake` builds them into the code. Those of an earlier run
+ * are left out of the city it looks at, and out of the file: if they were baked, `npm run bake -- --remove 'gap*'` takes
+ * them out of the code before the new ones are baked.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { buildCity } from '../src/city/world.js';
@@ -34,7 +36,10 @@ const baked = (await import('../src/city/edits.baked.js')).default;
 const filePath = new URL('public/data/edits.json', root);
 const file = existsSync(filePath) ? JSON.parse(readFileSync(filePath, 'utf8')) : [];
 const seen = new Set(), edits = [];
-for (const e of [...baked, ...file.filter((e) => !String(e.id).startsWith('gap'))]) { if (e.id && seen.has(e.id)) continue; if (e.id) seen.add(e.id); edits.push(e); }
+// (The city as it is without the patches of an earlier run, baked or not: they are worked out again, not laid over.)
+const isGap = (e) => String(e.id).startsWith('gap');
+for (const e of [...baked, ...file].filter((e) => !isGap(e))) { if (e.id && seen.has(e.id)) continue; if (e.id) seen.add(e.id); edits.push(e); }
+const bakedGaps = baked.filter(isGap).length;
 
 const GRASS = /^ground:(lawn|turf)$/, SOFT = /^(ground:(lawn|turf)|surface:dirt)$/, GROUND = /^(road|ground|surface):/, PAVING = /^(road:(sidewalk|concrete|lot|asphalt)|ground:(plaza|pavers|stone|path)|surface:concrete)$/;
 // The painted work: each patch's outline, for telling which gaps are near it.
@@ -325,3 +330,4 @@ console.log(byMat);
 if (dry) process.exit(0);
 writeFileSync(filePath, JSON.stringify([...file.filter((e) => tilesOnly || !String(e.id).startsWith('gap')), ...made]));
 console.log(`added to public/data/edits.json (${made.length}); \`npm run bake\` builds them into the code`);
+if (bakedGaps) console.log(`(${bakedGaps} patches of an earlier run are baked: \`npm run bake -- --remove 'gap*'\` first, to take them out)`);

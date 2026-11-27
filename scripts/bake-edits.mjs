@@ -6,7 +6,7 @@
  *   npm run bake                          bake public/data/edits.json (what `npm run dev` saves), then ask whether to empty it
  *   npm run bake -- ~/Downloads/edits.json   bake a file downloaded from dev mode (it is left as it is)
  *   npm run bake -- --list                what is baked now
- *   npm run bake -- --remove ID[,ID…]     take baked edits out again, by id (--list shows them)
+ *   npm run bake -- --remove ID[,ID…]     take baked edits out again, by id (--list shows them; 'gap*': all whose id starts so)
  *   npm run bake -- --dry                 say what would change, and change nothing
  *   npm run bake -- --keep                do not empty public/data/edits.json afterwards (and do not ask)
  *   npm run bake -- --yes                 empty public/data/edits.json afterwards without asking (the only way when not at a terminal)
@@ -61,8 +61,10 @@ if (flag('--list')) {
 if (flag('--remove')) {
   const ids = new Set((value('--remove') ?? '').split(',').map((s) => s.trim()).filter(Boolean));
   if (!ids.size) fail('--remove needs the ids to take out (npm run bake -- --list shows them)');
-  const left = current.filter((e) => !ids.has(e.id)), gone = current.length - left.length;
-  const unknown = [...ids].filter((id) => !current.some((e) => e.id === id));
+  // (An id ending in * takes out every edit whose id starts so: 'gap*', the gap filler's patches.)
+  const takes = (id, e) => (id.endsWith('*') ? String(e.id).startsWith(id.slice(0, -1)) : e.id === id);
+  const left = current.filter((e) => ![...ids].some((id) => takes(id, e))), gone = current.length - left.length;
+  const unknown = [...ids].filter((id) => !current.some((e) => takes(id, e)));
   if (unknown.length) console.warn(`not baked: ${unknown.join(', ')}`);
   write(left);
   console.log(`${dry ? 'would take' : 'took'} ${gone} edit${gone === 1 ? '' : 's'} out; ${left.length} baked now`);

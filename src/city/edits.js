@@ -38,7 +38,7 @@
  * Each also has an `id` of its own (the edit's, for undoing it). What is put somewhere (a road, a building, a pond, a
  * tree) is built by the piece of the city its middle is in, so it is built once.
  */
-import { drape, ribbon, roadKey, widthOf } from './ground.js';
+import { alongGround, coverOf, drape, ribbon, roadKey, widthOf } from './ground.js';
 import { edgeDistance, inside } from './geometry.js';
 import { SURFACES } from './surfaces.js';
 import { recipe } from './rt/look.js';
@@ -475,11 +475,12 @@ export function drawPonds(builder, ponds = []) {
 }
 
 /** One painted patch, into `builder`; `order`: its place among the patches (a later one lies over an earlier). */
-export function paintPatch(builder, terrain, e, order = 0) {
+export function paintPatch(builder, terrain, e, order = 0, flats = null) {
   const p = paintOf(e.material);
-  // (`parts`: several pieces, each its outline and holes, from one fill of strips that are not joined.)
+  // (`parts`: several pieces, each its outline and holes, from one fill of strips that are not joined. `flats`: each
+  // piece's triangles cut along the ground already, as paintCover gives them.)
   const sets = e.parts ?? [e.rings ?? (e.ring ? [e.ring] : null)];
-  for (const rings of sets) paintPiece(builder, terrain, e, p, rings, order);
+  sets.forEach((rings, k) => paintPiece(builder, terrain, e, p, rings, order, flats?.[k]));
 }
 /**
  * A fill's outline as the paint can first poured it is stepped (a cell, a quarter meter, at a time), so along a street
@@ -547,10 +548,25 @@ export function mendRings(rings) {
     let after = 0;
     for (let i = 0; i < moved.length; i++) { const p = moved[i], q = moved[(i + 1) % moved.length]; after += p[0] * q[1] - q[0] * p[1]; }
     if (after * area <= 0 || Math.abs(after) < 0.25 * Math.abs(area)) return k ? null : ring;
-    return moved;
+    // (Nor one moved out across itself, a corner's move past a side near it: as it was, it is whole.)
+    return crosses(moved) ? ring : moved;
   }).filter(Boolean);
 }
-function paintPiece(builder, terrain, e, p, rings, order) {
+/** Whether a ring's sides cross each other anywhere (not where they meet, one after another). */
+function crosses(r) {
+  const n = r.length, side = (p, q, s) => Math.sign((q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0]));
+  for (let i = 0; i < n; i++) {
+    const a = r[i], b = r[(i + 1) % n], x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), z0 = Math.min(a[1], b[1]), z1 = Math.max(a[1], b[1]);
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const c = r[j], d = r[(j + 1) % n];
+      if (Math.max(c[0], d[0]) < x0 || Math.min(c[0], d[0]) > x1 || Math.max(c[1], d[1]) < z0 || Math.min(c[1], d[1]) > z1) continue;
+      if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true;
+    }
+  }
+  return false;
+}
+function paintPiece(builder, terrain, e, p, rings, order, flat = null) {
   if (!p || !rings?.[0] || rings[0].length < 3) return;
   if (!e.plane) rings = mendRings(rings);
   // Painted on something over the ground (a bridge's deck, a roof): on the plane through what it was drawn on.
@@ -559,8 +575,37 @@ function paintPiece(builder, terrain, e, p, rings, order) {
     drape(builder, { heightAt: (x, z) => a * x + b * z + c }, e.material, rings, { lift: 0.02 + STEP * (order % LAYERS), tile: p.tile, color: p.color, most: 3, collide: true });
     return;
   }
-  // (A patch filled with the paint can lies just over the surface it was poured on, under all that was over that: `lift`.)
-  drape(builder, terrain, e.material, rings, { lift: (e.lift ?? LIFT) + STEP * (order % LAYERS), tile: p.tile, color: p.color, most: 3, collide: true, clear: true });
+  // (A patch filled with the paint can lies just over the surface it was poured on, under all that was over that: `lift`.
+  // Cut along the ground's triangles, it is that far over it everywhere: laid flat between points that followed the
+  // ground, it passed under the ground wherever it bent between them, and the grass showed through.)
+  drape(builder, terrain, e.material, rings, { lift: liftOf(e, order), tile: p.tile, color: p.color, collide: true, conform: true, flat });
+}
+/** How far over the ground a patch on it lies, the `order`th painted: a later one a little over an earlier. */
+const liftOf = (e, order) => (e.lift ?? LIFT) + STEP * (order % LAYERS);
+
+/**
+ * The paint over the ground `terrain`: each patch's pieces cut along the ground's triangles
+ * (`flats`, by edit: one for each of its pieces, for paintGround to lay; `list`, the edits as paintGround lays them),
+ * and what of the ground and the layers laid on it they cover (`cover`, ground.js coverOf), for those to leave out.
+ * Only those this piece of the city lays (`box`, `hole`, as paintGround's): one whose middle is in another piece is
+ * laid there, and that one may not be built yet, so the ground here under it is drawn.
+ */
+export function paintCover(terrain, edits = [], box = null, hole = null) {
+  const flats = new Map(), patches = [], list = tidyDabs(edits);
+  let order = 0;
+  for (const e of list) {
+    if (e.kind !== 'paint') continue;
+    const o = order++;
+    if (e.plane || !paintOf(e.material) || !ownsRing(e.parts?.[0]?.[0] ?? e.rings?.[0] ?? e.ring, box, hole)) continue;
+    const sets = (e.parts ?? [e.rings ?? (e.ring ? [e.ring] : null)]).map((rings) => {
+      if (!rings?.[0] || rings[0].length < 3) return null;
+      const flat = alongGround(mendRings(rings), terrain);
+      patches.push({ lift: liftOf(e, o), flat });
+      return flat;
+    });
+    flats.set(e, sets);
+  }
+  return { list, flats, cover: coverOf(terrain, patches) };
 }
 
 /**
@@ -604,18 +649,20 @@ export function tidyDabs(edits) {
     if (hull.length < 3 || area > 1.5 * g.reduce((t, d) => t + d.area, 0)) continue;
     const first = g.reduce((m, d) => (d.i < m.i ? d : m));
     for (const d of g) drop.add(d.i);
-    put.set(first.i, { ...first.e, rings: [hull.map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)])], lift: Math.max(...g.map((d) => d.e.lift ?? 0)) });
+    put.set(first.i, { ...first.e, rings: [hull.map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)])], lift: Math.max(...g.map((d) => d.e.lift ?? LIFT)) });
   }
   if (!drop.size) return edits;
   return edits.flatMap((e, i) => (put.has(i) ? [put.get(i)] : drop.has(i) ? [] : [e]));
 }
 
 /** Every painted patch this build lays (those whose middle is in `box` and not in `hole`). */
-export function paintGround(builder, terrain, edits = [], box = null, hole = null) {
+export function paintGround(builder, terrain, edits = [], box = null, hole = null, painted = null) {
+  // (`painted`: paintCover's, for these edits on this ground: each patch's pieces cut along the ground already.)
   let order = 0;
-  for (const e of tidyDabs(edits)) {
+  const list = painted?.list ?? tidyDabs(edits);
+  for (const e of list) {
     if (e.kind !== 'paint') continue;
-    if (ownsRing(e.parts?.[0]?.[0] ?? e.rings?.[0] ?? e.ring, box, hole)) paintPatch(builder, terrain, e, order);
+    if (ownsRing(e.parts?.[0]?.[0] ?? e.rings?.[0] ?? e.ring, box, hole)) paintPatch(builder, terrain, e, order, painted?.flats.get(e));
     order++;
   }
 }

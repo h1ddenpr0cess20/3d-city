@@ -1,5 +1,5 @@
 import { BASE } from './config.js';
-import { edgeDistance, inside } from './geometry.js';
+import { edgeDistance, fanConvex, inside, uncovered } from './geometry.js';
 import { linear } from './builder.js';
 
 const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
@@ -241,8 +241,12 @@ export class Terrain {
     }
   }
 
-  /** The ground as triangles into `builder`: textured as `material`, drawn and rolled on. */
-  mesh(builder, { grass: grassMaterial = 'surface:grass', paved: pavedMaterial = 'road:concrete', built = null, skip = null } = {}, tile = 1.5) {
+  /**
+   * The ground as triangles into `builder`: textured as `material`, drawn and rolled on. `cover`: the paint laid over
+   * it (ground.js coverOf): what of it the paint covers is not drawn (it is never seen, and a few centimeters under the
+   * paint the two flickered through each other further off, the grass all over a fill), though it is rolled on still.
+   */
+  mesh(builder, { grass: grassMaterial = 'surface:grass', paved: pavedMaterial = 'road:concrete', built = null, skip = null, cover = null } = {}, tile = 1.5) {
     const { nx, nz, cell } = this;
     const green = [[1, 1, 1], [1.08, 1.06, 1], [0.92, 0.96, 0.92], [1.04, 1.1, 0.96]];
     const gray = [[1, 1, 1], [1.05, 1.04, 1.02], [0.94, 0.94, 0.94], [0.98, 0.97, 1.0]];
@@ -268,7 +272,26 @@ export class Terrain {
         // Under the river (all of it below the water): silt, dark as a riverbed is, not lawn seen through the shallows.
         const level = this.surface ? this.surface(a[0], a[2]) : this.waterLevel;
         const under = !urban && level !== null && level !== undefined && Math.max(a[1], b[1], c[1], d[1]) < level - 0.02;
-        builder.quad(urban ? pavedMaterial : under ? 'ground:riverbed' : grassMaterial, a, b, c, d, at(a), at(b), at(c), at(d), urban ? gray[k] : under ? [1, 1, 1] : green[k], ns);
+        const material = urban ? pavedMaterial : under ? 'ground:riverbed' : grassMaterial, color = urban ? gray[k] : under ? [1, 1, 1] : green[k];
+        // Each of the cell's two triangles, or what of it no paint covers.
+        for (const [s, A, B, C, nA, nB, nC] of [[0, a, b, c, ns[0], ns[1], ns[2]], [1, a, c, d, ns[0], ns[2], ns[3]]]) {
+          const over = cover?.at(i, j, s);
+          if (over === null) continue;
+          if (!over?.length) { builder.tri(material, A, B, C, at(A), at(B), at(C), color, [nA, nB, nC]); continue; }
+          // (A point of it: its height and its normal as the triangle's corners give them.)
+          const det = (B[2] - C[2]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[2] - C[2]);
+          const point = (x, z) => {
+            const u = ((B[2] - C[2]) * (x - C[0]) + (C[0] - B[0]) * (z - C[2])) / det, v = ((C[2] - A[2]) * (x - C[0]) + (A[0] - C[0]) * (z - C[2])) / det, w = 1 - u - v;
+            const n = [0, 1, 2].map((q) => nA[q] * u + nB[q] * v + nC[q] * w), l = Math.hypot(...n);
+            return [[x, A[1] * u + B[1] * v + C[1] * w, z], n.map((q) => q / l)];
+          };
+          const left = [];
+          for (const poly of uncovered([A[0], A[2], B[0], B[2], C[0], C[2]], over)) fanConvex(poly, left);
+          for (let q = 0; q < left.length; q += 6) {
+            const [pa, na] = point(left[q], left[q + 1]), [pb, nb] = point(left[q + 2], left[q + 3]), [pc, nc] = point(left[q + 4], left[q + 5]);
+            builder.tri(material, pa, pb, pc, at(pa), at(pb), at(pc), color, [na, nb, nc]);
+          }
+        }
         builder.collide(a, b, c);
         builder.collide(a, c, d);
       }

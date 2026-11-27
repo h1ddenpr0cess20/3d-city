@@ -30,7 +30,7 @@ Every edit shows at once, made to the city as it stands:
 - The ball rolls on the new ground.
 - Buildings, trees, roads and paint appear or go as you make them.
 
-**Rebuild** builds the whole city again with the edits, with your camera where it was, as it will be built from then on. Rebuild is only needed to tidy up: where a stroke has bent the ground under a street or a building, the street can show grass poking through it and the building can lean until then.
+**Rebuild** builds the whole city again with the edits, with your camera where it was, as it will be built from then on. Rebuild is only needed to tidy up: where a stroke has bent the ground under a street or a building, the street can show grass poking through it and the building can lean until then. And paint: in a city built with it, the ground under paint (and a lawn or lot under it) is not drawn, while paint laid since lies a couple of centimeters over the ground, which can show through it from far off.
 
 - **Land**: Raise, Lower / dig, Smooth, Flatten (to the height where the stroke starts) and Level (to a height set; Alt+click samples one). Drag them as a brush, with its size and strength set. The ground is a grid of points 8 m apart, so a brush narrower than that barely changes it.
 - **Ground**:
@@ -58,7 +58,9 @@ Every edit shows at once, made to the city as it stands:
 
 Undo is Ctrl+Z. The edits are saved as you make them to `public/data/edits.json` (`src/city/edits.js` says what each one is), so they can be committed. Without the dev server they are kept in the browser instead, with a button to download the file. `src/live.js` makes them to the city as it stands.
 
-To build your edits into the code, run `npm run bake` (it merges `public/data/edits.json` into `src/city/edits.baked.js`, then asks whether to empty the file; `--yes` empties it without asking, `--keep` leaves it, and away from a terminal it is left unless `--yes`), or `npm run bake -- path/to/edits.json` for a file downloaded from dev mode. Commit `src/city/edits.baked.js`: the city loads it ahead of the file and the browser's edits, an edit already baked (same id) is not added twice, and Undo leaves baked edits alone. `npm run bake -- --list` shows what is baked; `--remove ID` takes one out; `--dry` changes nothing.
+To build your edits into the code, run `npm run bake` (it merges `public/data/edits.json` into `src/city/edits.baked.js`, then asks whether to empty the file; `--yes` empties it without asking, `--keep` leaves it, and away from a terminal it is left unless `--yes`), or `npm run bake -- path/to/edits.json` for a file downloaded from dev mode. Commit `src/city/edits.baked.js`: the city loads it ahead of the file and the browser's edits, an edit already baked (same id) is not added twice, and Undo leaves baked edits alone. `npm run bake -- --list` shows what is baked; `--remove ID` takes one out (`--remove 'gap*'`: every one whose id starts so); `--dry` changes nothing.
+
+`npm run fill-gaps` builds the city as the game does and finds the strips of bare ground under 0.9 m wide, and the pockets of 30 m² or less shut in, left beside painted work, downtown and in every tile with paint in it, and adds a patch over each to `public/data/edits.json` to bake. It works them out from the city without the patches of an earlier run: if those are baked, `npm run bake -- --remove 'gap*'` first.
 
 ## Where it comes from
 

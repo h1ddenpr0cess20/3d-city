@@ -7,7 +7,7 @@ import { MARKET, downtownMarket } from './market.js';
 import { STATION, stationCanopy } from './transit.js';
 import { dress, drape, groundRoads, lay, roadOwner, skirt, widthOf } from './ground.js';
 import { Terrain } from './terrain.js';
-import { drawMedians, drawPonds, editData, editSigns, editTrees, paintGround, roadKey, shapeGround } from './edits.js';
+import { drawMedians, drawPonds, editData, editSigns, editTrees, paintCover, paintGround, roadKey, shapeGround } from './edits.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
 import { rangesOf, skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
@@ -336,8 +336,11 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
       return bare(ci - 1, cj) + bare(ci + 1, cj) + bare(ci, cj - 1) + bare(ci, cj + 1) >= 2;
     };
   }
+  // The ground painted by hand in dev mode (edits.js), cut along the ground's triangles: what it covers of the ground,
+  // and of the layers laid on it under it, is not drawn.
+  const painted = paintCover(terrain, data.edits, own, hole), cover = painted.cover;
   terrain.mesh(builder, {
-    grass: 'ground:turf', paved: 'road:concrete', built: paved,
+    grass: 'ground:turf', paved: 'road:concrete', built: paved, cover,
     skip: tile || reach ? (x, z) => x < own[0] || x > own[2] || z < own[1] || z > own[3] || (hole && x > hole[0] && x < hole[2] && z > hole[1] && z < hole[3]) : null,
   });
   if (alone && !tile) terrain.skirt(builder, 'ground:turf');
@@ -345,23 +348,26 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // Land use: parks and lawns, plazas, each kind a layer of its own (all at one height, a park in an industrial
   // estate or a plaza in a park flickered through the other): the yards' concrete lowest, then a building site's
   // dirt, the lawns, and the paths and plazas over them, each 2 cm over the last, under the car parks (0.12) and
-  // well under the pavements (0.16), whose strips sag a little between their points; cut fine (6 m), to follow the
-  // ground's 8 m cells closely: cut coarser, they sagged into what lay under them between their corners.
+  // well under the pavements (0.16), whose strips sag a little between their points. Each is cut along the ground's
+  // own triangles (`conform`), so it lies its lift over the ground everywhere and over the layer under it by the
+  // difference: cut in flat triangles of a few meters, a layer floated over the ground where it dipped between their
+  // corners and sank under it where it rose, a lawn standing up through the paint laid over it, the grass through a
+  // pavement laid a few centimeters over it.
   const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
   for (const l of layers) {
     const [material, color] = LAND[l.subtype] ?? LAND[l.class] ?? [];
-    if (material) drape(builder, terrain, material, l.rings, { lift: LAND_LIFT[material] ?? 0.08, tile: material === 'ground:lawn' ? 1.5 : material === 'ground:pavers' ? 1.6 : material === 'ground:plaza' ? 3 : 2, color, most: 6 });
+    if (material) drape(builder, terrain, material, l.rings, { lift: LAND_LIFT[material] ?? 0.08, tile: material === 'ground:lawn' ? 1.5 : material === 'ground:pavers' ? 1.6 : material === 'ground:plaza' ? 3 : 2, color, conform: true, cover });
   }
   // The riverfront round the amphitheater, where the city's yard was: lawn (the Green Ribbon along the river).
-  if (!tile) drape(builder, terrain, 'ground:turf', [SITES[1]], { lift: 0.1, tile: 1.5, color: [0.92, 1.02, 0.86], most: 12 });
+  if (!tile) drape(builder, terrain, 'ground:turf', [SITES[1]], { lift: 0.1, tile: 1.5, color: [0.92, 1.02, 0.86], conform: true, cover });
   for (const p of data.infrastructure) {
     if (!p.rings || p.subtype !== 'transit' || p.class !== 'parking') continue;
     // Calder Plaza is a garage's roof, and the map calls it parking; on top it is a plaza of pale concrete.
-    if (inside(p.rings, VITESSE[0], VITESSE[1])) drape(builder, terrain, 'road:sidewalk', p.rings, { lift: 0.14, tile: 3, color: [1.04, 1.02, 0.98], most: 12 });
-    else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.12, tile: 2, color: [1, 1, 1], most: 6 });
+    if (inside(p.rings, VITESSE[0], VITESSE[1])) drape(builder, terrain, 'road:sidewalk', p.rings, { lift: 0.14, tile: 3, color: [1.04, 1.02, 0.98], conform: true, cover });
+    else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.12, tile: 2, color: [1, 1, 1], conform: true, cover });
   }
-  // The ground painted by hand in dev mode (edits.js): over the lawns, lots and pavements, under the streets.
-  paintGround(builder, terrain, data.edits, own, hole);
+  // The ground painted by hand in dev mode: over the lawns, lots and pavements, under the streets.
+  paintGround(builder, terrain, data.edits, own, hole, painted);
   drawPonds(builder, data.ponds);
   // Walls that hold the ground up.
   for (const w of data.infrastructure) {

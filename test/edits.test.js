@@ -187,12 +187,65 @@ test('a patch laid a couple of centimeters over lumpy ground stays over it betwe
   const tris = probes.drapes;
   probes.drapes = null;
   assert.ok(tris.length > 20);
-  let worst = Infinity;
+  // Cut along the ground's own triangles, it is its lift over the ground everywhere, not only at its corners.
+  let low = Infinity, high = -Infinity, area = 0;
   for (const { a, b, c } of tris) {
-    for (const [u, v, w] of [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]]) {
+    area += Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])) / 2;
+    for (let s = 0; s <= 6; s++) for (let r = 0; r + s <= 6; r++) {
+      const v = s / 6, w = r / 6, u = 1 - v - w;
       const x = a[0] * u + b[0] * v + c[0] * w, z = a[2] * u + b[2] * v + c[2] * w, y = a[1] * u + b[1] * v + c[1] * w;
-      worst = Math.min(worst, y - t.heightAt(x, z));
+      low = Math.min(low, y - t.heightAt(x, z)); high = Math.max(high, y - t.heightAt(x, z));
     }
   }
-  assert.ok(worst > 0.005, `lowest clearance ${worst}`);
+  assert.ok(Math.abs(low - 0.02) < 1e-6 && Math.abs(high - 0.02) < 1e-6, `${low} to ${high} over the ground`);
+  assert.ok(Math.abs(area - 80 * 80) < 1e-6, `${area} m² laid`);
+});
+
+test('the ground under a fill is not drawn (it would flicker through it), but is still rolled on', async () => {
+  const { Builder } = await import('../src/city/builder.js');
+  const heights = Array.from({ length: 12 }, () => Array(12).fill(100));
+  const t = new Terrain({ x0: 0, z0: 0, step: 10, cols: 12, rows: 12, heights }, [], { cell: 4 });
+  for (let k = 0; k < 30; k++) t.brush('raise', 20 + (k * 37) % 60, 20 + (k * 53) % 60, 3, 0.3);
+  t.drawn = [0, 0, 110, 110];
+  // A jagged fill, with a hole in it.
+  const outer = Array.from({ length: 90 }, (_, i) => { const q = (i / 90) * Math.PI * 2, r = 30 + 6 * Math.sin(i * 1.3); return [55 + Math.cos(q) * r, 55 + Math.sin(q) * r]; });
+  const hole = Array.from({ length: 20 }, (_, i) => { const q = (-i / 20) * Math.PI * 2; return [50 + Math.cos(q) * 5, 52 + Math.sin(q) * 5]; });
+  const edits = [{ kind: 'paint', material: 'road:lot', rings: [outer, hole], lift: 0.02, id: 'f' }];
+  const { paintCover } = await import('../src/city/edits.js');
+  const { inside } = await import('../src/city/geometry.js');
+  const painted = paintCover(t, edits, t.drawn);
+  const b = new Builder();
+  t.mesh(b, { grass: 'ground:turf', cover: painted.cover });
+  const tris = [];
+  for (const p of b.finish()) for (let k = 0; k < p.pos.length; k += 9) tris.push(p.pos.slice(k, k + 9));
+  const ring = (r) => Math.abs(r.reduce((s, p, i) => s + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0) / 2);
+  const cells = (t.nx - 1) * (t.nz - 1), side = (t.nx - 1) * t.cell;
+  const drawn = tris.reduce((s, q) => s + Math.abs((q[3] - q[0]) * (q[8] - q[2]) - (q[5] - q[2]) * (q[6] - q[0])) / 2, 0);
+  assert.ok(Math.abs(drawn - (side * side - ring(outer) + ring(hole))) < 0.01, `${drawn} m² of ground drawn`);
+  for (const q of tris) {
+    const x = (q[0] + q[3] + q[6]) / 3, z = (q[2] + q[5] + q[8]) / 3;
+    assert.ok(!inside([outer, hole], x, z), `ground drawn under the fill at ${x}, ${z}`);
+    for (let k = 0; k < 9; k += 3) assert.ok(Math.abs(q[k + 1] - t.heightAt(q[k], q[k + 2])) < 1e-4);
+  }
+  assert.equal(b.solid.length / 9, 2 * cells);
+});
+
+test('a lawn is left out where paint lies over it, and kept where a fill is tucked under it', async () => {
+  const { Builder } = await import('../src/city/builder.js');
+  const { drape } = await import('../src/city/ground.js');
+  const { paintCover } = await import('../src/city/edits.js');
+  const heights = Array.from({ length: 8 }, () => Array(8).fill(100));
+  const t = new Terrain({ x0: 0, z0: 0, step: 10, cols: 8, rows: 8, heights }, [], { cell: 4 });
+  t.drawn = [0, 0, 70, 70];
+  const lawn = [[[10, 10], [60, 10], [60, 60], [10, 60]]], fill = [[22, 22], [41, 23], [40, 41], [21, 40]];
+  const areaOf = (lift) => {
+    const painted = paintCover(t, [{ kind: 'paint', material: 'road:sidewalk', rings: [fill], lift, id: 'p' }], t.drawn), b = new Builder();
+    drape(b, t, 'ground:lawn', lawn, { lift: 0.08, conform: true, cover: painted.cover });
+    let a = 0;
+    for (const p of b.finish()) for (let k = 0; k < p.pos.length; k += 9) a += Math.abs((p.pos[k + 3] - p.pos[k]) * (p.pos[k + 8] - p.pos[k + 2]) - (p.pos[k + 5] - p.pos[k + 2]) * (p.pos[k + 6] - p.pos[k])) / 2;
+    return a;
+  };
+  const fillArea = Math.abs(fill.reduce((s, p, i) => s + p[0] * fill[(i + 1) % 4][1] - fill[(i + 1) % 4][0] * p[1], 0) / 2);
+  assert.ok(Math.abs(areaOf(0.1) - (2500 - fillArea)) < 0.01);
+  assert.ok(Math.abs(areaOf(0.02) - 2500) < 0.01);
 });

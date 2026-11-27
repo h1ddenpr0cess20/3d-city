@@ -137,6 +137,7 @@ const R = Math.max(1, Math.round(WIDTH / 2 / CELL)), BAND = R + 3, TK = Math.rou
  * is responsible for: [x0, z0, x1, z1]).
  */
 function gapsIn(parts, terrain, box, label) {
+  const skipped = { small: 0, far: 0, unpaved: 0, taken: 0 };
   // Every up-facing triangle of a ground surface, on the ground (not a deck or a roof over it), by 32 m block.
   const names = [], ids = new Map(), byBlock = new Map(), tris = [];
   for (const part of parts) {
@@ -244,14 +245,15 @@ function gapsIn(parts, terrain, box, label) {
           if (gap[q] && !seenGap[q]) { seenGap[q] = 1; comp.push(q); stack.push(q); }
         }
       }
-      if (comp.length < SPECK) continue;
+      if (comp.length < SPECK) { skipped.small++; continue; }
       // Near painted work, and touching a surface laid down (not the edge of the map's ground).
       let nearWork = false;
       const tally = new Map();
       for (const c of comp) {
         const i = c % n, j = (c - i) / n;
         if (near[Math.floor(j * CELL / 0.5) * m + Math.floor(i * CELL / 0.5)]) nearWork = true;
-        if (c % 5) continue;
+        // (What lies beside it, from every fifth of its cells: every one of a small gap's, or none of them might be.)
+        if (comp.length > 100 && c % 5) continue;
         for (let dj = -NB; dj <= NB; dj += 2) for (let di = -NB; di <= NB; di += 2) {
           const a = i + di, b = j + dj;
           if (a < 0 || b < 0 || a >= n || b >= n) continue;
@@ -259,7 +261,8 @@ function gapsIn(parts, terrain, box, label) {
           if (hard[q] && PAVING.test(names[what[q]])) tally.set(names[what[q]], (tally.get(names[what[q]]) ?? 0) + 1);
         }
       }
-      if (!nearWork || !tally.size) continue;
+      if (!nearWork) { skipped.far++; continue; }
+      if (!tally.size) { skipped.unpaved++; continue; }
       const material = [...tally.entries()].sort((p, q) => q[1] - p[1])[0][0];
       // How high it lies: over the highest bare ground it covers (a lawn's few centimeters), and a little.
       let lift = 0.1;
@@ -287,7 +290,7 @@ function gapsIn(parts, terrain, box, label) {
         if (i < BAND || j < BAND || i >= n - BAND || j >= n - BAND || claimed.has(key)) { set[c] = 0; continue; }
         claimed.add(key); kept++;
       }
-      if (kept < SPECK) continue;
+      if (kept < SPECK) { skipped.taken++; continue; }
       for (const part of trace(set, n, x0, z0)) {
         const rings = part.map((r) => r.map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)]));
         const a = Math.abs(rings[0].reduce((t, p, i) => t + p[0] * rings[0][(i + 1) % rings[0].length][1] - rings[0][(i + 1) % rings[0].length][0] * p[1], 0) / 2);
@@ -298,6 +301,7 @@ function gapsIn(parts, terrain, box, label) {
     }
   }
   console.error(`${label}: ${blocks.size} blocks, ${found} gaps`);
+  console.error(`  (left: ${skipped.small} too small, ${skipped.far} not near painted work, ${skipped.unpaved} with no pavement beside them, ${skipped.taken} already covered)`);
 }
 
 // Downtown, as the game builds it.

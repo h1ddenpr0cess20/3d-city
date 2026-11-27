@@ -29,6 +29,9 @@ const dry = args.includes('--dry'), coreOnly = args.includes('--core'), tilesOnl
 const wi = args.indexOf('--width');
 const WIDTH = wi >= 0 ? +args[wi + 1] : 0.9;
 const CELL = 0.05, BLOCK = 32, MARGIN = 4, TUCK = 0.3, POCKET = 30, NEARWORK = 2.5;
+// (The least a gap may be, in cells: 10 cm square. A speck of grass where two pavements' edges do not quite meet shows
+// as a green dot among the paint as plainly as a strip does.)
+const SPECK = 4;
 const root = new URL('../', import.meta.url);
 const read = (p) => JSON.parse(readFileSync(new URL(p, root), 'utf8'));
 
@@ -224,7 +227,7 @@ function gapsIn(parts, terrain, box, label) {
           if (soft[q] && !seenSoft[q]) { seenSoft[q] = 1; cells.push(q); stack.push(q); }
         }
       }
-      if (!open && cells.length * CELL * CELL >= 0.2) { for (const c of cells) { gap[c] = 1; pocketCell[c] = 1; } any = true; }
+      if (!open && cells.length >= SPECK) { for (const c of cells) { gap[c] = 1; pocketCell[c] = 1; } any = true; }
     }
     if (!any) continue;
     const seenGap = new Uint8Array(n * n);
@@ -241,7 +244,7 @@ function gapsIn(parts, terrain, box, label) {
           if (gap[q] && !seenGap[q]) { seenGap[q] = 1; comp.push(q); stack.push(q); }
         }
       }
-      if (comp.length < 40) continue;
+      if (comp.length < SPECK) continue;
       // Near painted work, and touching a surface laid down (not the edge of the map's ground).
       let nearWork = false;
       const tally = new Map();
@@ -284,11 +287,11 @@ function gapsIn(parts, terrain, box, label) {
         if (i < BAND || j < BAND || i >= n - BAND || j >= n - BAND || claimed.has(key)) { set[c] = 0; continue; }
         claimed.add(key); kept++;
       }
-      if (kept < 40) continue;
+      if (kept < SPECK) continue;
       for (const part of trace(set, n, x0, z0)) {
         const rings = part.map((r) => r.map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)]));
         const a = Math.abs(rings[0].reduce((t, p, i) => t + p[0] * rings[0][(i + 1) % rings[0].length][1] - rings[0][(i + 1) % rings[0].length][0] * p[1], 0) / 2);
-        if (a < 0.05) continue;
+        if (a < SPECK * CELL * CELL) continue;
         area += a; found++;
         made.push({ kind: 'paint', material, rings, lift: +lift.toFixed(3), id: `gap${(tilesOnly ? 'T' : '')}${made.length.toString(36)}${Math.abs(Math.round(rings[0][0][0] * 7 + rings[0][0][1] * 13)).toString(36)}` });
       }

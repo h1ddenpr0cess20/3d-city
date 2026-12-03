@@ -278,3 +278,42 @@ test('the station canopy shows its white top from above and its underside from b
     assert.ok(parts > 50, `${parts} triangles of ${mat}`);
   }
 });
+
+test('nothing of the ground is left open under paint: grass painted over a pavement is drawn, not dropped as floating', async () => {
+  const edits = (await import('../src/city/edits.baked.js')).default;
+  // Grass painted by hand over a street's pavements and a lot, as well as the patches baked.
+  const extra = [{ kind: 'paint', material: 'ground:lawn', ring: [[-310, -275], [-290, -275], [-290, -255], [-310, -255]], id: 'lawn-over-pavement' }];
+  const { builder, terrain } = buildCity({ ...load(), edits: [...edits, ...extra] });
+  const B = 8, grid = new Map();
+  for (const p of builder.finish()) {
+    const a = p.pos;
+    for (let k = 0; k < a.length; k += 9) {
+      const d = (a[k + 3] - a[k]) * (a[k + 8] - a[k + 2]) - (a[k + 5] - a[k + 2]) * (a[k + 6] - a[k]);
+      if (d >= -1e-9) continue;
+      const mx = (a[k] + a[k + 3] + a[k + 6]) / 3, mz = (a[k + 2] + a[k + 5] + a[k + 8]) / 3, my = (a[k + 1] + a[k + 4] + a[k + 7]) / 3;
+      if (Math.abs(my - terrain.heightAt(mx, mz)) > 1.5) continue;
+      const t = [a[k], a[k + 2], a[k + 3], a[k + 5], a[k + 6], a[k + 8], d];
+      for (let gz = Math.floor(Math.min(a[k + 2], a[k + 5], a[k + 8]) / B); gz <= Math.floor(Math.max(a[k + 2], a[k + 5], a[k + 8]) / B); gz++)
+        for (let gx = Math.floor(Math.min(a[k], a[k + 3], a[k + 6]) / B); gx <= Math.floor(Math.max(a[k], a[k + 3], a[k + 6]) / B); gx++) {
+          const key = gx * 100000 + gz;
+          (grid.get(key) ?? grid.set(key, []).get(key)).push(t);
+        }
+    }
+  }
+  const covered = (x, z) => (grid.get(Math.floor(x / B) * 100000 + Math.floor(z / B)) ?? []).some(([ax, az, bx, bz, cx, cz, d]) => {
+    const u = ((bx - x) * (cz - z) - (bz - z) * (cx - x)) / d, v = ((cx - x) * (az - z) - (cz - z) * (ax - x)) / d;
+    return u >= -1e-7 && v >= -1e-7 && 1 - u - v >= -1e-7;
+  });
+  let open = 0, seen = 0;
+  for (const e of [...edits, ...extra]) {
+    if (e.kind !== 'paint' || e.plane) continue;
+    const r = e.parts?.[0]?.[0] ?? e.rings?.[0] ?? e.ring, xs = r.map((p) => p[0]), zs = r.map((p) => p[1]);
+    if (Math.abs(xs[0]) > 1400 || Math.abs(zs[0]) > 1050) continue;
+    for (let z = Math.min(...zs); z <= Math.max(...zs); z += 0.5) for (let x = Math.min(...xs); x <= Math.max(...xs); x += 0.5) {
+      seen++;
+      if (!covered(x + 0.013, z + 0.017)) open++;
+    }
+  }
+  assert.ok(seen > 10000, `${seen} points looked at`);
+  assert.equal(open, 0, `${open} points under paint with nothing drawn (the water under the city shows there)`);
+});

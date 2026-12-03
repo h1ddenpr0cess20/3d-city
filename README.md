@@ -60,7 +60,7 @@ Undo is Ctrl+Z. The edits are saved as you make them to `public/data/edits.json`
 
 To build your edits into the code, run `npm run bake` (it merges `public/data/edits.json` into `src/city/edits.baked.js`, then asks whether to empty the file; `--yes` empties it without asking, `--keep` leaves it, and away from a terminal it is left unless `--yes`), or `npm run bake -- path/to/edits.json` for a file downloaded from dev mode. Commit `src/city/edits.baked.js`: the city loads it ahead of the file and the browser's edits, an edit already baked (same id) is not added twice, and Undo leaves baked edits alone. `npm run bake -- --list` shows what is baked; `--remove ID` takes one out (`--remove 'gap*'`: every one whose id starts so); `--dry` changes nothing.
 
-`npm run fill-gaps` builds the city as the game does and finds the strips of bare ground under 0.9 m wide, and the pockets of 30 m² or less shut in, left beside painted work, downtown and in every tile with paint in it, and adds a patch over each to `public/data/edits.json` to bake. It works them out from the city without the patches of an earlier run: if those are baked, `npm run bake -- --remove 'gap*'` first.
+(The city now lays its sidewalks, downtown's paving and the parking lots itself, so these are not painted by hand; the hand-painted sidewalk and lot fills and their gap patches were taken out of the baked edits.) `npm run fill-gaps` builds the city as the game does and finds the strips of bare ground under 0.9 m wide, and the pockets of 30 m² or less shut in, left beside painted work, downtown and in every tile with paint in it, and adds a patch over each to `public/data/edits.json` to bake. It works them out from the city without the patches of an earlier run: if those are baked, `npm run bake -- --remove 'gap*'` first.
 
 ## Where it comes from
 
@@ -96,7 +96,9 @@ Other tall buildings are given a mix of the same.
 
 - The lamps are black cast-iron ornamental posts (as the Rosa Parks photographs show) along the streets (every 64–80 m on the main ones, and on side streets only in the heart of downtown), off the roadway and out of the buildings; there is one Blue Bridge, the footbridge over the river between the Pearl and Fulton Street bridges, a blue steel through truss with stone piers.
 - Bridges are worked out from the map's `is_bridge` stretches and levels (`src/city/bridges.js`): each deck rides between its banks and, wherever it passes over another street, rail or path, is raised to clear it and comes down again at road grade, so the street underneath stays open for the ball. Walls go down to the ground only where the deck carries on over land with nothing under it. The skywalks (walkways between buildings, such as the Van Andel Arena–DeVos Place Skywalk) are enclosed tubes seven meters up that the ball cannot touch.
-- Whether the ground between buildings is lawn or pavement is read from the aerial photo's green (`public/data/green.json`, 8 m cells), not guessed.
+- Whether the ground between buildings is lawn or pavement is read from the aerial photo's green (`public/data/green.json`, 8 m cells), not guessed. Downtown proper (where buildings that stand on their sidewalks, not houses in yards, cover over 15% of the ground round about) is paved curb to wall in the sidewalks' stone, the parks' lawns over it.
+- Every street has its sidewalks as dev mode's Road tool lays them (`src/city/streets.js`): 2.2 m wide, tight against each curb, on both sides downtown and on the sides the map has one in the greater city, in place of the map's own, which OpenStreetMap draws meters off the curb with grass between. Not on a highway or a ramp, nor inside a divided road's median; on a bridge they ride its deck. Downtown, the ground from each sidewalk to the building, lot or park it fronts is paved too.
+- Parking lots the map does not draw are worked out from what it does: round its parking aisles, round each store, restaurant, workshop, warehouse or office and between it and the street it faces, and along the service drives by it; never over a house.
 
 ## Downtown as it is, and the rest as a city like it
 
@@ -116,6 +118,7 @@ The core of downtown (some 700 m round Rosa Parks Circle, `CORE` in `src/city/lo
 Everything is built in the page from those JSON files (`src/city/`), in about a second:
 
 - `terrain.js`: the SRTM grid resampled to 8 m cells, with the Grand River's bed cut into it.
+- `streets.js`: each street's sidewalks (as the Road tool lays them), downtown's frontage paving, and the parking lots the map has no shape for.
 - `ground.js`: streets, pavements, crossings, rails and bridges laid over the ground as draped ribbons; parks and car parks as draped polygons.
 - `buildings.js`: every footprint extruded into walls in whole stories of the engine's facades (office glass, brick, shopfront, clapboard house, parking deck), with hip roofs on houses and flat roofs on the rest.
 - `surfaces.js`: the asphalt, concrete and turf, painted in workers by the engine's `textures/road` and `textures/ground`, which model what they are made of (stones in binder, cement paste with sand and bugholes, individual blades of grass).

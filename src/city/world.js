@@ -9,6 +9,7 @@ import { dress, drape, groundRoads, lay, roadOwner, skirt, widthOf } from './gro
 import { Terrain } from './terrain.js';
 import { drawMedians, drawPonds, editData, editSigns, editTrees, paintCover, paintGround, roadKey, shapeGround } from './edits.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
+import { frontage, siteLots, walkStreets, yarded } from './streets.js';
 import { rangesOf, skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
@@ -170,16 +171,32 @@ function surfaceOf(builder, materials) {
 }
 
 /**
- * A park's or a lawn's grass is draped over the ground with few points: between them it can rise over a road, a
- * car park or a pavement beside it, or float where the ground falls away. Where it does it is left out (what lies
- * there shows: the road, or the ground's own grass).
+ * The `ground:lawn` triangles laid into `builder` from now until `end()` is called: `ranges`, part -> [from, to) (in
+ * floats of its `pos`). Nothing is taken out of a part before dropFloating reads them, so they stay where they were.
  */
-function dropFloating(builder, terrain) {
+function lawnsFrom(builder) {
+  const before = new Map(), ranges = new Map();
+  for (const p of builder.parts.values()) if (p.material === 'ground:lawn') before.set(p, p.pos.length);
+  return {
+    ranges,
+    end() { for (const p of builder.parts.values()) if (p.material === 'ground:lawn') ranges.set(p, [before.get(p) ?? 0, p.pos.length]); },
+  };
+}
+
+/**
+ * A park's or a lawn's grass of the map is draped over the ground with few points: between them it can rise over a
+ * road, a car park or a pavement beside it, or float where the ground falls away. Where it does it is left out (what
+ * lies there shows: the road, or the ground's own grass). Only the map's (`ranges`, lawnsFrom's): grass painted by hand
+ * is drawn where the ground under it is not, and a median's grass over a street, so neither is ever taken out (where
+ * it was, the water under the city showed through the hole).
+ */
+function dropFloating(builder, terrain, ranges) {
   const paved = surfaceOf(builder, ['road:asphalt', 'road:lot', 'ground:pavers', 'road:sidewalk', 'road:concrete']);
   for (const p of builder.parts.values()) {
-    if (p.material !== 'ground:lawn') continue;
-    const pos = p.pos.data, n = p.pos.length, keep = [];
+    if (p.material !== 'ground:lawn' || !ranges.has(p)) continue;
+    const pos = p.pos.data, n = p.pos.length, keep = [], [from, to] = ranges.get(p);
     for (let k = 0; k < n; k += 9) {
+      if (k < from || k >= to) { keep.push(k); continue; }
       const v = [0, 3, 6].map((o) => [pos[k + o], pos[k + o + 1], pos[k + o + 2]]);
       const probes = [...v, v.reduce((s, q) => [s[0] + q[0] / 3, s[1] + q[1] / 3, s[2] + q[2] / 3], [0, 0, 0]),
         ...[0, 1, 2].map((i) => v[i].map((c, j) => (c + v[(i + 1) % 3][j]) / 2))];
@@ -259,6 +276,10 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // Downtown's does too, where the greater area's heights (`outer`) are given for past its edge.
   const e = data.elevation;
   const own = tile ? tile.box : [e.x0, e.z0, e.x0 + Math.floor((e.cols - 1) * e.step / 8) * 8, e.z0 + Math.floor((e.rows - 1) * e.step / 8) * 8];
+  // Every street with its sidewalks as dev mode's Road tool lays them, tight against its curbs (streets.js), in place
+  // of the map's, which run meters off the curb with grass between: downtown on both sides of every street, and in the
+  // greater city on the sides the map has one. Before the edits, so a sidewalk laid so can be taken away by hand.
+  data = { ...data, roads: walkStreets(data.roads, { both: () => !tile }) };
   // What was changed by hand in dev mode (edits.js): buildings, roads and ponds, before anything is built of them.
   data = editData(data, data.edits, { own, hole: tile?.hole ?? null, key: tile?.key ?? 'core' });
   const reach = tile || outer ? padOf(data, own) : 0;
@@ -339,8 +360,13 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // The ground painted by hand in dev mode (edits.js), cut along the ground's triangles: what it covers of the ground,
   // and of the layers laid on it under it, is not drawn.
   const painted = paintCover(terrain, data.edits, own, hole), cover = painted.cover;
+  // Downtown proper (where the buildings that stand on their sidewalks, not houses in their yards, cover more than
+  // 15% of the ground round about): the open ground is paved in the sidewalks' stone, curb to wall, as it is there;
+  // the parks' and the lawns' grass the map draws lies over it.
+  const center = tile ? null : density(data.buildings.filter((b) => !yarded(b)), terrain);
   terrain.mesh(builder, {
     grass: 'ground:turf', paved: 'road:concrete', built: paved, cover,
+    stone: center ? (x, z) => center(x, z) > 0.15 : null,
     skip: tile || reach ? (x, z) => x < own[0] || x > own[2] || z < own[1] || z > own[3] || (hole && x > hole[0] && x < hole[2] && z > hole[1] && z < hole[3]) : null,
   });
   if (alone && !tile) terrain.skirt(builder, 'ground:turf');
@@ -354,10 +380,14 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // corners and sank under it where it rose, a lawn standing up through the paint laid over it, the grass through a
   // pavement laid a few centimeters over it.
   const layers = [...data.landuse, ...data.land].filter((l) => l.rings).sort((a, b) => areaOf(b.rings[0]) - areaOf(a.rings[0]));
+  // (Which of the lawns' triangles are the map's, for dropFloating to check: those laid here, not a lawn painted by hand
+  // or a boulevard's grass median, whose ground under it is not drawn or is a street, so taking it out leaves a hole.)
+  const mapLawns = lawnsFrom(builder);
   for (const l of layers) {
     const [material, color] = LAND[l.subtype] ?? LAND[l.class] ?? [];
     if (material) drape(builder, terrain, material, l.rings, { lift: LAND_LIFT[material] ?? 0.08, tile: material === 'ground:lawn' ? 1.5 : material === 'ground:pavers' ? 1.6 : material === 'ground:plaza' ? 3 : 2, color, conform: true, cover });
   }
+  mapLawns.end();
   // The riverfront round the amphitheater, where the city's yard was: lawn (the Green Ribbon along the river).
   if (!tile) drape(builder, terrain, 'ground:turf', [SITES[1]], { lift: 0.1, tile: 1.5, color: [0.92, 1.02, 0.86], conform: true, cover });
   for (const p of data.infrastructure) {
@@ -365,6 +395,18 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     // Calder Plaza is a garage's roof, and the map calls it parking; on top it is a plaza of pale concrete.
     if (inside(p.rings, VITESSE[0], VITESSE[1])) drape(builder, terrain, 'road:sidewalk', p.rings, { lift: 0.14, tile: 3, color: [1.04, 1.02, 0.98], conform: true, cover });
     else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.12, tile: 2, color: [1, 1, 1], conform: true, cover });
+  }
+  // The parking lots the map does not draw: round its parking aisles, and the stores', workshops' and offices' lots
+  // about them and before them (streets.js), paved as its own lots are.
+  const mapLots = data.infrastructure.filter((p) => p.rings && p.subtype === 'transit' && p.class === 'parking' && !p.ctx).map((p) => p.rings);
+  for (const ring of siteLots(data.roads, data.buildings, mapLots)) drape(builder, terrain, 'road:lot', [ring], { lift: 0.12, tile: 2, color: [1, 1, 1], conform: true, cover });
+  // Downtown, the ground between the sidewalks and the buildings, lots and parks they front, paved as they are: flush
+  // under their outer edge, in their stone, so the two are one paving (streets.js).
+  if (!tile) {
+    const parks = layers.filter((l) => (LAND[l.subtype] ?? LAND[l.class])?.[0] === 'ground:lawn').map((l) => l.rings);
+    for (const q of frontage(data.roads, { buildings: data.buildings, lots: mapLots, parks })) {
+      drape(builder, terrain, 'road:sidewalk', [q], { lift: 0.15, tile: 3, color: [1.0, 0.98, 0.94], conform: true, cover });
+    }
   }
   // The ground painted by hand in dev mode: over the lawns, lots and pavements, under the streets.
   paintGround(builder, terrain, data.edits, own, hole, painted);
@@ -521,7 +563,7 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // would grow there: thick in the parks and the woods, along the streets and in the yards, few where it is paved.
   // Nor on a drawn road, car park or brick street (kept off the roads' lines by their width alone, a tree still
   // stood where the asphalt reaches further, at junctions, and on car parks and brick streets).
-  dropFloating(builder, terrain);
+  dropFloating(builder, terrain, mapLawns.ranges);
   const onPavement = surfaceOf(builder, ['road:asphalt', 'road:lot', 'ground:pavers']);
   const roadsBlock = blockedBy(data.roads, buildingIndex(data.buildings));
   const blocked = (x, z) => roadsBlock(x, z) || onPavement(x, z) !== null;

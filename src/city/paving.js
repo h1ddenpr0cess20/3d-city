@@ -10,9 +10,10 @@
  * junction leaves sticking out past its curbs, paved over as the lot or the sidewalk round them.
  */
 
-/** How each material is laid: [lift, tile (meters a repeat), color]. */
+/** How each material is laid: [lift, tile (meters a repeat), color]. (A lot well under the sidewalks, at 0.16, not
+ * showing through them where the ground slopes; over the map's lots, at 0.12.) */
 const LAID = {
-  'road:lot': [0.155, 2, [1, 1, 1]],
+  'road:lot': [0.14, 2, [1, 1, 1]],
   'road:sidewalk': [0.165, 3, [1.0, 0.98, 0.94]],
   'road:concrete': [0.165, 3, [1, 1, 1]],
   'surface:concrete': [0.165, 3, [1, 1, 1]],

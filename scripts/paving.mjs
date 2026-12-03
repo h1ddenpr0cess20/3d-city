@@ -19,7 +19,8 @@
  *    a wall; a lot under the sidewalk it meets.
  * 4. Asphalt of a street outside its width (a junction's corner, a mitre's point) where it is paved round is paved
  *    over, at the height of the pavement over the street.
- * 5. Each is traced as polygons (with their holes) and smoothed to within 0.3 m.
+ * 5. Each is traced as polygons (with their holes), its outline found between the cells (not round them, a staircase)
+ *    and smoothed.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -35,6 +36,8 @@ const [fillsPath, ...only] = process.argv.slice(2);
 if (!fillsPath) { console.error('usage: node scripts/paving.mjs <fills module> [core i,j …]'); process.exit(1); }
 
 const C = 0.4, PAD = 2;
+// How far the outlines are blurred before they are traced (cells): smooth, and a corner rounded by about as much.
+const BLUR = 1.25;
 // The surfaces painted, each a class (its number in the grid: 1 on): the paved, then the grass and the earth.
 const MATS = ['road:sidewalk', 'road:lot', 'road:concrete', 'surface:concrete', 'ground:pavers', 'ground:plaza', 'road:asphalt', 'ground:lawn', 'ground:turf', 'ground:riverbed', 'surface:dirt'];
 const WALK = 1, LOT = 2, PAVED = 7;
@@ -217,7 +220,8 @@ function pave({ key, box, i, j }) {
         || (green[n] && !pave[n] && paved.label[n] === c && paved.d[n] * C <= 0.8);
       if (here && mine[n]) { mask[n] = 1; any++; }
     }
-    if (any) ground[MATS[c - 1]] = polys(mask);
+    const traced = any ? polys(mask) : [];
+    if (traced.length) ground[MATS[c - 1]] = traced;
   }
 
   // 4. A street's asphalt past its width where it is paved round: paved over.
@@ -245,7 +249,8 @@ function pave({ key, box, i, j }) {
   const over = {};
   for (let c = 1; c <= PAVED; c++) {
     const mask = Uint8Array.from(overs, (o) => (o === c ? 1 : 0));
-    if (mask.some((v) => v)) over[MATS[c - 1]] = polys(mask);
+    const traced = mask.some((v) => v) ? polys(mask) : [];
+    if (traced.length) over[MATS[c - 1]] = traced;
   }
   return { ground, over };
 
@@ -302,53 +307,86 @@ function distance(set, W, H) {
 }
 
 /**
- * The outlines of the set cells of a mask, as polygons ([outline, hole, …], rings of [x, y] in cells), smoothed to
- * within 0.3 m. Cells touching only at a corner are apart.
+ * The outlines of the set cells of a mask, as polygons ([outline, hole, …], rings of [x, y] in cells, a cell's middle
+ * at its x + 0.5, y + 0.5): the mask blurred a little and its outline found between the cells' middles (marching
+ * squares), so a straight edge at any angle is straight, not a staircase of cells, and then smoothed to within 0.12 m.
  */
 function trace(mask, W, H) {
-  const V = W + 1, at = (x, y) => (x >= 0 && y >= 0 && x < W && y < H ? mask[y * W + x] : 0);
-  // Each corner's edges out (two at most, a corner where two cells touch only there): 0 +x, 1 +y, 2 -x, 3 -y.
-  const out1 = new Int8Array(V * (H + 1)).fill(-1), out2 = new Int8Array(V * (H + 1)).fill(-1);
-  const put = (x, y, dir) => { const v = y * V + x; if (out1[v] < 0) out1[v] = dir; else out2[v] = dir; };
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (!mask[y * W + x]) continue;
-    if (!at(x, y - 1)) put(x, y, 0);
-    if (!at(x + 1, y)) put(x + 1, y, 1);
-    if (!at(x, y + 1)) put(x + 1, y + 1, 2);
-    if (!at(x - 1, y)) put(x, y + 1, 3);
+  // (Only the part of the grid round what is set.)
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return [];
+  const R = Math.ceil(3 * BLUR);
+  x0 = Math.max(0, x0 - R - 1); y0 = Math.max(0, y0 - R - 1); x1 = Math.min(W - 1, x1 + R + 1); y1 = Math.min(H - 1, y1 + R + 1);
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  // A Gaussian blur, across then down.
+  const kernel = Array.from({ length: 2 * R + 1 }, (_, k) => Math.exp(-((k - R) ** 2) / (2 * BLUR * BLUR)));
+  const sum = kernel.reduce((t, k) => t + k, 0);
+  for (let k = 0; k < kernel.length; k++) kernel[k] /= sum;
+  const across = new Float32Array(w * h), v = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let t = 0;
+    for (let k = -R; k <= R; k++) { const xx = x + k; if (xx >= 0 && xx < w && mask[(y + y0) * W + xx + x0]) t += kernel[k + R]; }
+    across[y * w + x] = t;
   }
-  const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1], rings = [];
-  for (let v0 = 0; v0 < out1.length; v0++) {
-    while (out1[v0] >= 0) {
-      let v = v0, dir = -1;
-      const ring = [];
-      for (;;) {
-        // (Where there are two ways on, the one round the same cell: a turn to the right of the way in.)
-        let d;
-        if (dir >= 0 && out2[v] >= 0) d = out1[v] === (dir + 1) % 4 ? out1[v] : out2[v];
-        else d = out1[v];
-        if (d < 0) break;
-        if (out1[v] === d) { out1[v] = out2[v]; out2[v] = -1; } else out2[v] = -1;
-        const x = v % V, y = (v - x) / V;
-        if (d !== dir) ring.push([x, y]);
-        dir = d;
-        v = (y + DY[d]) * V + x + DX[d];
-        if (v === v0 && out1[v] < 0) break;
-        if (v === v0 && ring.length > 2) break;
-      }
-      if (ring.length > 2) rings.push(ring);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let t = 0;
+    for (let k = -R; k <= R; k++) { const yy = y + k; if (yy >= 0 && yy < h) t += across[yy * w + x] * kernel[k + R]; }
+    v[y * w + x] = t;
+  }
+  const ISO = 0.5, val = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : v[y * w + x]);
+  // Each square between four cells' middles (x, y) to (x + 1, y + 1), corners 0 top left, 1 top right, 2 bottom
+  // right, 3 bottom left; its edges 0 top, 1 right, 2 bottom, 3 left, each a number of its own over the grid. A piece of
+  // outline across a square runs with what is inside on its left as the grid lies (y down: round an outline clockwise
+  // on the screen, its area positive), from the edge it comes in by to the one it goes out by.
+  const V = w + 2, id = (x, y, e) => (e === 0 ? ((y + 1) * V + x + 1) * 2 : e === 1 ? ((y + 1) * V + x + 2) * 2 + 1 : e === 2 ? ((y + 2) * V + x + 1) * 2 : ((y + 1) * V + x + 1) * 2 + 1);
+  const CX = [0, 1, 1, 0], CY = [0, 0, 1, 1], ENDS = [[0, 1], [1, 2], [3, 2], [0, 3]], SIDES = [[0, 3], [0, 1], [1, 2], [2, 3]];
+  const next = new Map(), point = new Map();
+  const at = (x, y, e, c) => {
+    const [p, q] = ENDS[e], a = c[p], b = c[q], t = Math.min(1, Math.max(0, (ISO - a) / ((b - a) || 1e-9)));
+    return [x + CX[p] + (CX[q] - CX[p]) * t + 0.5, y + CY[p] + (CY[q] - CY[p]) * t + 0.5];
+  };
+  for (let y = -1; y < h; y++) for (let x = -1; x < w; x++) {
+    const c = [val(x, y), val(x + 1, y), val(x + 1, y + 1), val(x, y + 1)], ins = c.map((u) => u >= ISO), n = ins.filter(Boolean).length;
+    if (n === 0 || n === 4) continue;
+    // The pieces: each cutting a corner off (its two edges), or across between a side's two corners in and the others not.
+    const pieces = [];
+    if (n === 2 && ins[0] === ins[2]) {
+      const middle = (c[0] + c[1] + c[2] + c[3]) / 4 >= ISO;
+      for (let k = 0; k < 4; k++) if (ins[k] !== middle) pieces.push([...SIDES[k], k]);
+    } else if (n === 2) {
+      const crossed = [0, 1, 2, 3].filter((e) => ins[ENDS[e][0]] !== ins[ENDS[e][1]]);
+      pieces.push([...crossed, ins.indexOf(true)]);
+    } else {
+      const odd = ins.findIndex((u) => u === (n === 1));
+      pieces.push([...SIDES[odd], odd]);
+    }
+    for (const [e1, e2, k] of pieces) {
+      const p = at(x, y, e1, c), q = at(x, y, e2, c), dx = q[0] - p[0], dy = q[1] - p[1];
+      const cross = dx * (y + CY[k] + 0.5 - p[1]) - dy * (x + CX[k] + 0.5 - p[0]);
+      const [from, to, fp, tp] = (cross > 0) === ins[k] ? [e1, e2, p, q] : [e2, e1, q, p];
+      const a = id(x, y, from), b = id(x, y, to);
+      next.set(a, b); point.set(a, fp); point.set(b, tp);
     }
   }
+  const rings = [];
+  for (const start of next.keys()) {
+    if (!next.has(start)) continue;
+    const ring = [];
+    let e = start;
+    while (next.has(e)) { const [px, py] = point.get(e); ring.push([px + x0, py + y0]); const f = next.get(e); next.delete(e); e = f; }
+    if (ring.length > 2) rings.push(ring);
+  }
   const area = (r) => { let a = 0; for (let k = 0; k < r.length; k++) { const p = r[k], q = r[(k + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
-  const tol = 0.3 / C;
+  const tol = 0.12 / C;
   const smooth = rings.map((r) => simplify(r, tol)).filter((r) => r.length > 2 && Math.abs(area(r)) * C * C >= 0.5);
-  // Outlines run round their cells one way, holes the other (y down: an outline's area is positive).
+  // Outlines run round what is in them one way, holes the other.
   const outer = smooth.filter((r) => area(r) > 0).map((r) => ({ r, a: area(r), holes: [], box: boxOf2(r) }));
   outer.sort((p, q) => p.a - q.a);
-  for (const h of smooth.filter((r) => area(r) < 0)) {
-    const [px, py] = h[0];
-    const o = outer.find((o) => px >= o.box[0] && px <= o.box[2] && py >= o.box[1] && py <= o.box[3] && within(o.r, px + 0.01, py + 0.01));
-    if (o) o.holes.push(h);
+  for (const hole of smooth.filter((r) => area(r) < 0)) {
+    const [px, py] = hole[0];
+    const o = outer.find((o) => px >= o.box[0] && px <= o.box[2] && py >= o.box[1] && py <= o.box[3] && within(o.r, px, py));
+    if (o) o.holes.push(hole);
   }
   return outer.map((o) => [o.r, ...o.holes]);
 }

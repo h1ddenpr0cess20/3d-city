@@ -1,5 +1,5 @@
 import { linear, scale } from './builder.js';
-import { sampleLine, subdivide, triangulate } from './geometry.js';
+import { clipConvex, fanConvex, sampleLine, spans, subdivide, triangulate, uncovered } from './geometry.js';
 import { WALKS, profiles, tunnelled } from './bridges.js';
 import { BLUE_BRIDGE } from './config.js';
 
@@ -22,18 +22,169 @@ const uvAt = (p, tile) => [p[0] / tile, p[2] / tile];
  */
 export const probes = { strips: null, walls: null, paint: null, banks: null, drapes: null, road: null };
 
-/** A polygon (outer ring, holes) draped over the terrain. */
-export function drape(builder, terrain, material, rings, { lift = 0.08, tile = 6, color = [1, 1, 1], most = 10, collide = false, snug = 0.08 } = {}) {
+/**
+ * A polygon (outer ring, holes) draped over the terrain. `conform`: cut along the ground's own triangles, so it lies
+ * exactly `lift` over the ground everywhere (see `alongGround`); every layer laid so is parallel to the ground and to
+ * every other, each as far over the one under it as their lifts say. Otherwise its points follow the ground and the
+ * triangles between them are flat, so where the ground bends between them it passes over or under it.
+ */
+export function drape(builder, terrain, material, rings, { lift = 0.08, tile = 6, color = [1, 1, 1], most = 10, collide = false, snug = 0.08, conform = false, cover = null, flat = null } = {}) {
+  if (conform && terrain.cell && terrain.h) {
+    // (`flat`: its triangles cut along the ground already, as `alongGround` gives them. `cover`: the paint over the
+    // ground, `coverOf`: what of this the paint over it covers is left out, as it is never seen and the two, a few
+    // centimeters apart, would flicker through each other further off.)
+    flat ??= alongGround(rings, terrain);
+    const lay = (ax, az, bx, bz, cx, cz) => {
+      const a = [ax, terrain.heightAt(ax, az) + lift, az], b = [bx, terrain.heightAt(bx, bz) + lift, bz], c = [cx, terrain.heightAt(cx, cz) + lift, cz];
+      if (probes.drapes) probes.drapes.push({ material, a, b, c });
+      builder.tri(material, a, b, c, uvAt(a, tile), uvAt(b, tile), uvAt(c, tile), color, [0, 1, 0]);
+      if (collide) builder.collide(a, b, c);
+    };
+    for (let k = 0; k < flat.length; k += 6) {
+      const over = cover ? cover.over(flat, k, lift) : [];
+      if (over === null) continue;
+      if (!over.length) { lay(flat[k], flat[k + 1], flat[k + 2], flat[k + 3], flat[k + 4], flat[k + 5]); continue; }
+      const left = [];
+      for (const poly of uncovered(flat.slice(k, k + 6), over)) fanConvex(poly, left);
+      for (let q = 0; q < left.length; q += 6) lay(left[q], left[q + 1], left[q + 2], left[q + 3], left[q + 4], left[q + 5]);
+    }
+    return;
+  }
   const mesh = subdivide(triangulate(rings), most);
   // (A lawn's extra lift on a slope stays under a street's, so on a bank the grass does not stand up through the asphalt beside it.)
   const over = terrain.over ? (x, z) => terrain.over(x, z, lift, snug) : (x, z) => terrain.heightAt(x, z) + lift;
-  const at = (i) => [mesh.points[i * 2], over(mesh.points[i * 2], mesh.points[i * 2 + 1]), mesh.points[i * 2 + 1]];
+  const n = mesh.points.length / 2, ys = new Float64Array(n);
+  for (let i = 0; i < n; i++) ys[i] = over(mesh.points[i * 2], mesh.points[i * 2 + 1]);
+  const at = (i) => [mesh.points[i * 2], ys[i], mesh.points[i * 2 + 1]];
   for (let k = 0; k < mesh.index.length; k += 3) {
     const a = at(mesh.index[k]), b = at(mesh.index[k + 1]), c = at(mesh.index[k + 2]);
     if (probes.drapes) probes.drapes.push({ material, a, b, c });
     builder.tri(material, a, b, c, uvAt(a, tile), uvAt(b, tile), uvAt(c, tile), color, [0, 1, 0]);
     if (collide) builder.collide(a, b, c);
   }
+}
+
+/** A ring without its closing point, nor a point again where the one before it was. */
+const tidyRing = (ring) => ring.filter((p, i) => {
+  const q = ring[(i + ring.length - 1) % ring.length];
+  return ring.length < 2 || p[0] !== q[0] || p[1] !== q[1];
+});
+
+/**
+ * A polygon (outer ring, holes) as triangles cut along the ground's own: Terrain.mesh draws each cell of its grid as
+ * two triangles, cut from corner (i, j) to (i + 1, j + 1), and each triangle here lies in one of them, so one whose
+ * corners are `lift` over the ground is `lift` over it all across. A cell wholly in the polygon is its two triangles;
+ * one its outline crosses, the polygon's own convex pieces cut to it. As [x, z, x, z, x, z] to a triangle, each facing up.
+ */
+export function alongGround(rings, { x0, z0, cell }) {
+  const out = [];
+  const rs = rings.map(tidyRing).filter((r) => r.length >= 3);
+  if (!rs.length) return out;
+  let lx = Infinity, hx = -Infinity, lz = Infinity, hz = -Infinity;
+  for (const r of rs) for (const [x, z] of r) { if (x < lx) lx = x; if (x > hx) hx = x; if (z < lz) lz = z; if (z > hz) hz = z; }
+  const i0 = Math.floor((lx - x0) / cell), j0 = Math.floor((lz - z0) / cell);
+  const W = Math.floor((hx - x0) / cell) - i0 + 1, H = Math.floor((hz - z0) / cell) - j0 + 1;
+  // The cells its outline crosses (each a hair bigger, so a side along a cell's edge is in both cells beside it).
+  const cut = new Uint8Array(W * H), e = 1e-6;
+  for (const r of rs) for (let k = 0; k < r.length; k++) {
+    const [ax, az] = r[k], [bx, bz] = r[(k + 1) % r.length], dx = bx - ax, dz = bz - az;
+    const a0 = Math.floor((Math.min(ax, bx) - x0) / cell) - i0, a1 = Math.floor((Math.max(ax, bx) - x0) / cell) - i0;
+    const b0 = Math.floor((Math.min(az, bz) - z0) / cell) - j0, b1 = Math.floor((Math.max(az, bz) - z0) / cell) - j0;
+    for (let jj = Math.max(0, b0); jj <= Math.min(H - 1, b1); jj++) for (let ii = Math.max(0, a0); ii <= Math.min(W - 1, a1); ii++) {
+      // (Liang-Barsky: whether the side passes through the cell.)
+      const qx0 = x0 + (i0 + ii) * cell - e, qx1 = qx0 + cell + 2 * e, qz0 = z0 + (j0 + jj) * cell - e, qz1 = qz0 + cell + 2 * e;
+      let t0 = 0, t1 = 1, ok = true;
+      for (const [p, q] of [[-dx, ax - qx0], [dx, qx1 - ax], [-dz, az - qz0], [dz, qz1 - az]]) {
+        if (p === 0) { if (q < 0) { ok = false; break; } continue; }
+        const t = q / p;
+        if (p < 0) { if (t > t1) { ok = false; break; } if (t > t0) t0 = t; } else { if (t < t0) { ok = false; break; } if (t < t1) t1 = t; }
+      }
+      if (ok) cut[jj * W + ii] = 1;
+    }
+  }
+  // The cells it does not cross are wholly in it or wholly out of it, as their middles are (even-odd, along each row).
+  for (let jj = 0; jj < H; jj++) {
+    const zc = z0 + (j0 + jj + 0.5) * cell, xs = [];
+    for (const r of rs) for (let k = 0; k < r.length; k++) {
+      const [ax, az] = r[k], [bx, bz] = r[(k + 1) % r.length];
+      if ((az > zc) !== (bz > zc)) xs.push(ax + ((zc - az) * (bx - ax)) / (bz - az));
+    }
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const from = Math.max(0, Math.ceil((xs[k] - x0) / cell - 0.5) - i0), to = Math.min(W - 1, Math.ceil((xs[k + 1] - x0) / cell - 0.5) - i0 - 1);
+      for (let ii = from; ii <= to; ii++) {
+        if (cut[jj * W + ii]) continue;
+        const ax = x0 + (i0 + ii) * cell, az = z0 + (j0 + jj) * cell, bx = ax + cell, bz = az + cell;
+        out.push(ax, az, ax, bz, bx, bz, ax, az, bx, bz, bx, az);
+      }
+    }
+  }
+  // In the cells it crosses: its own convex pieces (geometry.js `spans`), cut to each cell and to either side of the
+  // cell's cut.
+  const clip = clipConvex, fan = (poly) => fanConvex(poly, out);
+  for (const piece of spans(rs)) {
+    const m = piece.length;
+    let tz0 = Infinity, tz1 = -Infinity;
+    for (let v = 1; v < m; v += 2) { tz0 = Math.min(tz0, piece[v]); tz1 = Math.max(tz1, piece[v]); }
+    const b0 = Math.max(0, Math.floor((tz0 - z0) / cell) - j0), b1 = Math.min(H - 1, Math.floor((tz1 - z0) / cell) - j0);
+    for (let jj = b0; jj <= b1; jj++) {
+      // (Only as far along the row as the piece reaches in it: a long thin one crosses many cells it is not in.)
+      const za = z0 + (j0 + jj) * cell, zb = za + cell;
+      let rx0 = Infinity, rx1 = -Infinity;
+      for (let v = 0; v < m; v += 2) {
+        const ax = piece[v], az = piece[v + 1], bx = piece[(v + 2) % m], bz = piece[(v + 3) % m];
+        if (az >= za && az <= zb) { rx0 = Math.min(rx0, ax); rx1 = Math.max(rx1, ax); }
+        for (const zl of [za, zb]) if ((az - zl) * (bz - zl) < 0) { const x = ax + ((zl - az) * (bx - ax)) / (bz - az); rx0 = Math.min(rx0, x); rx1 = Math.max(rx1, x); }
+      }
+      if (rx0 > rx1) continue;
+      const a0 = Math.max(0, Math.floor((rx0 - x0) / cell) - i0), a1 = Math.min(W - 1, Math.floor((rx1 - x0) / cell) - i0);
+      for (let ii = a0; ii <= a1; ii++) {
+        if (!cut[jj * W + ii]) continue;
+        const cx = x0 + (i0 + ii) * cell, cz = za;
+        const poly = clip(clip(clip(clip(piece, 1, 0, -cx), -1, 0, cx + cell), 0, 1, -cz), 0, -1, cz + cell);
+        if (poly.length < 6) continue;
+        fan(clip(poly, -1, 1, cx - cz));
+        fan(clip(poly, 1, -1, cz - cx));
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The paint over the ground (`patches`: [{ lift, flat }], each's triangles as `alongGround` cut them for `terrain`), by
+ * the ground's triangle each piece lies in: what of the ground, and of each layer laid over it, the paint covers. A
+ * ground triangle all under one patch is noted as that (`full`: the highest such patch's lift), the rest by their pieces.
+ *   over(flat, k, lift)  the pieces of paint over the triangle at flat[k…k+5] (one of a layer `lift` over the ground,
+ *                        cut along the ground's), higher than `lift`: [] if none, null if it is all under paint
+ *   at(i, j, s)          the same for the ground's own triangle s (0: corners (i, j), (i, j + 1), (i + 1, j + 1);
+ *                        1: (i, j), (i + 1, j + 1), (i + 1, j)) of cell (i, j), at the ground's own height
+ */
+export function coverOf(terrain, patches) {
+  const { x0, z0, cell, nx } = terrain, whole = (cell * cell) / 2, tris = new Map();
+  const keyOf = (x, z) => {
+    const fx = (x - x0) / cell, fz = (z - z0) / cell, i = Math.floor(fx), j = Math.floor(fz);
+    return (j * nx + i) * 2 + (fz - j >= fx - i ? 0 : 1);
+  };
+  for (const { lift, flat } of patches) for (let k = 0; k < flat.length; k += 6) {
+    const key = keyOf((flat[k] + flat[k + 2] + flat[k + 4]) / 3, (flat[k + 1] + flat[k + 3] + flat[k + 5]) / 3);
+    const t = tris.get(key) ?? tris.set(key, { full: -Infinity, cuts: [] }).get(key);
+    const area = Math.abs((flat[k + 2] - flat[k]) * (flat[k + 5] - flat[k + 1]) - (flat[k + 3] - flat[k + 1]) * (flat[k + 4] - flat[k])) / 2;
+    if (area >= whole * (1 - 1e-9)) t.full = Math.max(t.full, lift);
+    else t.cuts.push(lift, flat.slice(k, k + 6));
+  }
+  const higher = (t, lift) => {
+    if (!t) return [];
+    if (t.full > lift) return null;
+    const out = [];
+    for (let q = 0; q < t.cuts.length; q += 2) if (t.cuts[q] > lift) out.push(t.cuts[q + 1]);
+    return out;
+  };
+  return {
+    size: tris.size,
+    over: (flat, k, lift) => higher(tris.get(keyOf((flat[k] + flat[k + 2] + flat[k + 4]) / 3, (flat[k + 1] + flat[k + 3] + flat[k + 5]) / 3)), lift),
+    at: (i, j, s) => higher(tris.get((j * nx + i) * 2 + s), 0),
+  };
 }
 
 /** For each point of a line, the unit sideways direction (mitred where it bends), as [nx, nz]. */
@@ -160,6 +311,11 @@ const WIDTH = { motorway: 11, trunk: 10, primary: 10, secondary: 9, tertiary: 8,
 const SKY = 7;
 
 const valueOf = (rules) => (Array.isArray(rules) && rules.length ? rules[0].value : null);
+
+/** A road of the map, known again: by its two ends, to a decimeter. */
+export const roadKey = (r) => (r.line?.length ? `${r.line[0].map((v) => Math.round(v * 10)).join(',')}|${r.line.at(-1).map((v) => Math.round(v * 10)).join(',')}` : '');
+/** A road as the owner of what is drawn of it (Builder.owner). */
+export const roadOwner = (r) => `road:${roadKey(r)}`;
 
 export const widthOf = (road) => valueOf(road.width) ?? WIDTH[road.class] ?? 5;
 
@@ -665,7 +821,7 @@ function footJoints(roads, isWalk, { reach = 1.0 } = {}) {
 const GHOST = { quad() {}, tri() {}, collide() {} };
 
 /** Lays every road: streets, pavements, paths, crossings, rails, with bridges held up over what they cross and skywalks over the streets. */
-export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
+export function lay(builder, terrain, roads, { sky = new Set(), avoid = null } = {}) {
   const asphalt = 'road:asphalt', pavement = 'road:sidewalk', stone = 'road:concrete';
   const order = (r) => (r.subtype === 'rail' ? 0 : r.class === 'footway' || r.class === 'path' || r.class === 'steps' || r.class === 'cycleway' ? 2 : 1);
   const decks = profiles(roads, terrain, sky);
@@ -680,9 +836,12 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   const walks = crosswalks(roads);
   const footPieces = footJoints(roads, (r) => order(r) === 2 && r.subclass !== 'crosswalk' && !decks.has(r));
   if (probes.strips) probes.joints = footPieces;
+  const owner = builder.owner ?? null;
   for (const road of [...roads].sort((a, b) => order(a) - order(b))) {
     const line = road.line;
     probes.road = road;
+    // (What is drawn of it is its own: dev mode takes away just that, Builder.owner.)
+    if (builder.owner !== undefined) builder.owner = roadOwner(road);
     if (line.length < 2) continue;
     // A neighbor's road (`ctx`, from a tile of a bigger map next to this one): not drawn here, but known, so a deck
     // that meets it at the seam has no wall across it.
@@ -771,9 +930,11 @@ export function lay(builder, terrain, roads, { sky = new Set() } = {}) {
   // meets, and not run across another road that lies over it at its height (a ramp merging, a road crossing).
   for (const { road, run } of paint) {
     probes.road = road;
-    run((x, z, y) => walks(x, z) || laid.over(x, z, road, 0.3).some((h) => Math.abs(h - y) < 1.0));
+    if (builder.owner !== undefined) builder.owner = roadOwner(road);
+    run((x, z, y) => walks(x, z) || (avoid ? avoid(x, z) : false) || laid.over(x, z, road, 0.3).some((h) => Math.abs(h - y) < 1.0));
   }
   probes.road = null;
+  if (builder.owner !== undefined) builder.owner = owner;
   junctions(builder, terrain, roads, decks, sky);
   fill(builder, bridges, laid);
   // Of the footbridges over the river, one is the Blue Bridge: the one nearest where it stands.
@@ -1129,14 +1290,15 @@ export function groundRoads(roads, decks, within = null) {
 }
 
 /**
- * An embankment from a deck's edge `seg` (two points) down to the ground, outward (away from the deck's middle),
+ * An embankment from a deck's edge `seg` (two points) down to the ground, outward (away from the deck's middle: `across`,
+ * its two edges at each end of `seg`),
  * at about 1 in 2.6 (1 in 1.4 where something stands at its foot), turfed, drawn and rolled on.
  */
 function bank(builder, terrain, seg, across, blocked, over = null) {
-  const [l, r] = across;
-  const mid = [(l[0] + r[0]) / 2, (l[2] + r[2]) / 2];
-  const foot = (p) => {
-    let ox = p[0] - mid[0], oz = p[2] - mid[1];
+  // (Each end straight out from the deck's middle there, not from the stretch's start: or one stretch's foot would not
+  // meet the next one's, and the bank's foot would be a saw's edge.)
+  const foot = (p, [l, r]) => {
+    let ox = p[0] - (l[0] + r[0]) / 2, oz = p[2] - (l[2] + r[2]) / 2;
     const ol = Math.hypot(ox, oz) || 1;
     ox /= ol; oz /= ol;
     const h = Math.max(0, p[1] - terrain.heightAt(p[0], p[2]));
@@ -1145,7 +1307,7 @@ function bank(builder, terrain, seg, across, blocked, over = null) {
     const x = p[0] + ox * w, z = p[2] + oz * w;
     return [x, terrain.heightAt(x, z) - 0.05, z];
   };
-  const [a, b] = seg, c = foot(b), d = foot(a);
+  const [a, b] = seg, c = foot(b, across[1]), d = foot(a, across[0]);
   // Not over a street: where another road's surface lies on the slope (at about its height, or the ball and the eye
   // would take the bank for a heap on the road), the road carries on and the bank is left out.
   if (over) {
@@ -1176,9 +1338,12 @@ function bank(builder, terrain, seg, across, blocked, over = null) {
 export function dress(builder, bridges, terrain = null, blocked = null) {
   const concrete = 'surface:concrete';
   const pale = [0.8, 0.78, 0.74], soffit = [0.58, 0.57, 0.55];
+  const ownerWas = builder.owner;
   for (const bridge of bridges) {
     const { left, right, walk, deck, blue } = bridge;
     probes.road = bridge.road;
+    // (Its deck, rails and piers are its road's: Builder.owner.)
+    if (builder.owner !== undefined) builder.owner = roadOwner(bridge.road);
     const n = left.length;
     // Other roads' surfaces at (x, z) (the heights of them), without this road's own.
     const over = bridges.over ? (x, z) => bridges.over(x, z, bridge.road, 0.3) : null;
@@ -1206,7 +1371,7 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
               const [ax, az, ay] = out(i), [bx, bz, by] = out(i + 1);
               if (bridges.joined(ax, az, ay, bridge.road) || bridges.joined(bx, bz, by, bridge.road)) continue;
             }
-            bank(builder, terrain, [edge[i], edge[i + 1]], [left[i], right[i]], blocked, over);
+            bank(builder, terrain, [edge[i], edge[i + 1]], [[left[i], right[i]], [left[i + 1], right[i + 1]]], blocked, over);
           }
         }
         continue;
@@ -1276,7 +1441,7 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
         // Too low to pass under, over nothing: not a wall but a bank of earth, sloping down to the ground as a
         // highway's embankment does, that the ball can roll up and over onto the road (no parapet).
         if (!opens && terrain) {
-          bank(builder, terrain, [edge[i], edge[i + 1]], [left[i], right[i]], blocked, over);
+          bank(builder, terrain, [edge[i], edge[i + 1]], [[left[i], right[i]], [left[i + 1], right[i + 1]]], blocked, over);
           crossed[flip ? 1 : 0].add(i);
           continue;
         }
@@ -1339,4 +1504,5 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
       }
     }
   }
+  if (builder.owner !== undefined) builder.owner = ownerWas;
 }

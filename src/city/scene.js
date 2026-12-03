@@ -63,6 +63,49 @@ export function materialFor(GFX, name, cache, painted) {
 }
 
 const MATERIALS = new Map();
+const SWATCHES = new Map();
+
+/**
+ * A small picture of a surface as the city draws it (a data URL, or null): its texture, tinted as it is, or its flat
+ * color. Made from the city's own material for the name, shared with it, and kept.
+ */
+export function swatchOf(GFX, name, painted, size = 56) {
+  if (SWATCHES.has(name)) return SWATCHES.get(name);
+  let url = null;
+  try {
+    const m = materialFor(GFX, name, MATERIALS, painted);
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d'), img = m.map?.image;
+    const css = (c) => (c?.getHexString ? `#${c.getHexString()}` : '#888');
+    g.fillStyle = css(m.color);
+    g.fillRect(0, 0, size, size);
+    if (img && (img.width || img.naturalWidth)) {
+      const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
+      // (The middle of it, a fraction of the whole: its grain, not the whole tile shrunk to a blur.)
+      const q = Math.min(w, h) * 0.5, sx = (w - q) / 2, sy = (h - q) / 2;
+      if (img.data) { const t = document.createElement('canvas'); t.width = w; t.height = h; t.getContext('2d').putImageData(img, 0, 0); g.drawImage(t, sx, sy, q, q, 0, 0, size, size); }
+      else g.drawImage(img, sx, sy, q, q, 0, 0, size, size);
+      // (Its tint over it, where the material has one.)
+      if (m.color && (m.color.r < 0.98 || m.color.g < 0.98 || m.color.b < 0.98)) {
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = css(m.color);
+        g.fillRect(0, 0, size, size);
+      }
+    }
+    url = c.toDataURL('image/png');
+  } catch (err) { console.warn('swatch', name, err); }
+  SWATCHES.set(name, url);
+  return url;
+}
+
+/**
+ * Whether the meshes keep their corners (and the ground's normals) on the page after they are on the card: for dev
+ * mode, which reshapes them as the ground is edited (src/live.js). Otherwise they are let go, to save the memory.
+ */
+let KEEP = false;
+export const keepGeometry = (v = true) => { KEEP = v; };
+const GROUNDISH = /^(road|ground|surface):|^water$/;
 
 /**
  * A tile's sign atlas as the material `sign:<key>` (the names its boards show, painted on the page), made before
@@ -91,7 +134,7 @@ export function dropMaterial(name) {
  * material in each chunk, the group moved so that the north-west corner of
  * the map is the origin the physics counts from.
  */
-export function cityGroup(GFX, parts, bounds, painted, full = null) {
+export function cityGroup(GFX, parts, bounds, painted, full = null, { keep = KEEP } = {}) {
   const group = new GFX.Group();
   // One material (and one set of textures) for each name across the whole city: downtown, every tile, the far city.
   // Made apart for each, they were thousands of copies of the same few textures, more than a card holds.
@@ -136,8 +179,12 @@ export function cityGroup(GFX, parts, bounds, painted, full = null) {
     if (!p.material.startsWith('M_')) geometry.setAttribute('color', new GFX.BufferAttribute(p.col, 3));
     geometry.computeBoundingSphere();
     // A city is millions of triangles that never change: once on the card, the page lets go of its own copy.
-    for (const a of Object.values(geometry.attributes)) a.freeAfterUpload = true;
+    for (const [k, a] of Object.entries(geometry.attributes)) a.freeAfterUpload = !(keep && (k === 'position' || (k === 'normal' && GROUNDISH.test(p.material))));
     const mesh = new GFX.Mesh(geometry, materialFor(GFX, p.material, cache, painted));
+    // (What it is drawn in, by name: dev mode's eyedropper and paint can.)
+    mesh.userData.material = p.material;
+    // (Whose its corners are: [[owner, first, end], …], Builder.owner.)
+    if (p.owners) mesh.userData.owners = p.owners;
     mesh.matrixAutoUpdate = false;
     if (p.lod) {
       // The cell's center in tiles, and how far its corner is from it, for choosing by distance.

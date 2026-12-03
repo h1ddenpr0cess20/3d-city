@@ -151,6 +151,9 @@ export function profiles(roads, terrain, skip = new Set()) {
     // The spans over water, from bank to bank: the deck there is held straight between the abutments, whatever the valley
     // does under it (`limit`, below, brings a deck down only at road grade, and would hold it up over a river's far wall).
     const span = new Uint8Array(n);
+    // Where the deck first and last clears the water by a boat's height: the deck climbs to it at road grade (below),
+    // not in a step at the water's edge.
+    const boats = [];
     for (const [a, b] of ranges) {
       if ((b - a) * total < 6) continue;
       let ia = 0, ib = n - 1;
@@ -184,6 +187,17 @@ export function profiles(roads, terrain, skip = new Set()) {
         if (first >= 0 && surface !== null && wet(pts[i][0], pts[i][1])) base[i] = Math.max(base[i], surface + 2.8);
         if (first >= 0) span[i] = 1;
       }
+      if (first >= 0 && surface !== null) for (const i of [first, last]) boats.push({ s: s[i], y: surface + 2.8 });
+      // A road laid by hand with a height (`rise`, meters over the highest ground it crosses): held level at that, coming
+      // down at road grade from either end of the span, never under the ground.
+      if (road.rise > 0) {
+        let top = -Infinity;
+        for (let i = ia; i <= ib; i++) top = Math.max(top, ground[i]);
+        for (let i = ia; i <= ib; i++) {
+          const level = Math.min(top + road.rise, ground[ia] + (s[i] - s[ia]) * GRADE, ground[ib] + (s[ib] - s[i]) * GRADE);
+          base[i] = Math.max(base[i], level, ground[i] + 0.2);
+        }
+      }
       // A highway's bridge is a viaduct: held its clearance over the land all along, coming down at road grade only toward an end that meets the streets.
       if (HIGHWAY.has(road.class)) {
         const down0 = grounded(road, 0), down1 = grounded(road, 1);
@@ -198,6 +212,7 @@ export function profiles(roads, terrain, skip = new Set()) {
     const y = new Float64Array(n), open = new Array(n).fill(false), over = new Array(n).fill(false);
     for (let i = 0; i < n; i++) {
       let h = base[i];
+      for (const c of boats) h = Math.max(h, c.y - GRADE * Math.abs(s[i] - c.s));
       for (const c of crossings) {
         const d = Math.abs(s[i] - c.s);
         h = Math.max(h, c.y - GRADE * d);

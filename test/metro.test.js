@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { buildTile, metroShared, tileBox } from '../src/city/metro.js';
+import { backdrop, buildTile, metroShared, tileBox } from '../src/city/metro.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(`../public/${path}`, import.meta.url)));
 const fetched = existsSync(new URL('../public/metro/index.json', import.meta.url));
@@ -46,4 +46,15 @@ test('a ball rolls from one tile onto the next', { skip: !fetched && 'no metro d
     if (ball.z * 4 + bounds.z0 > seam + 10 && ball.y > -2) crossed++;
   }
   assert.ok(crossed >= 3, `${crossed} balls rolled across the seam`);
+});
+
+test('the far ground is made only for the tiles asked for', () => {
+  const index = { x0: 0, z0: 0, tile: 200, ni: 4, nj: 4 };
+  const heights = Array.from({ length: 10 }, () => Array(10).fill(200));
+  const shared = { index, elevation: { x0: 0, z0: 0, step: 100, cols: 10, rows: 10, heights }, hole: [-10, -10, -5, -5], level: 0 };
+  const all = backdrop(shared, {});
+  assert.equal(all.size, 4 * 4 + 1, 'every tile, and the ground past the edge');
+  const some = backdrop(shared, { only: new Set(['1,1', '2,1']) });
+  assert.deepEqual([...some.keys()].sort(), ['1,1', '2,1']);
+  assert.ok(backdrop(shared, { only: new Set(['edge']) }).has('edge'));
 });

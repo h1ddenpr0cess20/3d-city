@@ -9,9 +9,10 @@ import { BASE } from './config.js';
 import { buildCity } from './world.js';
 import { Builder } from './builder.js';
 import { driveRoads, driveLots } from './ground.js';
+import { pavingLots } from './paving.js';
 
 /** What every tile shares: the grid, the ground's heights, the river's surface, the ocean's level, downtown's hole. */
-export function metroShared({ index, elevation, waterLevel, coreLevel, hole }) {
+export function metroShared({ index, elevation, waterLevel, coreLevel, hole, edits = [], paving = null }) {
   const g = waterLevel;
   // The river's surface: the grid's heights above sea level, as meters above BASE; never below the ocean's.
   const surface = (x, z) => {
@@ -20,7 +21,7 @@ export function metroShared({ index, elevation, waterLevel, coreLevel, hole }) {
     const v = (h[j][i] * (1 - tx) + h[j][i + 1] * tx) * (1 - tz) + (h[j + 1][i] * (1 - tx) + h[j + 1][i + 1] * tx) * tz;
     return Math.max(coreLevel, v - BASE);
   };
-  return { index, elevation, surface, level: coreLevel, hole };
+  return { index, elevation, surface, level: coreLevel, hole, edits, paving };
 }
 
 /** The box of tile (i, j), in meters: [x0, z0, x1, z1]. */
@@ -35,6 +36,7 @@ export function buildTile(data, i, j, shared) {
   const city = buildCity({
     elevation: shared.elevation, water: data.water, landuse: data.landuse, land: data.land,
     infrastructure: data.infrastructure, roads: data.roads, buildings: data.buildings, green: data.green, places: data.places,
+    edits: shared.edits, paving: shared.paving,
   }, { tile: { box, key: `${i},${j}`, level: shared.level, surface: shared.surface, hole: shared.hole }, alone: false });
   const solid = Float32Array.from(city.builder.solid);
   // How far the solid things reach past the tile (a building or a road whose middle is in it): the physics' patch.
@@ -47,16 +49,18 @@ export function buildTile(data, i, j, shared) {
   const names = data.roads.filter((r) => r.name && r.subtype === 'road' && !r.ctx).map((r) => ({ name: r.name, line: r.line }));
   return {
     i, j, box, reach: [x0, z0, x1, z1],
-    parts: city.builder.finish(), solid, trunks: city.builder.trunks,
+    parts: city.builder.finish(), solid, solidOwners: city.builder.solidOwners, trunks: city.builder.trunks,
     trees: [...(city.builder.fullTrees ?? new Map())], names,
     // Its buildings' full detail, made on the page's thread a cell at a time as the camera comes near.
     designs: [...(city.builder.designs?.cells ?? new Map())],
     shells: city.builder.designs?.shells ?? [],
+    roads: city.pick.roads,
+    boards: city.boards,
     signs: city.signs,
     lamps: city.builder.lamps ?? [],
     // Its streets, for keeping a player on the roads (drive mode).
     drive: driveRoads(data.roads),
-    lots: driveLots(data.infrastructure),
+    lots: [...driveLots(data.infrastructure), ...pavingLots(shared.paving, `${i},${j}`)],
     // The ground's heights, for putting the ball down and pointing the camera.
     ground: { box, x0: city.terrain.x0, z0: city.terrain.z0, cell: city.terrain.cell, nx: city.terrain.nx, nz: city.terrain.nz, h: city.terrain.h },
   };
@@ -72,9 +76,10 @@ export function transferables(tile) {
 /**
  * The far ground: the whole area's heights in coarse cells, a meter and a half under where a tile's ground will
  * be, so the horizon is land before the tiles there are built; one part per tile, hidden once its tile is.
- * Past the edge of the tiles it carries on for `reach` meters. Returns Map(key -> parts) ('i,j', and 'edge').
+ * Past the edge of the tiles it carries on for `reach` meters. Returns Map(key -> parts) ('i,j', and 'edge'); of just
+ * the keys in `only`, if it is given (the page asks for those within sight of the ball, as it moves).
  */
-export function backdrop(shared, { cell = 50, reach = 3000, far = null } = {}) {
+export function backdrop(shared, { cell = 50, reach = 3000, far = null, only = null } = {}) {
   const { index, elevation, hole } = shared;
   const height = (x, z) => {
     const { x0, z0, step, cols, rows, heights } = elevation;
@@ -93,6 +98,7 @@ export function backdrop(shared, { cell = 50, reach = 3000, far = null } = {}) {
   const out = new Map();
   const T = index.tile;
   for (let j = 0; j < index.nj; j++) for (let i = 0; i < index.ni; i++) {
+    if (only && !only.has(`${i},${j}`)) continue;
     // One mesh per material for the whole tile: far off, a hundred and more tiles of it are drawn at once.
     const b = new Builder({ chunk: 4000 }), [x0, z0] = tileBox(index, i, j);
     for (let z = z0; z < z0 + T - 1e-6; z += cell) for (let x = x0; x < x0 + T - 1e-6; x += cell) {
@@ -103,6 +109,7 @@ export function backdrop(shared, { cell = 50, reach = 3000, far = null } = {}) {
     if (f) farCity(b, f, height);
     out.set(`${i},${j}`, b.finish());
   }
+  if (only && !only.has('edge')) return out;
   const b = new Builder({ chunk: 12000 }), X0 = index.x0, Z0 = index.z0, X1 = X0 + index.ni * T, Z1 = Z0 + index.nj * T, big = cell * 4;
   for (let z = Z0 - reach; z < Z1 + reach; z += big) for (let x = X0 - reach; x < X1 + reach; x += big) {
     if (x >= X0 && x + big <= X1 && z >= Z0 && z + big <= Z1) continue;

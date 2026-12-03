@@ -93,6 +93,13 @@ export function heightOf(b) {
 
 const has = (joined, words) => words.some((w) => new RegExp(`\\b${w.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(joined));
 
+/** What a building's walls, roofs and glass are drawn in: the materials dev mode may put others in place of. */
+const WALLS = /^M_(Brick_|Siding_|Stucco_|Limestone|Sandstone|Terracotta|Stone_Base|Precast|Concrete_Board|Metal_Panel)/;
+const ROOFS = /^M_(Roof_|Shingles_|Slate)/;
+const GLAZING = /^M_(Glass_|Window|StoreGlass)/;
+/** The palettes the designs choose from, for dev mode's lists. */
+export const PALETTES = { BRICKS, SIDINGS, STUCCO, SHINGLES, GLASSES };
+
 export function archetype(b, h, area, names) {
   const use = b.use || '', cls = b.class || '', joined = names.join(' ');
   if (['roof', 'carport'].includes(cls) || (cls === '' && b.subtype === 'outbuilding' && area > 60)) return 'canopy';
@@ -297,17 +304,21 @@ export class Designs {
     // Coarse (and solid) now, for seeing from afar and for the ball; in full detail when the camera first comes
     // near its cell (`lazy`, made by `detail`), or now if there is no `lazy`.
     const [x, y] = centroid(ring), at = [x, -y];
+    // (What it draws is noted as its own: dev mode takes away just that, Builder.owner.)
+    const was = builder.owner;
+    builder.owner = b.id ?? null;
     const kind = this.design(new Mesh(builder, { lod: 'far', at, coarse: true }), b, ring, area, names, near);
     if (this.lazy) {
       const key = `${Math.floor(at[0] / CELL)}|${Math.floor(at[1] / CELL)}`;
       // Its outline and top, so the camera can tell when it is inside it (scene.js shows the cell's far version then:
       // seen from inside, a wall is not drawn, but the sides of its windows' openings would be).
-      const top = this.ground(x, y) + (LOOKS[b.id]?.height ?? LOOKS[b.name]?.height ?? heightOf(b)) + 3;
-      this.shells.push([key, b.rings[0], top]);
+      const top = this.ground(x, y) + (b.fixedHeight ? +b.height : LOOKS[b.id]?.height ?? LOOKS[b.name]?.height ?? heightOf(b)) + 3;
+      this.shells.push([key, b.rings[0], top, b.id]);
       if (!this.lazy.has(key)) this.lazy.set(key, []);
       // All it needs to be built again anywhere (the page's thread, for a tile built in a worker): the way to the street.
       this.lazy.get(key).push([b, names, near, this.streetDir(x, y)]);
     } else this.design(new Mesh(builder, { lod: 'detail', at, solid: false }), b, ring, area, names, near);
+    builder.owner = was;
     if (kind) this.counts[kind] = (this.counts[kind] ?? 0) + 1;
     return kind;
   }
@@ -319,6 +330,7 @@ export class Designs {
       const [ring, area] = ringCcw(b.rings[0]);
       const [x, y] = centroid(ring);
       this.streetDir = () => dir;
+      builder.owner = b.id ?? null;
       this.design(new Mesh(builder, { lod: 'detail', at: [x, -y], solid: false }), b, ring, area, names, near);
     }
     this.streetDir = streetDir;
@@ -327,14 +339,22 @@ export class Designs {
 
   design(M, b, ring, area, names, near) {
     let look = LOOKS[b.id] ?? (b.name ? LOOKS[b.name] : null) ?? null;
-    const h = look?.height ? +look.height : heightOf(b);
-    let kind = look ? 'landmark' : archetype(b, h, area, names);
+    const h = b.fixedHeight ? +b.height : look?.height ? +look.height : heightOf(b);
+    // (Of its height as the map has it, if dev mode has made it taller or shorter: it is still the kind it was.)
+    const kh = b.kindHeight ?? h;
+    let kind = look ? 'landmark' : archetype(b, kh, area, names);
     // Built as a house whatever its use says: the Jenison Museum, an old house with a turret.
     const featured = FEATURED[b.name];
     if (featured) { kind = 'heritage'; look = null; }
+    // Built as another kind by hand (dev mode's edits.js), or as one of the landmarks looks, or in other materials.
+    const styled = b.look && LOOKS[b.look] ? 'landmark' : b.style && this[`b_${b.style}`] ? b.style : null;
+    if (styled) { kind = styled; look = styled === 'landmark' ? LOOKS[b.look] : null; }
+    if (b.wall || b.roof || b.glass) {
+      M.remap = (m) => (b.wall && WALLS.test(m) ? b.wall : b.roof && ROOFS.test(m) ? b.roof : b.glass && GLAZING.test(m) ? b.glass : m);
+    }
     const c0 = centroid(ring);
-    if (!this.creative && !look && !featured) {
-      if (['house', 'townhouse', 'apartments'].includes(kind) && inHeritageHill(...c0) && area >= 55 && area <= 700 && h <= 18) kind = 'heritage';
+    if (!this.creative && !look && !featured && !styled) {
+      if (['house', 'townhouse', 'apartments'].includes(kind) && inHeritageHill(...c0) && area >= 55 && area <= 700 && kh <= 18) kind = 'heritage';
       else if (CORE_KINDS.includes(kind) && Math.hypot(c0[0] - CORE[0], c0[1] - CORE[1]) < CORE[2]) {
         // Downtown, the buildings the table does not name look as 3d-city dressed them.
         let cl = coreLook(b, h, b.id);

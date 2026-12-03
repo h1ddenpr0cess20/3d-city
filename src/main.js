@@ -19,7 +19,7 @@ import { riverOf } from 'madness-engine/river';
 import { MOODS } from 'madness-engine/moods';
 import { buildCity } from './city/world.js';
 import { fullTrees } from './city/trees.js';
-import { cityGroup, cityWorld, chooseLods, primeLods, signMaterial } from './city/scene.js';
+import { cityGroup, cityWorld, chooseLods, keepGeometry, primeLods, signMaterial } from './city/scene.js';
 import { paintAtlas } from './city/storefronts.js';
 import { createMetro } from './city/stream.js';
 import { SURFACES, paintSurfaces } from './city/surfaces.js';
@@ -29,12 +29,16 @@ import { FORD_GRAVE, ROSA_PARKS, VITESSE } from './city/landmarks.js';
 import { createBeacon } from './waypoint.js';
 import { createHud } from './hud.js';
 import { createFlags } from './flags.js';
+import { rayHit } from './city/pick.js';
+import { createDevMode, loadEdits, takeView } from './devmode.js';
+import { createLive } from './live.js';
 import { nightTick, setNight } from './city/night.js';
 import { createDrive } from './drive.js';
 import { createSpire } from './spire.js';
 import { PLAYERS, PLAYER_LIST } from './players.js';
 import { loadAddresses, search as searchAddresses } from './addresses.js';
 import { driveRoads, driveLots } from './city/ground.js';
+import { pavingLots } from './city/paving.js';
 
 const STEP = 1 / 120;
 const params = new URLSearchParams(location.search);
@@ -49,6 +53,13 @@ const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar,
 );
 // Downtown's bars, restaurants and shops, for their signs (scripts/metro.py `places`), if they have been fetched.
 const places = await get('places').catch(() => null);
+// The parking lots and the paving downtown and round it, as laid by hand and made whole (scripts/paving.mjs).
+const paving = await get('paving').catch(() => null);
+// The city as fixed by hand in dev mode (devmode.js, public/data/edits.json): ` to open it, under `npm run dev` or with ?dev.
+const DEV = import.meta.env.DEV || params.has('dev');
+const edits = await loadEdits(import.meta.env.BASE_URL);
+// Dev mode edits the meshes as they stand (src/live.js): they keep their corners after they are on the card.
+keepGeometry(DEV);
 
 // The ground's textures paint in workers while the city is built here.
 let paintedCount = 0;
@@ -61,12 +72,13 @@ const hasMetro = params.get('metro') !== '0' && await fetch(`${metroBase}index.j
 await say(`raising ${buildings.length.toLocaleString()} buildings…`);
 // The greater area's heights, for downtown's ground past its edge, where its streets run on into the tiles.
 const outer = hasMetro ? await fetch(`${metroBase}elevation.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green, places }, { alone: !hasMetro, outer });
+const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green, places, edits, paving }, { alone: !hasMetro, outer });
 let parts = city.builder.finish();
 // The builder's own lists are done with once they are typed arrays.
 city.builder.parts.clear();
 
-const { createView, HOME } = defineView({ home: { pitch: 0.82, zoom: 0.9 }, limits: { zoom: [0.3, 40], pitch: [0.18, 1.5] } });
+// (In dev mode the camera comes in closer, for fine work.)
+const { createView, HOME } = defineView({ home: { pitch: 0.82, zoom: 0.9 }, limits: { zoom: [DEV ? 0.04 : 0.3, 40], pitch: [0.18, 1.5] } });
 const host = document.getElementById('game');
 await say('lighting the sky…');
 const stage = await createStage(host, {
@@ -119,12 +131,14 @@ parts = null;
 scene.add(group);
 // The physics: downtown's piece, and the tiles' as they are built round it.
 const world = new Worlds();
-world.add(cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks, true));
+const coreWorld = world.add(cityWorld(World, city.builder.solid, city.bounds, city.builder.trunks, true));
+// (Whose its triangles are, by number: dev mode takes away just a building's or a road's.)
+coreWorld.owners = city.builder.solidOwners;
 city.builder.solid = [];
 const t = city.terrain;
 const metro = hasMetro ? await createMetro({
   GFX, scene, World, worlds: world, bounds: city.bounds, painted, coreLevel: t.waterLevel, base: metroBase,
-  hole: t.drawn,
+  hole: t.drawn, edits, paving,
 }) : null;
 /** The ground's height at (x, z) meters: downtown's, a built tile's, or the far ground's. */
 const groundAt = (x, z) => {
@@ -162,7 +176,9 @@ function startPoint() {
   }
   return best ?? { x: 0, z: 0 };
 }
-const spot = startPoint();
+// (Or, after dev mode's Rebuild, where the camera was.)
+const saved = DEV ? takeView() : null;
+const spot = saved ?? startPoint();
 const [sx, sz] = toTiles(spot.x, spot.z);
 const sy = city.terrain.heightAt(spot.x, spot.z) / SCALE + RADIUS + 0.4;
 const start = [sx, sy, sz];
@@ -172,7 +188,7 @@ placeBall(ball, ...start);
 
 // Drive mode (V): the player is kept on the roads (drive.js). The roads of downtown, and of each tile as it is built.
 const drive = createDrive();
-drive.add('core', driveRoads(roads), driveLots(infrastructure));
+drive.add('core', driveRoads(roads), [...driveLots(infrastructure), ...pavingLots(paving, 'core')]);
 const metersOf = () => [ball.x * SCALE + city.bounds.x0, ball.z * SCALE + city.bounds.z0];
 /** Puts the player on the nearest road, if there is one near. */
 function snapToRoad() {
@@ -318,11 +334,14 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { if (['KeyX', 'PageUp'].includes(e.code)) climbKeys.delete(1); else if (['KeyZ', 'PageDown'].includes(e.code)) climbKeys.delete(-1); });
 addEventListener('blur', () => climbKeys.clear());
 const FLY = { speed: 60, boost: 200, climb: 45, floor: 6, ceiling: 1800 };
+/** Dev mode's camera: flying, free of the player (hidden), down to half a meter over the ground. */
+let devCam = false, devWasFlying = false;
 function takeOff() {
   const [wx, wz] = metersOf();
-  flight = { x: ball.x, y: Math.max(ball.y, groundAt(wx, wz) / SCALE) + 60 / SCALE, z: ball.z, vx: 0, vz: 0 };
+  // (In dev mode from where the camera is looking, not high over it.)
+  flight = { x: ball.x, y: Math.max(ball.y, groundAt(wx, wz) / SCALE) + (devCam ? 2 : 60) / SCALE, z: ball.z, vx: 0, vz: 0 };
   pinned = null;
-  hud.toast('Flying: W A S D to go, X up, Z down, Shift for speed, B to land');
+  if (!devCam) hud.toast('Flying: W A S D to go, X up, Z down, Shift for speed, B to land');
 }
 function touchDown() {
   if (!flight) return;
@@ -374,8 +393,12 @@ function settleAtAddress() {
 function toWorld(px, py) {
   const r = stage.renderer.domElement.getBoundingClientRect();
   const ndc = new GFX.Vector3(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1, 0.5).unproject(stage.camera);
-  const o = stage.camera.position, d = ndc.sub(o).normalize();
+  const o = new GFX.Vector3().setFromMatrixPosition(stage.camera.matrixWorld), d = ndc.sub(o).normalize();
   const at = (t) => [(o.x + d.x * t) * SCALE + city.bounds.x0, (o.y + d.y * t) * SCALE, (o.z + d.z * t) * SCALE + city.bounds.z0];
+  // What the ray meets first, as the ball would (the ground, a street, a bridge, a roof); failing that, the ground's
+  // heights (where there is no piece of the ball's world: a tile not built yet).
+  const hit = rayHit(world, [o.x, o.y, o.z], [d.x, d.y, d.z]);
+  if (hit !== null) return at(hit);
   let last = 0;
   for (let t = 0.25; t < 1500; t *= 1.04) {
     const [x, y, z] = at(t);
@@ -399,6 +422,35 @@ const flags = createFlags({
   go: (f) => { teleport(f.point[0], f.point[2]); Object.assign(stage.view.aim, f.camera); Object.assign(stage.view, f.camera); stage.view.step(1, true); },
   toScene: (x, y, z) => [(x - city.bounds.x0) / SCALE, y / SCALE, (z - city.bounds.z0) / SCALE],
 });
+
+// The edits made to the city as it stands (dev mode).
+const live = DEV ? createLive({
+  GFX, scene, city, group, world: coreWorld, worlds: world, World, metro, painted, SCALE,
+  // Every building's outline ([cell, ring, top, id]): which building a porch beside one is part of.
+  *shells() { yield* city.builder.designs?.shells ?? []; if (metro) yield* metro.shells(); },
+  // The shops' boards as built, to edit.
+  *boards() { yield* city.boards ?? []; if (metro) yield* metro.boards(); },
+  // Every road built ([key, line, width]), for a road laid by hand to stop its paint at, and to lie over.
+  *roads() { yield* city.pick.roads; if (metro) yield* metro.roads(); },
+}) : null;
+// (For looking into from the console: `devLive`.)
+if (live) globalThis.devLive = live;
+const devmode = DEV ? createDevMode({
+  GFX, stage, edits, metro, toWorld, groundAt, host, toast: (m) => hud.toast(m), swatch: (n) => live.swatch(n),
+  // Open, the camera flies free (W A S D, X up, Z down) and the player is put away; closed, the player is put down
+  // where the camera is (unless it was flying before).
+  onToggle(on) {
+    if (on === devCam) return;
+    if (on) { devWasFlying = hud.flying; devCam = true; if (!hud.flying) hud.setFly(true); }
+    else { devCam = false; if (!devWasFlying) hud.setFly(false); }
+  },
+  live,
+  toScene: (x, y, z) => [(x - city.bounds.x0) / SCALE, y / SCALE, (z - city.bounds.z0) / SCALE],
+  view: () => ({ x: ball.x * SCALE + city.bounds.x0, z: ball.z * SCALE + city.bounds.z0, camera: { yaw: stage.view.yaw, pitch: stage.view.pitch, zoom: stage.view.zoom } }),
+  *shells() { yield* city.builder.designs?.shells ?? []; if (metro) yield* metro.shells(); },
+  *roads() { yield* city.pick.roads; if (metro) yield* metro.roads(); },
+  *trees() { for (const list of city.builder.fullTrees?.values() ?? []) yield* list; if (metro) yield* metro.trees(); },
+}) : null;
 
 const input = createInput(host, {
   presses: { ...PRESSES, KeyR: 'restart' },
@@ -470,12 +522,15 @@ let accumulator = 0, boostK = 1;
 let pinned = null;
 stage.target.set(...start);
 stage.view.step(1, true);
+if (saved?.camera) { Object.assign(stage.view.aim, saved.camera); Object.assign(stage.view, saved.camera); stage.view.step(1, true); }
 // The buildings round the start in full detail before the city is shown, not sharpening as you watch.
 await say('finishing the buildings…');
 primeLods(group, stage.target.x, stage.target.z);
 if (metro) {
   // A tile built under a ball that was waiting for it: the ball is put back on its ground.
   metro.onTile = (key, tile) => {
+    // (Built with dev mode's edits: what was made of them here, beside it, is let go.)
+    live?.tileBuilt(key);
     drive.add(key, tile.drive ?? [], tile.lots ?? []);
     if (hud.drive) snapToRoad();
     const bx = ball.x * SCALE + city.bounds.x0, bz = ball.z * SCALE + city.bounds.z0;
@@ -490,7 +545,11 @@ await cast();
 document.getElementById('loading').classList.add('done');
 console.log('ready in', Math.round(performance.now()), 'ms');
 
+// `?dev` opens it at once.
+if (devmode && params.has('dev')) devmode.toggle(true);
 stage.run((dt) => {
+  devmode?.update();
+  if (avatar) avatar.group.visible = !devCam;
   spire?.update(dt);
   {
     // Turn the current to the river's way where the camera is, smoothly, so a bend is not a jolt.
@@ -536,7 +595,7 @@ stage.run((dt) => {
     flight.vz += (az * sp - flight.vz) * Math.min(1, dt * 3);
     flight.x += flight.vx * dt; flight.z += flight.vz * dt;
     const fx = flight.x * SCALE + city.bounds.x0, fz = flight.z * SCALE + city.bounds.z0;
-    flight.y = Math.max(groundAt(fx, fz) / SCALE + FLY.floor / SCALE, Math.min(FLY.ceiling / SCALE, flight.y + dir * (boosting ? 2.4 : 1) * FLY.climb / SCALE * dt));
+    flight.y = Math.max(groundAt(fx, fz) / SCALE + (devCam ? 0.5 : FLY.floor) / SCALE, Math.min(FLY.ceiling / SCALE, flight.y + dir * (boosting ? 2.4 : 1) * FLY.climb / SCALE * dt));
     if (metro) {
       const [ex0, ez0, ex1, ez1] = metro.edge.map((v, i) => (v - (i % 2 ? city.bounds.z0 : city.bounds.x0)) / SCALE);
       flight.x = Math.max(ex0 + 2, Math.min(ex1 - 2, flight.x)); flight.z = Math.max(ez0 + 2, Math.min(ez1 - 2, flight.z));

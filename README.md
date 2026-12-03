@@ -21,8 +21,46 @@ T opens the places to go to (the landmarks, the neighborhoods, the venues, the t
 
 See `docs/next.md` for what is planned and how to pick it up.
 
-`npm run audit` rolls a ball along every street and path (downtown and a spread of the greater city's tiles, or `node scripts/audit.mjs all`) and lists where it sticks or falls, and what is in its way.
-`?texture=2048` paints the ground at full resolution (default 1536; 1024 loads fastest); `?mood=noir` shoots it in any of the engine's moods; `?sky=dawn|dusk|storm|night` changes the time of day.
+## Dev mode: editing the city by hand
+
+Under `npm run dev` (or with `?dev`, which opens it straight away), the **🛠 Dev** button, **`** (the backtick key) or F9 opens dev mode: a city builder's tools over the game. With a tool chosen, the mouse uses it; the keys still move the ball and the view, and the camera comes in closer than usual for fine work. Esc puts the tool down.
+
+Every edit shows at once, made to the city as it stands:
+- The ground, and everything standing on it, rises and falls under the brush.
+- The ball rolls on the new ground.
+- Buildings, trees, roads and paint appear or go as you make them.
+
+**Rebuild** builds the whole city again with the edits, with your camera where it was, as it will be built from then on. Rebuild is only needed to tidy up: where a stroke has bent the ground under a street or a building, the street can show grass poking through it and the building can lean until then. And paint: in a city built with it, the ground under paint (and a lawn or lot under it) is not drawn, while paint laid since lies a couple of centimeters over the ground, which can show through it from far off.
+
+- **Land**: Raise, Lower / dig, Smooth, Flatten (to the height where the stroke starts) and Level (to a height set; Alt+click samples one). Drag them as a brush, with its size and strength set. The ground is a grid of points 8 m apart, so a brush narrower than that barely changes it.
+- **Ground**:
+  - **Paint**: lays any surface the city is drawn in. That covers the ground's own surfaces, the roofs' and facades', and every building material in every color the designs use.
+  - **Paint can**: click a surface to fill all of it that joins up, as far as the reach set, with the surface chosen. It fills only what you can see of that surface: the grass between a street and a sidewalk, not the ground under them.
+  - **Eyedropper**: click any surface to paint with it. Alt+click does the same from Paint or the paint can.
+  - **Water**: a pond, dug out and filled.
+- **Shapes** for Paint, Water and Building:
+  - Polygon: click round it, then press Enter or double-click.
+  - Rectangle: drag corner to corner, square to the view.
+  - Circle: drag from its middle.
+  - Lasso: drag round it.
+  - Path: click along it, as wide as set.
+  - While clicking points, a right click takes back the last one.
+- **Build**:
+  - Road: any kind of road, from a freeway to a footpath, optionally with sidewalks each side.
+  - Building: built as any kind of building, or as any downtown landmark looks, to any height, and with walls, roof and glass in any material.
+  - Tree: click to plant one.
+- **Edit**:
+  - Select: click a building to restyle it in the same ways, change its height, or move it. To move it, use Move and then click where it goes. Arrow keys nudge it 1 m (5 m with Shift), [ ] turn it 15°, and Delete removes it.
+  - Delete road: click a road or path.
+  - Cut trees: a brush.
+  - Move tree: click one, then where it goes.
+  - Signs: click a shop's board to pick it. ← → slide it along its wall (Shift for 1 m steps), ↑ ↓ raise or lower it, and Delete takes it down. Type new words and press Enter to change them. Click a wall with no board on it to put one up with the words typed.
+
+Undo is Ctrl+Z. The edits are saved as you make them to `public/data/edits.json` (`src/city/edits.js` says what each one is), so they can be committed. Without the dev server they are kept in the browser instead, with a button to download the file. `src/live.js` makes them to the city as it stands.
+
+To build your edits into the code, run `npm run bake` (it merges `public/data/edits.json` into `src/city/edits.baked.js`, then asks whether to empty the file; `--yes` empties it without asking, `--keep` leaves it, and away from a terminal it is left unless `--yes`), or `npm run bake -- path/to/edits.json` for a file downloaded from dev mode. Commit `src/city/edits.baked.js`: the city loads it ahead of the file and the browser's edits, an edit already baked (same id) is not added twice, and Undo leaves baked edits alone. `npm run bake -- --list` shows what is baked; `--remove ID` takes one out (`--remove 'gap*'`: every one whose id starts so); `--dry` changes nothing.
+
+(The ground painted by hand on the ground, the lots, downtown's cement, the grass, brick and plazas, is no longer baked as paint: `scripts/paving.mjs` made it whole, the slivers and pockets left between the fills and against the streets, sidewalks and walls paved, and wrote it to `public/data/paving.json`, which the city lays as its own ground. To make it again from the fills as painted: `git show 9441ada:src/city/edits.baked.js > /tmp/fills.js && node --max-old-space-size=12000 scripts/paving.mjs /tmp/fills.js`. Paint on decks and roofs is still baked as paint.) `npm run fill-gaps` builds the city as the game does and finds the strips of bare ground under 0.9 m wide, and the pockets of 30 m² or less shut in, left beside painted work, downtown and in every tile with paint in it, and adds a patch over each to `public/data/edits.json` to bake. It works them out from the city without the patches of an earlier run: if those are baked, `npm run bake -- --remove 'gap*'` first.
 
 ## Where it comes from
 
@@ -57,8 +95,11 @@ Other tall buildings are given a mix of the same.
 - `scripts/trees.py` finds the trees from the lidar's canopy and the aerial photo's green (about 6,900 of them), and reads each building's roof color from the photo; the city plants the engine's own oaks, birches and pines and roofs each building in white or gray membrane, gravel, a planted roof or shingles to match.
 
 - The lamps are black cast-iron ornamental posts (as the Rosa Parks photographs show) along the streets (every 64–80 m on the main ones, and on side streets only in the heart of downtown), off the roadway and out of the buildings; there is one Blue Bridge, the footbridge over the river between the Pearl and Fulton Street bridges, a blue steel through truss with stone piers.
-- Bridges are worked out from the map's `is_bridge` stretches and levels (`src/city/bridges.js`): each deck rides between its banks and, wherever it passes over another street, rail or path, is raised to clear it and comes down again at road grade, so the street underneath stays open for the ball. Walls go down to the ground only where the deck carries on over land with nothing under it. The skywalks (walkways between buildings, such as the Van Andel Arena–DeVos Place Skywalk) are enclosed tubes seven meters up that the ball cannot touch.
+- Bridges are worked out from the map's `is_bridge` stretches and levels (`src/city/bridges.js`): each deck rides between its banks and, wherever it passes over another street, rail or path, is raised to clear it and comes down again at road grade, so the street underneath stays open for the ball. Walls go down to the ground only where the deck carries on over land with nothing under it. Over the river a deck clears the water by a boat's height, and climbs to it at road grade from its banks, not in a step at the water's edge. A deck too low to pass under is banked with earth down to the ground on each side, each stretch of the bank sloping straight out from the road there. The skywalks (walkways between buildings, such as the Van Andel Arena–DeVos Place Skywalk) are enclosed tubes seven meters up that the ball cannot touch.
 - Whether the ground between buildings is lawn or pavement is read from the aerial photo's green (`public/data/green.json`, 8 m cells), not guessed.
+- Every street has its sidewalks as dev mode's Road tool lays them (`src/city/streets.js`): 2.2 m wide, tight against each curb, on both sides downtown, and in the greater city along the stretches of a side the map has one (not on along the front of a lot or a yard it has none along), in place of the map's own, which OpenStreetMap draws meters off the curb with grass between. Not on a highway or a ramp, nor inside a divided road's median. A street over or under a bridge, and the streets running into it (its ramps), keep the map's own sidewalks, which the bridge is built with.
+- The parking lots and downtown's paving from the sidewalks to the buildings are as laid by hand in dev mode, made whole (`public/data/paving.json`, `src/city/paving.js`): no slivers of grass between one fill and the next or against a curb or a wall, and the corners of asphalt a junction leaves past its curbs paved over. Under and between US-131's carriageways and ramps, where a lot was laid, the cement laid round it is lot too. In drive mode the lots are driven on, the hand-laid ones as well as the map's.
+- Downtown, the river's edge follows the map's river outline, not the 4 m grid: the ground is cut along it, a low wall of concrete (or earth, out of town) shows its edge down to the bed, the bank stands a little over the water, and the Riverwalk's wall runs smooth along it.
 
 ## Downtown as it is, and the rest as a city like it
 
@@ -78,6 +119,8 @@ The core of downtown (some 700 m round Rosa Parks Circle, `CORE` in `src/city/lo
 Everything is built in the page from those JSON files (`src/city/`), in about a second:
 
 - `terrain.js`: the SRTM grid resampled to 8 m cells, with the Grand River's bed cut into it.
+- `streets.js`: each street's sidewalks (as the Road tool lays them).
+- `paving.js`: the ground laid by hand, made whole (`public/data/paving.json`, from `scripts/paving.mjs`): lots, paving, grass, brick.
 - `ground.js`: streets, pavements, crossings, rails and bridges laid over the ground as draped ribbons; parks and car parks as draped polygons.
 - `buildings.js`: every footprint extruded into walls in whole stories of the engine's facades (office glass, brick, shopfront, clapboard house, parking deck), with hip roofs on houses and flat roofs on the rest.
 - `surfaces.js`: the asphalt, concrete and turf, painted in workers by the engine's `textures/road` and `textures/ground`, which model what they are made of (stones in binder, cement paste with sand and bugholes, individual blades of grass).

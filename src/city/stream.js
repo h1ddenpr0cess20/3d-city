@@ -13,30 +13,58 @@ import { BASE, SCALE } from './config.js';
 
 const WORKERS = Math.max(1, Math.min(3, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2));
 
-export async function createMetro({ GFX, scene, World, worlds, bounds, painted, coreLevel, hole, base, near = 900, far = 1700, onTile = null }) {
+export async function createMetro({ GFX, scene, World, worlds, bounds, painted, coreLevel, hole, base, edits = [], paving = null, near = 900, far = 1700, sight = 3400, onTile = null }) {
   const get = (name) => fetch(`${base}${name}.json`).then((r) => (r.ok ? r.json() : null));
   const [index, elevation, waterLevel] = await Promise.all(['index', 'elevation', 'water-level'].map(get));
   if (!index) return null;
-  const shared = metroShared({ index, elevation, waterLevel, coreLevel, hole });
+  const shared = metroShared({ index, elevation, waterLevel, coreLevel, hole, edits, paving });
 
   // The far ground and the far city: one group per tile, and one past the edge, made in a worker of their own.
+  // Only what lies within `sight` meters of the ball (the camera's far plane is 3300): the tiles' far ground and far
+  // city are made, in the worker, as the ball comes within it, and let go as it goes off, so the whole map is never held.
   const backdrops = new Map();
+  const wantedBackdrop = new Set();
   const farCity = await get('far');
   const maker = new Worker(new URL('./metro.worker.js', import.meta.url), { type: 'module' });
   maker.onmessage = ({ data }) => {
     if (data.error) { console.error('far city:', data.error); return; }
     if (!data.backdrop) return;
     for (const [key, parts] of data.backdrop) {
-      const g = cityGroup(GFX, parts, bounds, painted);
+      // (Let go of before it came back: not wanted any more.)
+      if (!wantedBackdrop.has(key) || backdrops.has(key)) continue;
+      // (Never edited, so dev mode keeps no copy of it.)
+      const g = cityGroup(GFX, parts, bounds, painted, null, { keep: false });
       g.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = true; } });
       g.visible = tiles.get(key)?.state !== 'built';
       scene.add(g);
       backdrops.set(key, g);
     }
-    maker.terminate();
   };
-  maker.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole } });
-  maker.postMessage({ backdrop: true, far: farCity });
+  maker.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole, edits, paving } });
+  let farSent = false;
+  /** The far ground of the tiles within sight of (x, z), asked for if it is not made, and of those beyond it, dropped. */
+  function seeBackdrop(x, z) {
+    const ask = [];
+    const X1 = index.x0 + index.ni * index.tile, Z1 = index.z0 + index.nj * index.tile;
+    for (let j = 0; j < index.nj; j++) for (let i = 0; i < index.ni; i++) {
+      const key = `${i},${j}`, d = distance(i, j, x, z);
+      if (d < sight && !wantedBackdrop.has(key)) { wantedBackdrop.add(key); ask.push(key); }
+      else if (d > sight * 1.25 && wantedBackdrop.has(key)) dropBackdrop(key);
+    }
+    // The ground past the map's edge, while the edge is within sight.
+    const outside = Math.hypot(Math.max(index.x0 - x, 0, x - X1), Math.max(index.z0 - z, 0, z - Z1));
+    if (outside < sight && !wantedBackdrop.has('edge')) { wantedBackdrop.add('edge'); ask.push('edge'); }
+    else if (outside > sight * 1.25 && wantedBackdrop.has('edge')) dropBackdrop('edge');
+    if (ask.length) { maker.postMessage({ backdrop: true, only: ask, far: farSent ? null : farCity }); farSent = true; }
+  }
+  function dropBackdrop(key) {
+    wantedBackdrop.delete(key);
+    const g = backdrops.get(key);
+    if (!g) return;
+    scene.remove(g);
+    g.traverse((m) => m.geometry?.dispose());
+    backdrops.delete(key);
+  }
 
   // Every tile but those downtown covers whole.
   const covered = (i, j) => { const [x0, z0, x1, z1] = tileBox(index, i, j); return x0 >= hole[0] - 1 && z0 >= hole[1] - 1 && x1 <= hole[2] + 1 && z1 <= hole[3] + 1; };
@@ -44,6 +72,8 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
   const tiles = new Map(); // key -> { state: 'asked' | 'built', group, world, ground, names }
   const queue = [];
   const pool = [];
+  // Which edits the workers were last given (dev mode's): each is given them again only when it builds a tile.
+  let editsVersion = 0;
   for (let n = 0; n < WORKERS; n++) {
     const w = new Worker(new URL('./metro.worker.js', import.meta.url), { type: 'module' });
     const ready = new Promise((resolve) => {
@@ -51,7 +81,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     });
     w.onerror = (e) => console.error('metro worker:', e.message ?? e);
     // The grid and the ground are handed over, not fetched again.
-    w.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole } });
+    w.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole, edits, paving } });
     pool.push({ w, busy: false, ready });
   }
 
@@ -68,6 +98,8 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
       else if (tiles.get(job.key) === t) place(job.key, t, data.tile);
       give(worker);
     };
+    // (The edits made in dev mode since it last had them, only when it is to build with them.)
+    if (worker.edits !== editsVersion) { worker.w.postMessage({ edits: shared.edits }); worker.edits = editsVersion; }
     worker.w.postMessage({ i: job.i, j: job.j, file: job.file, base });
   }
 
@@ -81,8 +113,10 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     ]);
     scene.add(group);
     const world = cityWorld(World, built.solid, bounds, built.trunks, built.reach);
+    // (Whose its triangles are, by number: dev mode takes away just a building's or a road's.)
+    world.owners = built.solidOwners ?? [];
     worlds.add(world);
-    Object.assign(t, { state: 'built', group, world, ground: built.ground, names: built.names, lamps: built.lamps ?? [], drive: built.drive ?? [], lots: built.lots ?? [] });
+    Object.assign(t, { state: 'built', group, world, shells: built.shells ?? [], roads: built.roads ?? [], boards: built.boards ?? [], trees: built.trees ?? [], ground: built.ground, names: built.names, lamps: built.lamps ?? [], drive: built.drive ?? [], lots: built.lots ?? [] });
     const b = backdrops.get(key);
     if (b) b.visible = false;
     metro.onTile?.(key, t);
@@ -111,6 +145,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     index, shared, onTile, onDrop: null,
     /** Asks for the tiles near (x, z) meters, nearest first, and lets go of the far ones; call as the ball moves. */
     update(x, z) {
+      seeBackdrop(x, z);
       const wanted = [];
       for (const [key, f] of files) {
         const d = distance(f.i, f.j, x, z);
@@ -150,6 +185,13 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
       const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
       return Math.max(coreLevel + 0.3, (heights[j][i] * (1 - tx) + heights[j][i + 1] * tx) * (1 - tz) + (heights[j + 1][i] * (1 - tx) + heights[j + 1][i + 1] * tx) * tz - BASE);
     },
+    /** For dev mode: the built tiles' buildings ([cell, ring, top, id]), roads ([key, line, width]) and trees ([cell, [placed]]). */
+    *shells() { for (const t of tiles.values()) if (t.shells) yield* t.shells; },
+    *roads() { for (const t of tiles.values()) if (t.roads) yield* t.roads; },
+    *boards() { for (const [key, t] of tiles) if (t.boards) for (const s of t.boards) yield { ...s, tile: key }; },
+    *trees() { for (const t of tiles.values()) if (t.trees) for (const [, list] of t.trees) yield* list; },
+    /** The edits made in dev mode, for the tiles built from now on. */
+    setEdits(list) { shared.edits = list; editsVersion++; },
     /** The street lamps of the built tiles: [x, y, z] meters, where each one's light hangs. */
     *lamps() { for (const t of tiles.values()) if (t.lamps) yield* t.lamps; },
     /** The named streets of the built tiles: [{ name, line }]. */

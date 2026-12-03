@@ -246,7 +246,7 @@ export class Terrain {
    * it (ground.js coverOf): what of it the paint covers is not drawn (it is never seen, and a few centimeters under the
    * paint the two flickered through each other further off, the grass all over a fill), though it is rolled on still.
    */
-  mesh(builder, { grass: grassMaterial = 'surface:grass', paved: pavedMaterial = 'road:concrete', built = null, skip = null, cover = null, stone = null } = {}, tile = 1.5) {
+  mesh(builder, { grass: grassMaterial = 'surface:grass', paved: pavedMaterial = 'road:concrete', built = null, skip = null, cover = null } = {}, tile = 1.5) {
     const { nx, nz, cell } = this;
     const green = [[1, 1, 1], [1.08, 1.06, 1], [0.92, 0.96, 0.92], [1.04, 1.1, 0.96]];
     const gray = [[1, 1, 1], [1.05, 1.04, 1.02], [0.94, 0.94, 0.94], [0.98, 0.97, 1.0]];
@@ -267,17 +267,12 @@ export class Terrain {
         const uv = (q) => [q[0] / tile, q[2] / tile];
         const urbanTile = 3;
         const k = (i * 7 + j * 13) % 4;
-        const mx = this.x0 + (i + 0.5) * cell, mz = this.z0 + (j + 0.5) * cell;
+        const urban = built ? built(this.x0 + (i + 0.5) * cell, this.z0 + (j + 0.5) * cell) : false;
+        const at = urban ? (q) => [q[0] / urbanTile, q[2] / urbanTile] : uv;
         // Under the river (all of it below the water): silt, dark as a riverbed is, not lawn seen through the shallows.
         const level = this.surface ? this.surface(a[0], a[2]) : this.waterLevel;
-        const wet = level !== null && level !== undefined && Math.max(a[1], b[1], c[1], d[1]) < level - 0.02;
-        // (`stone`: paved as the sidewalks are, in their stone and color, so the two are one paving.)
-        const paving = !wet && stone ? stone(mx, mz) : false;
-        const urban = paving || (built ? built(mx, mz) : false);
-        const at = urban ? (q) => [q[0] / urbanTile, q[2] / urbanTile] : uv;
-        const under = !urban && wet;
-        const material = paving ? 'road:sidewalk' : urban ? pavedMaterial : under ? 'ground:riverbed' : grassMaterial;
-        const color = paving ? [1.0, 0.98, 0.94] : urban ? gray[k] : under ? [1, 1, 1] : green[k];
+        const under = !urban && level !== null && level !== undefined && Math.max(a[1], b[1], c[1], d[1]) < level - 0.02;
+        const material = urban ? pavedMaterial : under ? 'ground:riverbed' : grassMaterial, color = urban ? gray[k] : under ? [1, 1, 1] : green[k];
         // Each of the cell's two triangles, or what of it no paint covers.
         for (const [s, A, B, C, nA, nB, nC] of [[0, a, b, c, ns[0], ns[1], ns[2]], [1, a, c, d, ns[0], ns[2], ns[3]]]) {
           const over = cover?.at(i, j, s);

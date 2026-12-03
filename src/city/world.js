@@ -9,7 +9,8 @@ import { dress, drape, groundRoads, lay, roadOwner, skirt, widthOf } from './gro
 import { Terrain } from './terrain.js';
 import { drawMedians, drawPonds, editData, editSigns, editTrees, paintCover, paintGround, roadKey, shapeGround } from './edits.js';
 import { areaOf, buildingIndex, inside, sampleLine, unit } from './geometry.js';
-import { frontage, siteLots, walkStreets, yarded } from './streets.js';
+import { walkStreets } from './streets.js';
+import { pavingOf } from './paving.js';
 import { rangesOf, skywalks } from './bridges.js';
 import { blockedBy, plant } from './trees.js';
 import { lamps } from './furniture.js';
@@ -360,13 +361,8 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
   // The ground painted by hand in dev mode (edits.js), cut along the ground's triangles: what it covers of the ground,
   // and of the layers laid on it under it, is not drawn.
   const painted = paintCover(terrain, data.edits, own, hole), cover = painted.cover;
-  // Downtown proper (where the buildings that stand on their sidewalks, not houses in their yards, cover more than
-  // 15% of the ground round about): the open ground is paved in the sidewalks' stone, curb to wall, as it is there;
-  // the parks' and the lawns' grass the map draws lies over it.
-  const center = tile ? null : density(data.buildings.filter((b) => !yarded(b)), terrain);
   terrain.mesh(builder, {
     grass: 'ground:turf', paved: 'road:concrete', built: paved, cover,
-    stone: center ? (x, z) => center(x, z) > 0.15 : null,
     skip: tile || reach ? (x, z) => x < own[0] || x > own[2] || z < own[1] || z > own[3] || (hole && x > hole[0] && x < hole[2] && z > hole[1] && z < hole[3]) : null,
   });
   if (alone && !tile) terrain.skirt(builder, 'ground:turf');
@@ -396,18 +392,11 @@ export function buildCity(data, { tile = null, alone = true, outer = null } = {}
     if (inside(p.rings, VITESSE[0], VITESSE[1])) drape(builder, terrain, 'road:sidewalk', p.rings, { lift: 0.14, tile: 3, color: [1.04, 1.02, 0.98], conform: true, cover });
     else drape(builder, terrain, 'road:lot', p.rings, { lift: 0.12, tile: 2, color: [1, 1, 1], conform: true, cover });
   }
-  // The parking lots the map does not draw: round its parking aisles, and the stores', workshops' and offices' lots
-  // about them and before them (streets.js), paved as its own lots are.
-  const mapLots = data.infrastructure.filter((p) => p.rings && p.subtype === 'transit' && p.class === 'parking' && !p.ctx).map((p) => p.rings);
-  for (const ring of siteLots(data.roads, data.buildings, mapLots)) drape(builder, terrain, 'road:lot', [ring], { lift: 0.12, tile: 2, color: [1, 1, 1], conform: true, cover });
-  // Downtown, the ground between the sidewalks and the buildings, lots and parks they front, paved as they are: flush
-  // under their outer edge, in their stone, so the two are one paving (streets.js).
-  if (!tile) {
-    const parks = layers.filter((l) => (LAND[l.subtype] ?? LAND[l.class])?.[0] === 'ground:lawn').map((l) => l.rings);
-    for (const q of frontage(data.roads, { buildings: data.buildings, lots: mapLots, parks })) {
-      drape(builder, terrain, 'road:sidewalk', [q], { lift: 0.15, tile: 3, color: [1.0, 0.98, 0.94], conform: true, cover });
-    }
-  }
+  // The parking lots and the paved ground between the sidewalks and the buildings, as laid by hand in dev mode and
+  // made whole (scripts/paving.mjs, public/data/paving.json): the lots just under the sidewalks, the paving just over
+  // them and over the map's lots; under the streets, but for the corners of asphalt the junctions leave sticking out
+  // past their curbs, which are paved over.
+  for (const [material, rings, lift, tile_, color] of pavingOf(data.paving, tile?.key ?? 'core')) drape(builder, terrain, material, rings, { lift, tile: tile_, color, conform: true, cover });
   // The ground painted by hand in dev mode: over the lawns, lots and pavements, under the streets.
   paintGround(builder, terrain, data.edits, own, hole, painted);
   drawPonds(builder, data.ponds);

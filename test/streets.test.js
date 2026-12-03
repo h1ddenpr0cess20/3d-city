@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WALK_OUT, siteLots, walkStreets } from '../src/city/streets.js';
-import { inside } from '../src/city/geometry.js';
+import { WALK_OUT, walkStreets } from '../src/city/streets.js';
 
 const road = (line, cls, extra = {}) => ({ line, subtype: 'road', class: cls, subclass: null, flags: null, level: null, width: null, name: null, ...extra });
 const walk = (line) => road(line, 'footway', { subclass: 'sidewalk' });
@@ -31,17 +30,4 @@ test('a divided road has no sidewalk in its median, and a street running on roun
   const ends = w.flatMap((r) => [r.line[0], r.line.at(-1)]);
   const at = (x, z) => ends.filter((e) => Math.hypot(e[0] - x, e[1] - z) < 0.05).length;
   for (const e of w.filter((r) => r.walkOf.road === p).map((r) => r.line.at(-1))) assert.equal(at(e[0], e[1]), 2, `the sidewalks meet at ${e}`);
-});
-
-test('a store has its lot round it and before it, out to its street; a house is not paved over', () => {
-  const street = road([[0, 0], [200, 0]], 'tertiary');
-  const shop = { rings: [[[60, 30], [140, 30], [140, 70], [60, 70], [60, 30]]], use: 'shop', class: null };
-  const lots = siteLots([street], [shop]);
-  const paved = (x, z) => lots.some((r) => inside([r], x, z));
-  assert.ok(paved(100, 15), 'before it, toward the street');
-  assert.ok(paved(100, 74), 'behind it');
-  assert.ok(!paved(100, 120), 'not far off');
-  const house = { rings: [[[95, 12], [105, 12], [105, 20], [95, 20], [95, 12]]], use: 'house', class: null };
-  const withHouse = siteLots([street], [shop, house]);
-  assert.ok(!withHouse.some((r) => inside([r], 100, 16)), 'not over the house');
 });

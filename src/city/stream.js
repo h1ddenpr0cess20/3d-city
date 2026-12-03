@@ -13,11 +13,11 @@ import { BASE, SCALE } from './config.js';
 
 const WORKERS = Math.max(1, Math.min(3, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2));
 
-export async function createMetro({ GFX, scene, World, worlds, bounds, painted, coreLevel, hole, base, edits = [], near = 900, far = 1700, sight = 3400, onTile = null }) {
+export async function createMetro({ GFX, scene, World, worlds, bounds, painted, coreLevel, hole, base, edits = [], paving = null, near = 900, far = 1700, sight = 3400, onTile = null }) {
   const get = (name) => fetch(`${base}${name}.json`).then((r) => (r.ok ? r.json() : null));
   const [index, elevation, waterLevel] = await Promise.all(['index', 'elevation', 'water-level'].map(get));
   if (!index) return null;
-  const shared = metroShared({ index, elevation, waterLevel, coreLevel, hole, edits });
+  const shared = metroShared({ index, elevation, waterLevel, coreLevel, hole, edits, paving });
 
   // The far ground and the far city: one group per tile, and one past the edge, made in a worker of their own.
   // Only what lies within `sight` meters of the ball (the camera's far plane is 3300): the tiles' far ground and far
@@ -40,7 +40,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
       backdrops.set(key, g);
     }
   };
-  maker.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole, edits } });
+  maker.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole, edits, paving } });
   let farSent = false;
   /** The far ground of the tiles within sight of (x, z), asked for if it is not made, and of those beyond it, dropped. */
   function seeBackdrop(x, z) {
@@ -81,7 +81,7 @@ export async function createMetro({ GFX, scene, World, worlds, bounds, painted, 
     });
     w.onerror = (e) => console.error('metro worker:', e.message ?? e);
     // The grid and the ground are handed over, not fetched again.
-    w.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole, edits } });
+    w.postMessage({ init: { index, elevation, waterLevel, coreLevel, hole, edits, paving } });
     pool.push({ w, busy: false, ready });
   }
 

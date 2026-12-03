@@ -38,6 +38,7 @@ import { createSpire } from './spire.js';
 import { PLAYERS, PLAYER_LIST } from './players.js';
 import { loadAddresses, search as searchAddresses } from './addresses.js';
 import { driveRoads, driveLots } from './city/ground.js';
+import { pavingLots } from './city/paving.js';
 
 const STEP = 1 / 120;
 const params = new URLSearchParams(location.search);
@@ -52,6 +53,8 @@ const [elevation, water, landuse, land, infrastructure, roads, buildings, lidar,
 );
 // Downtown's bars, restaurants and shops, for their signs (scripts/metro.py `places`), if they have been fetched.
 const places = await get('places').catch(() => null);
+// The parking lots and the paving downtown and round it, as laid by hand and made whole (scripts/paving.mjs).
+const paving = await get('paving').catch(() => null);
 // The city as fixed by hand in dev mode (devmode.js, public/data/edits.json): ` to open it, under `npm run dev` or with ?dev.
 const DEV = import.meta.env.DEV || params.has('dev');
 const edits = await loadEdits(import.meta.env.BASE_URL);
@@ -69,7 +72,7 @@ const hasMetro = params.get('metro') !== '0' && await fetch(`${metroBase}index.j
 await say(`raising ${buildings.length.toLocaleString()} buildings…`);
 // The greater area's heights, for downtown's ground past its edge, where its streets run on into the tiles.
 const outer = hasMetro ? await fetch(`${metroBase}elevation.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green, places, edits }, { alone: !hasMetro, outer });
+const city = buildCity({ elevation, water, landuse, land, infrastructure, roads, buildings, lidar, trees, roofs, green, places, edits, paving }, { alone: !hasMetro, outer });
 let parts = city.builder.finish();
 // The builder's own lists are done with once they are typed arrays.
 city.builder.parts.clear();
@@ -135,7 +138,7 @@ city.builder.solid = [];
 const t = city.terrain;
 const metro = hasMetro ? await createMetro({
   GFX, scene, World, worlds: world, bounds: city.bounds, painted, coreLevel: t.waterLevel, base: metroBase,
-  hole: t.drawn, edits,
+  hole: t.drawn, edits, paving,
 }) : null;
 /** The ground's height at (x, z) meters: downtown's, a built tile's, or the far ground's. */
 const groundAt = (x, z) => {
@@ -185,7 +188,7 @@ placeBall(ball, ...start);
 
 // Drive mode (V): the player is kept on the roads (drive.js). The roads of downtown, and of each tile as it is built.
 const drive = createDrive();
-drive.add('core', driveRoads(roads), driveLots(infrastructure));
+drive.add('core', driveRoads(roads), [...driveLots(infrastructure), ...pavingLots(paving, 'core')]);
 const metersOf = () => [ball.x * SCALE + city.bounds.x0, ball.z * SCALE + city.bounds.z0];
 /** Puts the player on the nearest road, if there is one near. */
 function snapToRoad() {

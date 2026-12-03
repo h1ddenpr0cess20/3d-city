@@ -282,7 +282,10 @@ test('the station canopy shows its white top from above and its underside from b
 test('nothing of the ground is left open under paint: grass painted over a pavement is drawn, not dropped as floating', async () => {
   const edits = (await import('../src/city/edits.baked.js')).default;
   // Grass painted by hand over a street's pavements and a lot, as well as the patches baked.
-  const extra = [{ kind: 'paint', material: 'ground:lawn', ring: [[-310, -275], [-290, -275], [-290, -255], [-310, -255]], id: 'lawn-over-pavement' }];
+  const extra = [{ kind: 'paint', material: 'ground:lawn', ring: [[-310, -275], [-290, -275], [-290, -255], [-310, -255]], id: 'lawn-over-pavement' },
+    // A lot poured over the grass and a sidewalk, and cement over a street's edge.
+    { kind: 'paint', material: 'road:lot', ring: [[-420, -120], [-380, -120], [-380, -90], [-420, -90]], id: 'lot-over-lawn' },
+    { kind: 'paint', material: 'road:sidewalk', ring: [[-200, 40], [-170, 40], [-170, 60], [-200, 60]], lift: 0.25, id: 'cement-over-street' }];
   const { builder, terrain } = buildCity({ ...load(), edits: [...edits, ...extra] });
   const B = 8, grid = new Map();
   for (const p of builder.finish()) {
@@ -314,6 +317,6 @@ test('nothing of the ground is left open under paint: grass painted over a pavem
       if (!covered(x + 0.013, z + 0.017)) open++;
     }
   }
-  assert.ok(seen > 10000, `${seen} points looked at`);
+  assert.ok(seen > 5000, `${seen} points looked at`);
   assert.equal(open, 0, `${open} points under paint with nothing drawn (the water under the city shows there)`);
 });

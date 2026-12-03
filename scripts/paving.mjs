@@ -15,6 +15,8 @@
  * 2. Ground left bare beside the fills is paved as the fill nearest it: a pocket of it shut in by pavement (under
  *    60 m²), and a strip of it narrower than 3.2 m (between two fills, a fill and a street or a sidewalk or a wall).
  *    Grass painted by hand stays grass.
+ *    Under and between a highway's carriageways and ramps, where a lot was painted, the cement painted round it is
+ *    lot too.
  * 3. The fills are carried a little way under the streets and the buildings they meet, so no seam shows at a curb or
  *    a wall; a lot under the sidewalk it meets.
  * 4. Asphalt of a street outside its width (a junction's corner, a mitre's point) where it is paved round is paved
@@ -198,6 +200,45 @@ function pave({ key, box, i, j }) {
   const grown = distance(kept, W, H);
   for (let n = 0; n < N; n++) if (bare[n] && grown.d[n] > r + 0.5 && fromFill.d[n] * C <= 4) add[n] = 1;
   for (let n = 0; n < N; n++) if (add[n] && !pave[n]) pave[n] = near.label[n] || WALK;
+
+  // 2b. Under and between a highway's carriageways and ramps (ground the highway shuts in all but all round), where a
+  // lot was painted, the cement painted round it is lot too: it was the ground there before it was painted, and is
+  // the lot's (grass painted there stays grass).
+  const highway = new Uint8Array(N);
+  for (const road of data.roads) {
+    if (road.subtype !== 'road' || !(road.line?.length > 1) || !/^(motorway|trunk)$/.test(road.class) || tunnelled(road)) continue;
+    const h = widthOf(road) / 2 + 0.3;
+    for (let k = 1; k < road.line.length; k++) {
+      const [ax, az] = road.line[k - 1], [bx, bz] = road.line[k], l = Math.hypot(bx - ax, bz - az);
+      if (l < 1e-6) continue;
+      const ox = (-(bz - az) / l) * h, oz = ((bx - ax) / l) * h;
+      fillRings([[[ax + ox, az + oz], [bx + ox, bz + oz], [bx - ox, bz - oz], [ax - ox, az - oz]]], (n) => { highway[n] = 1; });
+    }
+  }
+  {
+    // (The highway's asphalt as drawn, its shoulders and gores: what of the streets is within 4 m of its lanes.)
+    const fromHighway = distance(highway, W, H);
+    for (let n = 0; n < N; n++) if (seen[n] === S_STREET && fromHighway.d[n] * C <= 4) highway[n] = 1;
+    const open = (n) => mine[n] && !highway[n] && seen[n] !== S_STREET && seen[n] !== S_BUILDING;
+    const cement = (c) => c === WALK || c === FILL_CLASS['road:concrete'] || c === FILL_CLASS['surface:concrete'];
+    const comp = new Uint8Array(N);
+    for (let s0 = 0; s0 < N; s0++) {
+      if (comp[s0] || !open(s0)) continue;
+      let head = 0, tail = 0, byHighway = 0, byOther = 0, lots = 0;
+      queue[tail++] = s0; comp[s0] = 1;
+      while (head < tail) {
+        const n = queue[head++], x = n % W, y = (n - x) / W;
+        if (pave[n] === LOT) lots++;
+        if (x === 0 || y === 0 || x === W - 1 || y === H - 1) { byOther++; continue; }
+        for (const m of [n - 1, n + 1, n - W, n + W]) {
+          if (open(m)) { if (!comp[m]) { comp[m] = 1; queue[tail++] = m; } continue; }
+          if (highway[m]) byHighway++; else byOther++;
+        }
+      }
+      if (byHighway < 0.8 * (byHighway + byOther) || lots < 0.05 * tail) continue;
+      for (let q = 0; q < tail; q++) { const n = queue[q]; if (cement(pave[n])) { pave[n] = LOT; fill[n] = LOT; } }
+    }
+  }
 
   // 3. Under the streets, the walls and the sidewalks they meet, a little way: no seam at a curb or a wall. (Not a
   // fill's cement over a lot the map draws: under its edge.)

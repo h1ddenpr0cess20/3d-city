@@ -646,7 +646,8 @@ function scatterTrees(terrain, data, built, hole, [ax0, az0, ax1, az1]) {
  * one wall and one rail laid along the run, so there is no gap between pieces and the edge does not zigzag.
  */
 function riverwalkWall(builder, terrain, roads) {
-  const water = terrain.waterLevel, wet = (x, z) => terrain.heightAt(x, z) < water + 0.3;
+  // (In the river: as the ground is cut at its edge, where it is; else where the ground is under the water.)
+  const water = terrain.waterLevel, wet = terrain.wet ? (x, z) => terrain.inRiver(x, z) : (x, z) => terrain.heightAt(x, z) < water + 0.3;
   const pale = [0.93, 0.92, 0.9], steel = [0.22, 0.24, 0.26];
   const STEP = 2, FAR = 30;
   const smooth = (v, k) => v.map((_, i) => {
@@ -698,7 +699,7 @@ function riverwalkWall(builder, terrain, roads) {
     // How far out the water is, on each side, from every sample (null if none within FAR).
     const reach = (sgn) => run.map(([x, z], i) => {
       const nx = -tan[i][1] * sgn, nz = tan[i][0] * sgn;
-      for (let d = hw; d <= hw + FAR; d += 0.5) if (wet(x + nx * d, z + nz * d)) return d;
+      for (let d = hw; d <= hw + FAR; d += 0.25) if (wet(x + nx * d, z + nz * d)) return d;
       return null;
     });
     const sides = [1, -1].map((sgn) => ({ sgn, d: reach(sgn) }));
@@ -715,10 +716,11 @@ function riverwalkWall(builder, terrain, roads) {
       while (hi < n && found[hi] === null) hi++;
       dist[i] = lo >= 0 && hi < n ? found[lo] + (found[hi] - found[lo]) * ((i - lo) / (hi - lo)) : found[lo >= 0 ? lo : hi];
     }
-    // The wall stands at the water, never inland of it (a wedge of bank would show outside): the distances are spread
-    // outward to cover a jag, then evened out, and never less than what was found.
-    const reachOut = median(dist, 4).map((_, i, v) => Math.max(...v.slice(Math.max(0, i - 4), i + 5)));
-    const smoothed = smooth(smooth(reachOut, 5), 4);
+    // The wall stands at the water, never inland of it (a wedge of bank would show outside): the distances evened out,
+    // and never less than what was found. (Where the ground is cut at the river's edge, `shore`, the water is found
+    // where the map has it, a smooth line; else it is spread outward to cover the jags of the ground's triangles.)
+    const reachOut = terrain.wet ? median(dist, 2) : median(dist, 4).map((_, i, v) => Math.max(...v.slice(Math.max(0, i - 4), i + 5)));
+    const smoothed = smooth(smooth(reachOut, 3), 3);
     const out = dist.map((d, i) => Math.max(hw + 0.6, smoothed[i], d) + 0.3);
     const norm = (i) => [-tan[i][1] * sgn, tan[i][0] * sgn];
     const inner = [], outer = [], walk = [];

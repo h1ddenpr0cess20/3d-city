@@ -1290,14 +1290,15 @@ export function groundRoads(roads, decks, within = null) {
 }
 
 /**
- * An embankment from a deck's edge `seg` (two points) down to the ground, outward (away from the deck's middle),
+ * An embankment from a deck's edge `seg` (two points) down to the ground, outward (away from the deck's middle: `across`,
+ * its two edges at each end of `seg`),
  * at about 1 in 2.6 (1 in 1.4 where something stands at its foot), turfed, drawn and rolled on.
  */
 function bank(builder, terrain, seg, across, blocked, over = null) {
-  const [l, r] = across;
-  const mid = [(l[0] + r[0]) / 2, (l[2] + r[2]) / 2];
-  const foot = (p) => {
-    let ox = p[0] - mid[0], oz = p[2] - mid[1];
+  // (Each end straight out from the deck's middle there, not from the stretch's start: or one stretch's foot would not
+  // meet the next one's, and the bank's foot would be a saw's edge.)
+  const foot = (p, [l, r]) => {
+    let ox = p[0] - (l[0] + r[0]) / 2, oz = p[2] - (l[2] + r[2]) / 2;
     const ol = Math.hypot(ox, oz) || 1;
     ox /= ol; oz /= ol;
     const h = Math.max(0, p[1] - terrain.heightAt(p[0], p[2]));
@@ -1306,7 +1307,7 @@ function bank(builder, terrain, seg, across, blocked, over = null) {
     const x = p[0] + ox * w, z = p[2] + oz * w;
     return [x, terrain.heightAt(x, z) - 0.05, z];
   };
-  const [a, b] = seg, c = foot(b), d = foot(a);
+  const [a, b] = seg, c = foot(b, across[1]), d = foot(a, across[0]);
   // Not over a street: where another road's surface lies on the slope (at about its height, or the ball and the eye
   // would take the bank for a heap on the road), the road carries on and the bank is left out.
   if (over) {
@@ -1370,7 +1371,7 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
               const [ax, az, ay] = out(i), [bx, bz, by] = out(i + 1);
               if (bridges.joined(ax, az, ay, bridge.road) || bridges.joined(bx, bz, by, bridge.road)) continue;
             }
-            bank(builder, terrain, [edge[i], edge[i + 1]], [left[i], right[i]], blocked, over);
+            bank(builder, terrain, [edge[i], edge[i + 1]], [[left[i], right[i]], [left[i + 1], right[i + 1]]], blocked, over);
           }
         }
         continue;
@@ -1440,7 +1441,7 @@ export function dress(builder, bridges, terrain = null, blocked = null) {
         // Too low to pass under, over nothing: not a wall but a bank of earth, sloping down to the ground as a
         // highway's embankment does, that the ball can roll up and over onto the road (no parapet).
         if (!opens && terrain) {
-          bank(builder, terrain, [edge[i], edge[i + 1]], [left[i], right[i]], blocked, over);
+          bank(builder, terrain, [edge[i], edge[i + 1]], [[left[i], right[i]], [left[i + 1], right[i + 1]]], blocked, over);
           crossed[flip ? 1 : 0].add(i);
           continue;
         }

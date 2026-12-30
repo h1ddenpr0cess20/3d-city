@@ -1,4 +1,4 @@
-import { SURFACES } from 'madness-engine/textures/town/surfaces';
+import { SURFACES } from 'madness-classics/textures/town/surfaces';
 import { CHUNK } from './config.js';
 
 /** Things drawn at a few levels of detail, or only when near, gather in smaller cells so the choice can follow the camera. */

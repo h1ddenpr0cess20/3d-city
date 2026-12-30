@@ -2,7 +2,7 @@ import { Mesher } from 'madness-engine/mesher';
 import { Builder, CELL } from './builder.js';
 import { WALKS } from './bridges.js';
 import { widthOf } from './ground.js';
-import { leafy, spruce } from 'madness-engine/flora';
+import { leafy, spruce } from 'madness-classics/flora';
 import { unit } from './geometry.js';
 
 /**

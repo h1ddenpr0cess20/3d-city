@@ -1,4 +1,4 @@
-import { surfaceMaterial, wallMaterial } from 'madness-engine/textures/town/textures';
+import { surfaceMaterial, wallMaterial } from 'madness-classics/textures/town/textures';
 import { SURFACES, texturesOf } from './surfaces.js';
 import { SCALE } from './config.js';
 import { CELL } from './builder.js';

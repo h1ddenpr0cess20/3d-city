@@ -17,9 +17,9 @@
  */
 import { createMarble, RADIUS } from 'madness-engine/heroes/marble';
 import { createGraniteRock } from 'madness-engine/heroes/rock-granite';
-import { createBlubber } from 'madness-engine/heroes/blubber';
+import { createBlubber } from 'madness-classics/heroes/blubber';
 import { createHuman, createRobot } from 'madness-engine/people';
-import { createElectricCar, createElectricBus, createFreighter } from 'madness-engine/vehicles';
+import { createElectricCar, createElectricBus, createFreighter } from 'madness-classics/vehicles';
 import { SCALE } from './city/config.js';
 
 const TAU = Math.PI * 2;

@@ -8,7 +8,7 @@
  * `?mood=noir` (or any mood of the engine's) shoots it in that set's light.
  */
 import * as GFX from 'madness-engine/gfx';
-import { createAudio } from 'madness-engine/audio';
+import { createAudio } from 'madness-classics/audio';
 import { createInput, PRESSES } from 'madness-engine/input';
 import { createStage } from 'madness-engine/stage';
 import { createBall, placeBall, rollSpin, stepBall, turn, World, Worlds } from 'madness-engine/physics';
@@ -16,7 +16,7 @@ import { defineView, toGround } from 'madness-engine/view';
 import { RADIUS } from 'madness-engine/heroes/marble';
 import { createOcean } from 'madness-engine/ocean';
 import { riverOf } from 'madness-engine/river';
-import { MOODS } from 'madness-engine/moods';
+import { MOODS } from 'madness-classics/moods';
 import { buildCity } from './city/world.js';
 import { fullTrees } from './city/trees.js';
 import { cityGroup, cityWorld, chooseLods, keepGeometry, primeLods, signMaterial } from './city/scene.js';
